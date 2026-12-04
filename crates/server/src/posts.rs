@@ -108,7 +108,7 @@ pub(super) struct CardQ {
     title: Option<String>,
     note: Option<String>,
     credit: Option<String>,
-    /// `plan` (default) or `game`.
+    /// A look (`card::Look`), default `plan`.
     look: Option<String>,
 }
 
@@ -133,7 +133,7 @@ pub(super) async fn card_jpg(
         return (StatusCode::BAD_REQUEST, "width_m: 200 to 5000").into_response();
     }
     let Some(look) = Look::parse(q.look.as_deref().unwrap_or("plan")) else {
-        return (StatusCode::BAD_REQUEST, "look: plan or game").into_response();
+        return (StatusCode::BAD_REQUEST, "look: unknown").into_response();
     };
     let clip = |t: Option<String>, n: usize| t.unwrap_or_default().chars().take(n).collect();
     let mut spec = Spec {
@@ -246,7 +246,7 @@ pub struct PostIn {
     pub offset_min: i32,
     /// `{any|fire|water|tie: {instagram, mastodon, alt}}`
     pub texts: Value,
-    /// `{lat?, lon?, width_m, title, note}`; null: no picture.
+    /// The maps' frame `{lat?, lon?, width_m, title, note, layers?}`; null: no map.
     pub card: Option<Value>,
     pub channels: Vec<String>,
     /// Hashtags, without "#".
@@ -255,8 +255,8 @@ pub struct PostIn {
     /// Instagram's place: `{id, name}` (a Facebook page with a location).
     #[serde(default)]
     pub location: Option<Value>,
-    /// The pictures in order: `"card"` or `{id, alt, fit}` (`crop`|`frame`);
-    /// absent: the card alone.
+    /// The pictures in order: `{map}` (a look, each once) or `{id, alt, fit}`
+    /// (`crop`|`frame`); absent: one map if there is a card.
     #[serde(default)]
     pub pictures: Option<Vec<Value>>,
     /// When due, send the draft at once (not for `manual`).
@@ -264,25 +264,38 @@ pub struct PostIn {
     pub auto_send: bool,
 }
 
-/// The pictures as stored, and the uploads' ids. The card is in the list
-/// exactly when the post has one (first if the list forgot it); at most
-/// [`PICTURES_MAX`], Mastodon at most [`MASTODON_PICTURES`].
+/// The pictures as stored, and the uploads' ids. Maps exactly when the post
+/// has a card (`card`: the look for one the list lacks, and for an older
+/// editor's `"card"`), each look once; at most [`PICTURES_MAX`], Mastodon at
+/// most [`MASTODON_PICTURES`].
 pub fn clean_pictures(
     list: &Option<Vec<Value>>,
-    card_on: bool,
+    card: Option<Look>,
     channels: &[String],
 ) -> Result<(Option<Value>, Vec<i64>), &'static str> {
-    let Some(list) = list else {
-        return Ok((None, Vec::new()));
+    let none = Vec::new();
+    let list = match list {
+        Some(l) => l,
+        None if card.is_some() => &none,
+        None => return Ok((None, Vec::new())),
     };
     let mut out: Vec<Value> = Vec::new();
     let mut ids: Vec<i64> = Vec::new();
-    let mut card = false;
+    let mut looks: Vec<Look> = Vec::new();
     for v in list {
-        if v.as_str() == Some("card") {
-            if card_on && !card {
-                card = true;
-                out.push(json!("card"));
+        let map = match (v.as_str(), v.get("map")) {
+            (Some("card"), _) => card,
+            (_, Some(m)) => Some(
+                m.as_str()
+                    .and_then(Look::parse)
+                    .ok_or("pictures: unknown map look")?,
+            ),
+            _ => None,
+        };
+        if v.as_str() == Some("card") || v.get("map").is_some() {
+            if let Some(l) = map.filter(|l| card.is_some() && !looks.contains(l)) {
+                looks.push(l);
+                out.push(json!({ "map": l.name() }));
             }
             continue;
         }
@@ -301,8 +314,8 @@ pub fn clean_pictures(
         ids.push(id);
         out.push(json!({ "id": id, "alt": alt, "fit": fit }));
     }
-    if card_on && !card {
-        out.insert(0, json!("card"));
+    if let Some(l) = card.filter(|_| looks.is_empty()) {
+        out.insert(0, json!({ "map": l.name() }));
     }
     if out.len() > PICTURES_MAX {
         return Err("at most 10 pictures");
@@ -345,27 +358,26 @@ pub fn fit_picture(jpeg: &[u8], fit: &str) -> Result<Vec<u8>, String> {
     crate::media::encode(&out, 700_000).map_err(str::to_string)
 }
 
-/// A draft's pictures in order with their alt texts: the own ones, the card
-/// (`image`, alt from the texts) at `card_at`.
+/// A draft's pictures in order with their alt texts: an own picture's, else
+/// (a map) `map_alt` from the texts.
 fn run_pictures(
-    image: Option<Vec<u8>>,
-    extra: Option<Vec<Vec<u8>>>,
-    extra_alt: Option<Vec<String>>,
-    card_at: Option<i32>,
-    card_alt: &str,
+    pics: Option<Vec<Vec<u8>>>,
+    alts: Option<Vec<String>>,
+    kinds: Option<Vec<String>>,
+    map_alt: &str,
 ) -> Vec<(Vec<u8>, String)> {
-    let alts = extra_alt.unwrap_or_default();
-    let mut out: Vec<(Vec<u8>, String)> = extra
-        .unwrap_or_default()
+    let (alts, kinds) = (alts.unwrap_or_default(), kinds.unwrap_or_default());
+    pics.unwrap_or_default()
         .into_iter()
         .enumerate()
-        .map(|(i, b)| (b, alts.get(i).cloned().unwrap_or_default()))
-        .collect();
-    if let Some(img) = image {
-        let at = (card_at.unwrap_or(0).max(0) as usize).min(out.len());
-        out.insert(at, (img, card_alt.to_string()));
-    }
-    out
+        .map(|(i, b)| {
+            let alt = match kinds.get(i).map(String::as_str) {
+                Some("own") => alts.get(i).cloned().unwrap_or_default(),
+                _ => map_alt.to_string(),
+            };
+            (b, alt)
+        })
+        .collect()
 }
 
 /// The texts: known variants and channels only, within the lengths; at least one.
@@ -406,11 +418,7 @@ pub fn clean_card(v: &Value) -> Result<Value, &'static str> {
     if !(200.0..=5000.0).contains(&width_m) {
         return Err("picture: width 200 to 5000 m");
     }
-    let look = match v.get("look").and_then(Value::as_str) {
-        None => Look::Plan,
-        Some(l) => Look::parse(l).ok_or("picture: look plan or game")?,
-    };
-    let mut out = json!({ "width_m": width_m, "look": look.name() });
+    let mut out = json!({ "width_m": width_m });
     if let Some(l) = v.get("layers").filter(|l| !l.is_null()) {
         let list: Vec<&str> = l
             .as_array()
@@ -770,10 +778,20 @@ pub(super) async fn draft(
         notes.push(format!("no text for {}", outcome.unwrap_or("any")));
         json!({})
     });
-    let mut image: Option<Vec<u8>> = None;
+    // The pictures in order: the maps (one per look) and the own uploads.
+    let order: Vec<Value> = match p.pictures.as_ref().and_then(Value::as_array) {
+        Some(v) => v.clone(),
+        None if p.card.is_some() => vec![json!({ "map": Look::default().name() })],
+        None => Vec::new(),
+    };
+    let looks: Vec<Look> = order
+        .iter()
+        .filter_map(|v| v["map"].as_str().and_then(Look::parse))
+        .collect();
+    let mut maps: Vec<(Look, Vec<u8>)> = Vec::new();
     // The frame as filled in, for the editor to take the app's picture (photo.html).
     let mut shot: Option<Value> = None;
-    if let Some(c) = &p.card {
+    if let Some(c) = p.card.as_ref().filter(|_| !looks.is_empty()) {
         let from_snap = snap.is_some();
         let sides = match snap {
             Some(v) => Some(v),
@@ -810,7 +828,7 @@ pub(super) async fn draft(
                 t
             };
             let mut spec = Spec {
-                look: c["look"].as_str().and_then(Look::parse).unwrap_or_default(),
+                look: Look::default(),
                 lat: f64::NAN,
                 lon: f64::NAN,
                 width_m: c["width_m"].as_f64().unwrap_or(900.0),
@@ -820,63 +838,65 @@ pub(super) async fn draft(
             };
             let st = s.clone();
             let sl = slug.to_string();
+            let wanted = looks.clone();
             let drawn = tokio::task::spawn_blocking(move || {
                 st.with_db(|db| {
                     (spec.lat, spec.lon) = match given {
                         Some(v) => v,
                         None => centre(db, &sl, &sides)?,
                     };
-                    let svg = card::load(db, &sl, &spec).map(|g| card::svg(&spec, &g, &sides))?;
-                    Ok((svg, spec))
+                    let geo = card::load(db, &sl, &spec)?;
+                    let jpgs: Vec<(Look, Result<Vec<u8>, String>)> = wanted
+                        .into_iter()
+                        .map(|look| {
+                            let spec = Spec {
+                                look,
+                                ..spec.clone()
+                            };
+                            (look, card::jpeg(&card::svg(&spec, &geo, &sides)))
+                        })
+                        .collect();
+                    Ok((jpgs, spec))
                 })
             })
             .await
             .ok()
             .flatten();
-            let svg = drawn.map(|(svg, spec)| {
-                shot = Some(json!({
-                    "lat": spec.lat, "lon": spec.lon, "width_m": spec.width_m,
-                    "title": spec.title, "note": spec.note, "look": spec.look.name(),
-                    "layers": c["layers"].clone(),
-                    "chapter": if from_snap { p.chapter.clone() } else { None },
-                }));
-                svg
-            });
-            match svg.map(|v| card::jpeg(&v)) {
-                Some(Ok(jpg)) => image = Some(jpg),
-                Some(Err(e)) => notes.push(format!("picture failed: {e}")),
+            match drawn {
+                Some((jpgs, spec)) => {
+                    shot = Some(json!({
+                        "lat": spec.lat, "lon": spec.lon, "width_m": spec.width_m,
+                        "title": spec.title, "note": spec.note,
+                        "layers": c["layers"].clone(),
+                        "chapter": if from_snap { p.chapter.clone() } else { None },
+                    }));
+                    for (look, jpg) in jpgs {
+                        match jpg {
+                            Ok(j) => maps.push((look, j)),
+                            Err(e) => notes.push(format!("{} picture failed: {e}", look.name())),
+                        }
+                    }
+                }
                 None => notes.push("picture failed: database".into()),
             }
         }
     }
-    // The own pictures, 4:5; the card's place among them.
-    let order: Vec<Value> = p
-        .pictures
-        .as_ref()
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let card_at = order
-        .iter()
-        .position(|v| v.as_str() == Some("card"))
-        .unwrap_or(0) as i32;
-    let own: Vec<(i64, String, String)> = order
+    // The own pictures, 4:5.
+    let own: Vec<(i64, String)> = order
         .iter()
         .filter_map(|v| {
             Some((
                 v["id"].as_i64()?,
-                v["alt"].as_str().unwrap_or("").to_string(),
                 v["fit"].as_str().unwrap_or("crop").to_string(),
             ))
         })
         .collect();
-    let mut extra: Vec<Vec<u8>> = Vec::new();
-    let mut extra_alt: Vec<String> = Vec::new();
+    let mut made: Vec<(i64, Vec<u8>)> = Vec::new();
     if !own.is_empty() {
         let st = s.clone();
         let sl = slug.to_string();
         let ids: Vec<i64> = own.iter().map(|o| o.0).collect();
-        let made = tokio::task::spawn_blocking(move || {
+        let fitted = tokio::task::spawn_blocking(move || {
             let rows = st.with_db(|db| {
                 Ok(db
                     .query(
@@ -889,12 +909,9 @@ pub(super) async fn draft(
             })?;
             Some(
                 own.into_iter()
-                    .map(|(id, alt, fit)| {
-                        let pic = match rows.iter().find(|r| r.0 == id) {
-                            Some((_, jpg)) => fit_picture(jpg, &fit),
-                            None => Err("gone".into()),
-                        };
-                        (pic, alt)
+                    .map(|(id, fit)| match rows.iter().find(|r| r.0 == id) {
+                        Some((_, jpg)) => (id, fit_picture(jpg, &fit)),
+                        None => (id, Err("gone".into())),
                     })
                     .collect::<Vec<_>>(),
             )
@@ -902,14 +919,11 @@ pub(super) async fn draft(
         .await
         .ok()
         .flatten();
-        match made {
+        match fitted {
             Some(list) => {
-                for (pic, alt) in list {
+                for (id, pic) in list {
                     match pic {
-                        Ok(jpg) => {
-                            extra.push(jpg);
-                            extra_alt.push(alt);
-                        }
+                        Ok(jpg) => made.push((id, jpg)),
                         Err(e) => notes.push(format!("own picture failed: {e}")),
                     }
                 }
@@ -917,21 +931,42 @@ pub(super) async fn draft(
             None => notes.push("own pictures failed: database".into()),
         }
     }
-    let card_at = image.is_some().then_some(card_at.min(extra.len() as i32));
+    let (mut pics, mut pic_alt, mut pic_kind) = (Vec::new(), Vec::new(), Vec::new());
+    for v in &order {
+        let (jpg, alt, kind) = match (v["map"].as_str().and_then(Look::parse), v["id"].as_i64()) {
+            (Some(look), _) => match maps.iter().position(|m| m.0 == look) {
+                Some(i) => (maps.swap_remove(i).1, String::new(), look.name()),
+                None => continue,
+            },
+            (None, Some(id)) => match made.iter().position(|m| m.0 == id) {
+                Some(i) => (
+                    made.swap_remove(i).1,
+                    v["alt"].as_str().unwrap_or("").to_string(),
+                    "own",
+                ),
+                None => continue,
+            },
+            _ => continue,
+        };
+        pics.push(jpg);
+        pic_alt.push(alt);
+        pic_kind.push(kind.to_string());
+    }
     let numbers = ch
         .as_ref()
         .map(|c| json!({ "fire": c.progress[0], "water": c.progress[1] }));
     let note = (!notes.is_empty()).then(|| notes.join("; "));
     let st = s.clone();
     let sl = slug.to_string();
+    let any = !pics.is_empty();
     tokio::task::spawn_blocking(move || {
         st.with_db(|db| {
             Ok(db
                 .query_opt(
-                    "INSERT INTO game.post_runs (post_id, region, auto, outcome, numbers, texts, image, note, results, \
-                       extra, extra_alt, card_at) \
-                     VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7, $8, $9::text::jsonb, \
-                       $10, $11, $12) \
+                    "INSERT INTO game.post_runs (post_id, region, auto, outcome, numbers, texts, note, results, \
+                       pics, pic_alt, pic_kind) \
+                     VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7, $8::text::jsonb, \
+                       $9, $10, $11) \
                      ON CONFLICT (post_id) WHERE auto DO NOTHING RETURNING id",
                     &[
                         &id,
@@ -940,12 +975,11 @@ pub(super) async fn draft(
                         &outcome,
                         &numbers.map(|n| n.to_string()),
                         &texts.to_string(),
-                        &image,
                         &note,
                         &shot.as_ref().map(|v| json!({ "card": v }).to_string()),
-                        &(!extra.is_empty()).then_some(&extra),
-                        &(!extra_alt.is_empty()).then_some(&extra_alt),
-                        &card_at,
+                        &any.then_some(&pics),
+                        &any.then_some(&pic_alt),
+                        &any.then_some(&pic_kind),
                     ],
                 )?
                 .map(|r| r.get::<_, i64>(0)))
@@ -1196,8 +1230,8 @@ pub(super) async fn list(
                 .query(
                     &format!(
                         "SELECT id, post_id, auto, {}, state, outcome, numbers::text, texts::text, \
-                         image IS NOT NULL, note, decided_by, {}, results::text, \
-                         coalesce(cardinality(extra), 0), card_at FROM game.post_runs \
+                         coalesce(pic_kind, '{{}}'), note, decided_by, {}, results::text \
+                         FROM game.post_runs \
                          WHERE region = $1 AND created_at > now() - interval '60 days' \
                          ORDER BY id DESC",
                         epoch("created_at"),
@@ -1216,13 +1250,11 @@ pub(super) async fn list(
                         "outcome": r.get::<_, Option<String>>(5),
                         "numbers": r.get::<_, Option<String>>(6).and_then(|n| serde_json::from_str::<Value>(&n).ok()),
                         "texts": serde_json::from_str::<Value>(r.get(7)).unwrap_or(Value::Null),
-                        "image": r.get::<_, bool>(8),
+                        "pics": r.get::<_, Vec<String>>(8),
                         "note": r.get::<_, Option<String>>(9),
                         "decided_by": r.get::<_, Option<String>>(10),
                         "decided": r.get::<_, Option<f64>>(11),
                         "results": r.get::<_, Option<String>>(12).and_then(|n| serde_json::from_str::<Value>(&n).ok()),
-                        "extra": r.get::<_, i32>(13),
-                        "card_at": r.get::<_, Option<i32>>(14),
                     })
                 })
                 .collect();
@@ -1267,7 +1299,8 @@ pub(super) async fn list(
                 })
                 .collect();
             Ok(json!({ "posts": posts, "runs": runs, "ready": ready(&slug), "instagram": instagram,
-                       "hashtags": hashtags, "places": places }))
+                       "hashtags": hashtags, "places": places,
+                       "looks": Look::ALL.map(Look::name) }))
         })
     })
     .await
@@ -1303,10 +1336,16 @@ pub(super) async fn save(
         Ok(v) => v,
         Err(e) => return bad(e),
     };
-    let (pictures, pic_ids) = match clean_pictures(&req.pictures, card.is_some(), &channels) {
-        Ok(v) => v,
-        Err(e) => return bad(e),
-    };
+    // An older editor's card has its look; a list without a map gets the default.
+    let look = req
+        .card
+        .as_ref()
+        .map(|c| c["look"].as_str().and_then(Look::parse).unwrap_or_default());
+    let (pictures, pic_ids) =
+        match clean_pictures(&req.pictures, look.filter(|_| card.is_some()), &channels) {
+            Ok(v) => v,
+            Err(e) => return bad(e),
+        };
     let auto_send = req.auto_send && req.trigger != "manual";
     let at = (req.trigger == "at").then_some(req.at).flatten();
     let chapter = req
@@ -1507,11 +1546,14 @@ pub(super) struct ShotQ {
     id: i64,
     /// The layers it was taken with (comma list), kept for the draft.
     layers: Option<String>,
+    /// The map it replaces, default `game`.
+    look: Option<String>,
 }
 
-/// `POST /api/ops/posts/run.jpg?region=&id=&layers=` (editor): a draft's
-/// picture as the app draws it (photo.html, captured in the editor), JPEG, at
-/// most 2 MB; `layers` become the draft's own.
+/// `POST /api/ops/posts/run.jpg?region=&id=&layers=&look=` (editor): a
+/// draft's map as the app draws it (photo.html, captured in the editor), JPEG,
+/// at most 2 MB, in place of the server's; `layers` become the draft's own,
+/// `results.photos` lists the looks replaced.
 pub(super) async fn run_jpg_put(
     State(s): State<AppState>,
     Query(q): Query<ShotQ>,
@@ -1530,6 +1572,9 @@ pub(super) async fn run_jpg_put(
     if let Err(e) = check_jpeg(&body) {
         return bad(e);
     }
+    let Some(look) = Look::parse(q.look.as_deref().unwrap_or("game")) else {
+        return bad("look: unknown");
+    };
     let layers: Option<Vec<String>> = match &q.layers {
         None => None,
         Some(l) => {
@@ -1551,12 +1596,13 @@ pub(super) async fn run_jpg_put(
         st.with_db(|db| {
             let mut t = db.transaction()?;
             let n_rows = t.execute(
-                "UPDATE game.post_runs SET image = $3, \
-                   results = CASE WHEN $4::text IS NULL OR results -> 'card' IS NULL \
-                       THEN jsonb_set(coalesce(results, '{}'), '{photo}', 'true') \
-                       ELSE jsonb_set(jsonb_set(results, '{photo}', 'true'), '{card,layers}', $4::text::jsonb) END \
-                 WHERE region = $1 AND id = $2 AND state = 'draft'",
-                &[&slug, &id, &body.to_vec(), &layers_s],
+                "UPDATE game.post_runs SET pics[array_position(pic_kind, $5::text)] = $3, \
+                   results = jsonb_set(CASE WHEN $4::text IS NULL OR results -> 'card' IS NULL \
+                       THEN coalesce(results, '{}') \
+                       ELSE jsonb_set(results, '{card,layers}', $4::text::jsonb) END, \
+                     '{photos}', coalesce(results -> 'photos', '[]') - $5::text || to_jsonb($5::text)) \
+                 WHERE region = $1 AND id = $2 AND state = 'draft' AND $5::text = ANY(pic_kind)",
+                &[&slug, &id, &body.to_vec(), &layers_s, &look.name()],
             )?;
             if n_rows == 1 {
                 audit_entity(
@@ -1564,7 +1610,7 @@ pub(super) async fn run_jpg_put(
                     &format!("post run {slug}/{id}"),
                     "picture from the app",
                     &by,
-                    json!({ "bytes": n, "layers": layers }),
+                    json!({ "bytes": n, "layers": layers, "look": look.name() }),
                 )?;
             }
             t.commit()?;
@@ -1576,7 +1622,7 @@ pub(super) async fn run_jpg_put(
     .flatten();
     match done {
         Some(1) => StatusCode::NO_CONTENT.into_response(),
-        Some(_) => bad("only a draft's picture can change"),
+        Some(_) => bad("only a draft's map of this look can change"),
         None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
@@ -1702,7 +1748,7 @@ pub(super) async fn image_get(
 pub(super) struct PicQ {
     region: Option<String>,
     id: i64,
-    /// The draft's n-th picture (from 0); absent: the card.
+    /// The draft's n-th picture (from 0); absent: its first map.
     n: Option<usize>,
 }
 
@@ -1726,18 +1772,14 @@ pub(super) async fn run_jpg(
         st.with_db(|db| {
             Ok(db
                 .query_opt(
-                    "SELECT image, extra, card_at FROM game.post_runs WHERE region = $1 AND id = $2",
+                    "SELECT pics, pic_kind FROM game.post_runs WHERE region = $1 AND id = $2",
                     &[&slug, &id],
                 )?
                 .and_then(|r| {
-                    let image = r.get::<_, Option<Vec<u8>>>(0);
-                    match n {
-                        None => image,
-                        Some(n) => run_pictures(image, r.get(1), None, r.get(2), "")
-                            .into_iter()
-                            .nth(n)
-                            .map(|p| p.0),
-                    }
+                    let pics = r.get::<_, Option<Vec<Vec<u8>>>>(0).unwrap_or_default();
+                    let kinds = r.get::<_, Option<Vec<String>>>(1).unwrap_or_default();
+                    let n = n.or_else(|| kinds.iter().position(|k| k != "own"))?;
+                    pics.into_iter().nth(n)
                 }))
         })
     })
@@ -2559,9 +2601,9 @@ async fn send_run(
                    AND results -> $4 ->> 'url' IS NULL \
                    AND coalesce((results -> $4 ->> 'sending')::float8, 0) \
                      < extract(epoch FROM now()) - 600 \
-                 RETURNING texts::text, image, \
+                 RETURNING texts::text, pics, \
                    (SELECT p.location ->> 'id' FROM game.posts p WHERE p.id = post_id), \
-                   extra, extra_alt, card_at",
+                   pic_alt, pic_kind",
                 &[&sl, &id, &texts.as_ref().map(Value::to_string), &ch],
             )? {
                 let texts = serde_json::from_str::<Value>(r.get(0)).unwrap_or(Value::Null);
@@ -2569,7 +2611,6 @@ async fn send_run(
                     r.get(1),
                     r.get(3),
                     r.get(4),
-                    r.get(5),
                     texts["alt"].as_str().unwrap_or(""),
                 );
                 return Ok(Ok((
@@ -3297,34 +3338,46 @@ mod tests {
         let ch = |c: &[&str]| c.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let list = Some(vec![
             json!({ "id": 7, "alt": " Rathaus " }),
-            json!("card"),
+            json!({ "map": "game" }),
             json!({ "id": 9, "fit": "frame" }),
+            json!({ "map": "plan" }),
+            json!({ "map": "game" }),
         ]);
-        let (v, ids) = clean_pictures(&list, true, &ch(&["instagram"])).unwrap();
+        let ig = ch(&["instagram"]);
+        let (v, ids) = clean_pictures(&list, Some(Look::Plan), &ig).unwrap();
         assert_eq!(ids, vec![7, 9]);
         let v = v.unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 4, "each look once");
         assert_eq!(v[0]["alt"], "Rathaus");
         assert_eq!(v[0]["fit"], "crop");
-        assert_eq!(v[1], "card");
-        // No card: its entry goes; a card the list forgot comes first.
-        let (v, _) = clean_pictures(&list, false, &ch(&["instagram"])).unwrap();
+        assert_eq!(v[1], json!({ "map": "game" }));
+        assert_eq!(v[3], json!({ "map": "plan" }));
+        // No card: the maps go; a card without a map gets one, first.
+        let (v, _) = clean_pictures(&list, None, &ig).unwrap();
         assert_eq!(v.unwrap().as_array().unwrap().len(), 2);
         let (v, _) =
-            clean_pictures(&Some(vec![json!({ "id": 1 })]), true, &ch(&["instagram"])).unwrap();
-        assert_eq!(v.unwrap()[0], "card");
-        assert_eq!(clean_pictures(&None, true, &[]).unwrap(), (None, vec![]));
+            clean_pictures(&Some(vec![json!({ "id": 1 })]), Some(Look::Game), &ig).unwrap();
+        assert_eq!(v.unwrap()[0], json!({ "map": "game" }));
+        // An older editor: "card" is the card's look; absent, the card alone.
+        let (v, _) = clean_pictures(&Some(vec![json!("card")]), Some(Look::Plan), &ig).unwrap();
+        assert_eq!(v.unwrap()[0], json!({ "map": "plan" }));
+        let (v, _) = clean_pictures(&None, Some(Look::Plan), &[]).unwrap();
+        assert_eq!(v.unwrap(), json!([{ "map": "plan" }]));
+        assert_eq!(clean_pictures(&None, None, &[]).unwrap(), (None, vec![]));
+        let odd = Some(vec![json!({ "map": "sepia" })]);
+        assert!(clean_pictures(&odd, Some(Look::Plan), &[]).is_err());
         let five: Vec<Value> = (1..=5).map(|i| json!({ "id": i })).collect();
-        assert!(clean_pictures(&Some(five.clone()), false, &ch(&["instagram"])).is_ok());
+        assert!(clean_pictures(&Some(five.clone()), None, &ig).is_ok());
         assert_eq!(
-            clean_pictures(&Some(five), false, &ch(&["instagram", "mastodon"])).unwrap_err(),
+            clean_pictures(&Some(five), None, &ch(&["instagram", "mastodon"])).unwrap_err(),
             "Mastodon takes at most 4 pictures"
         );
         let eleven: Vec<Value> = (1..=11).map(|i| json!({ "id": i })).collect();
-        assert!(clean_pictures(&Some(eleven), false, &ch(&["instagram"])).is_err());
+        assert!(clean_pictures(&Some(eleven), None, &ig).is_err());
         let twice = Some(vec![json!({ "id": 1 }), json!({ "id": 1 })]);
-        assert!(clean_pictures(&twice, false, &[]).is_err());
+        assert!(clean_pictures(&twice, None, &[]).is_err());
         let bad_fit = Some(vec![json!({ "id": 1, "fit": "stretch" })]);
-        assert!(clean_pictures(&bad_fit, false, &[]).is_err());
+        assert!(clean_pictures(&bad_fit, None, &[]).is_err());
     }
 
     #[test]
@@ -3346,21 +3399,15 @@ mod tests {
     }
 
     #[test]
-    fn the_card_goes_in_its_place() {
+    fn maps_take_the_alt_text() {
         let p = run_pictures(
-            Some(vec![0]),
-            Some(vec![vec![1], vec![2]]),
-            Some(vec!["a".into(), "b".into()]),
-            Some(1),
-            "card",
+            Some(vec![vec![1], vec![0], vec![2]]),
+            Some(vec!["a".into(), String::new(), "b".into()]),
+            Some(vec!["own".into(), "plan".into(), "own".into()]),
+            "map",
         );
-        let order: Vec<u8> = p.iter().map(|x| x.0[0]).collect();
-        assert_eq!(order, vec![1, 0, 2]);
-        assert_eq!(p[1].1, "card");
-        assert_eq!(run_pictures(Some(vec![0]), None, None, None, "").len(), 1);
-        assert_eq!(
-            run_pictures(None, Some(vec![vec![1]]), None, Some(0), "").len(),
-            1
-        );
+        let alts: Vec<&str> = p.iter().map(|x| x.1.as_str()).collect();
+        assert_eq!(alts, vec!["a", "map", "b"]);
+        assert!(run_pictures(None, None, None, "").is_empty());
     }
 }

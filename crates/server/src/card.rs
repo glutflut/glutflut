@@ -29,12 +29,11 @@ pub enum Look {
 }
 
 impl Look {
+    /// Every look, in the editor's order; a new one goes here, in `name` and in `svg`.
+    pub const ALL: [Look; 2] = [Look::Game, Look::Plan];
+
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "plan" => Some(Self::Plan),
-            "game" => Some(Self::Game),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|l| l.name() == s)
     }
     pub fn name(self) -> &'static str {
         match self {

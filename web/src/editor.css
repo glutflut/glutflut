@@ -133,7 +133,10 @@ h3.with-search input { flex: 0 1 240px; font-size: 14px; font-weight: 400; }
 #post-variants { margin: 4px 0 8px; }
 #post-variants button.has::after { content: " ●"; font-size: 10px; color: var(--seq, currentColor); }
 .post-pic { width: 100%; max-width: 270px; aspect-ratio: 4 / 5; border: 1px solid var(--border); border-radius: 6px; display: block; background: var(--page); }
-#post-preview { margin-top: 8px; }
+#post-preview { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+#post-preview .post-pic { flex: 1 1 200px; }
+.post-looks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.post-looks label.check { flex: none; min-width: 0; }
 .post-run { margin: 8px 0 14px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
 .post-run.draft { border-color: var(--seq, var(--border)); }
 .post-run h3 { margin: 0; }

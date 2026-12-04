@@ -13,14 +13,26 @@ import { listRegions } from "./region";
 /** A post's texts per outcome: `text` for all channels, a channel's own text, the alt text. */
 type Texts = { text?: string; instagram?: string; mastodon?: string; alt?: string };
 type Variant = "any" | "fire" | "water" | "tie";
-type Card = { lat?: number; lon?: number; width_m: number; title: string; note: string; look?: "plan" | "game"; layers?: string[] };
+/** The maps' frame, shared by every look. */
+type Card = { lat?: number; lon?: number; width_m: number; title: string; note: string; layers?: string[] };
 /** Layers of the app's picture (photo.ts); the default ones ticked for a new post. */
 const LAYERS = ["flow", "sources", "natural", "areas", "3d", "labels", "radar", "clouds"] as const;
 const LAYERS_ON = ["flow", "sources", "natural", "areas"];
 /** The frame as the server filled it in for a draft (`results.card`). */
-type Shot = { lat: number; lon: number; width_m: number; title: string; note: string; look: string; layers: string[] | null; chapter: string | null };
-/** A post's picture: the game state's map, or an own upload (made 4:5 by cropping or framing). */
-type Pic = "card" | { id: number; alt: string; fit: "crop" | "frame" };
+type Shot = { lat: number; lon: number; width_m: number; title: string; note: string; layers: string[] | null; chapter: string | null };
+/** A post's picture: the game state's map in a look (each once), or an own upload (made 4:5 by cropping or framing). */
+type MapPic = { map: string };
+type Own = { id: number; alt: string; fit: "crop" | "frame" };
+type Pic = MapPic | Own;
+const isMap = (p: Pic): p is MapPic => "map" in p;
+/** Looks the app draws here (photo.html); the server's picture is a stand-in. */
+const PHOTO_LOOKS = ["game"];
+/** A look's name; a new look without its words shows its key. */
+function lookName(l: string): string {
+  const k = `po.f.look.${l}` as EKey;
+  const s = t(k);
+  return s === k ? l : s;
+}
 const PICS_MAX = 10;
 const MASTODON_PICS = 4;
 type Post = {
@@ -49,14 +61,12 @@ type Run = {
   outcome: "fire" | "water" | "tie" | null;
   numbers: { fire: number; water: number } | null;
   texts: Texts;
-  image: boolean;
+  /** The pictures in order: a look, or `own`. */
+  pics: string[];
   note: string | null;
   decided_by: string | null;
   decided: number | null;
   results: Record<string, { url?: string; error?: string; note?: string; sending?: number }> | null;
-  /** Own pictures besides the map; the map's place among them. */
-  extra: number;
-  card_at: number | null;
 };
 export type ChapterRef = { key: string; names: Record<string, { title: string }>; starts: number; ends: number };
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
@@ -93,6 +103,8 @@ let hashtags: { tag: string; preset: boolean }[] = [];
 let picked: string[] = [];
 /** The region's places for Instagram (preset: new posts start with it). */
 let places: (Place & { preset: boolean })[] = [];
+/** The map looks the server draws (`card::Look`), in its order. */
+let looks: string[] = ["game", "plan"];
 /** Pictures fetched through the token: a draft's map (`<run>`), a draft's n-th (`<run>:<n>`), an upload (`u<id>`). */
 const pictures = new Map<string, string>();
 /** The form's pictures in order. */
@@ -366,8 +378,45 @@ function syncTrigger() {
   $("post-at-row").style.display = tr === "at" ? "" : "none";
   $("post-chapter-row").style.display = tr.startsWith("chapter_") ? "" : "none";
   syncAuto();
-  $("post-card-fields").style.display = input("post-card-on").checked ? "" : "none";
+  syncMaps();
+}
+
+const mapsOf = () => pics.filter(isMap).map((p) => p.map);
+
+/** The frame's fields with any map; the layers with a look the app draws. */
+function syncMaps() {
+  const maps = mapsOf();
+  $("post-card-fields").style.display = maps.length ? "" : "none";
+  $("post-layers").hidden = !maps.some((m) => PHOTO_LOOKS.includes(m));
   void showMap();
+}
+
+/** A box per look: ticked, its map is among the pictures (a new one after the other maps). */
+function drawLooks() {
+  const host = $("post-looks");
+  host.replaceChildren(
+    host.firstElementChild!,
+    ...looks.map((l) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = mapsOf().includes(l);
+      box.onchange = () => {
+        pics = pics.filter((p) => !(isMap(p) && p.map === l));
+        if (box.checked) {
+          let at = 0;
+          pics.forEach((p, i) => isMap(p) && (at = i + 1));
+          pics.splice(at, 0, { map: l });
+        }
+        drawPics();
+        picsChanged();
+        syncMaps();
+      };
+      const lab = document.createElement("label");
+      lab.className = "check";
+      lab.append(box, ` ${lookName(l)}`);
+      return lab;
+    }),
+  );
 }
 
 // --- The picture's area on a map ----------------------------------------------
@@ -436,7 +485,7 @@ function moved() {
 
 /** The map, once the form shows the picture's fields (it needs its size). */
 async function showMap() {
-  if ($("post-form").hidden || !input("post-card-on").checked) return;
+  if ($("post-form").hidden || !mapsOf().length) return;
   if (!map || mapRegion !== region) {
     map?.remove();
     mapRegion = region;
@@ -471,8 +520,8 @@ function drawPics() {
   host.replaceChildren(
     ...pics.map((p, i) => {
       const tile = el("div", { className: "post-pic-tile" });
-      const fig = el("div", { className: `post-pic-thumb${p !== "card" && p.fit === "frame" ? " frame" : ""}` });
-      if (p === "card") fig.append(el("span", { textContent: `🗺 ${t("po.pic.card")}` }));
+      const fig = el("div", { className: `post-pic-thumb${!isMap(p) && p.fit === "frame" ? " frame" : ""}` });
+      if (isMap(p)) fig.append(el("span", { textContent: `🗺 ${t("po.pic.card")}: ${lookName(p.map)}` }));
       else {
         const img = el("img", { alt: "" });
         const key = `u${p.id}`;
@@ -503,26 +552,27 @@ function drawPics() {
         tool("▶", t("po.pic.right"), i === pics.length - 1, () => move(1)),
         tool("✕", t("po.pic.remove"), false, () => {
           pics.splice(i, 1);
-          if (p === "card") (input("post-card-on").checked = false), syncTrigger();
+          if (isMap(p)) drawLooks(), syncMaps();
           drawPics();
           picsChanged();
         }),
       );
       tile.append(fig, tools);
-      if (p !== "card") {
+      if (!isMap(p)) {
+        const o: Own = p;
         const fit = document.createElement("select");
         const crop: string = t("po.pic.crop");
         const frame: string = t("po.pic.frame");
         fit.append(new Option(crop, "crop"), new Option(frame, "frame"));
-        fit.value = p.fit;
+        fit.value = o.fit;
         fit.onchange = () => {
-          p.fit = fit.value as "crop" | "frame";
-          fig.classList.toggle("frame", p.fit === "frame");
+          o.fit = fit.value as "crop" | "frame";
+          fig.classList.toggle("frame", o.fit === "frame");
         };
         const ph: string = t("po.pic.alt");
         const alt = document.createElement("textarea");
-        Object.assign(alt, { value: p.alt, maxLength: 1000, rows: 2, placeholder: ph });
-        alt.oninput = () => (p.alt = alt.value);
+        Object.assign(alt, { value: o.alt, maxLength: 1000, rows: 2, placeholder: ph });
+        alt.oninput = () => (o.alt = alt.value);
         tile.append(fit, alt);
       }
       return tile;
@@ -580,16 +630,13 @@ function open(p: Post | null) {
   setPlace(p ? p.location : preset ? { id: preset.id, name: preset.name } : (posts.find((x) => x.location)?.location ?? null));
   showVariant(p && !p.texts.any ? (VARIANTS.find((v) => p.texts[v]) ?? "any") : "any");
   input("post-auto").checked = !!p?.auto_send;
-  input("post-card-on").checked = !!p?.card;
-  pics = p?.pictures ? structuredClone(p.pictures) : p?.card ? ["card"] : [];
+  pics = p?.pictures ? structuredClone(p.pictures) : [];
   drawPics();
+  drawLooks();
   input("post-card-lat").value = p?.card?.lat != null ? String(p.card.lat) : "";
   input("post-card-lon").value = p?.card?.lon != null ? String(p.card.lon) : "";
   input("post-card-width").value = String(p?.card?.width_m ?? 900);
-  // Stored cards without a look are the old map; new ones look like the game.
-  $<HTMLSelectElement>("post-card-look").value = p?.card ? (p.card.look ?? "plan") : "game";
   for (const l of LAYERS) input(`post-layer-${l}`).checked = (p?.card?.layers ?? LAYERS_ON).includes(l);
-  syncLook();
   input("post-card-title").value = p?.card?.title ?? "";
   input("post-card-note").value = p?.card?.note ?? "";
   $("post-preview").replaceChildren();
@@ -600,12 +647,11 @@ function open(p: Post | null) {
 }
 
 function cardOf(): Card | null {
-  if (!input("post-card-on").checked) return null;
+  if (!mapsOf().length) return null;
   const c: Card = {
     width_m: Number(input("post-card-width").value) || 900,
     title: input("post-card-title").value.trim(),
     note: input("post-card-note").value.trim(),
-    look: $<HTMLSelectElement>("post-card-look").value as "plan" | "game",
     layers: LAYERS.filter((l) => input(`post-layer-${l}`).checked),
   };
   const lat = input("post-card-lat").value.trim();
@@ -678,37 +724,34 @@ function photo(c: { lat: number | null; lon: number | null; width_m: number; tit
   });
 }
 
-/** Layers only for the app's look. */
-function syncLook() {
-  $("post-layers").hidden = $<HTMLSelectElement>("post-card-look").value !== "game";
-}
+/** Beside the channels' results: the filled-in frame and the looks the app took. */
+const extra = (r: Run) => (r.results ?? {}) as unknown as { card?: Shot; photos?: string[] };
 
-/** Beside the channels' results: the filled-in frame and whether the app took the picture. */
-const extra = (r: Run) => (r.results ?? {}) as unknown as { card?: Shot; photo?: boolean };
-
-/** A draft's picture from the app (photo.html) to the server, then shown. */
-const shooting = new Set<number>();
-async function shootRun(r: Run, img: HTMLImageElement, dl: HTMLAnchorElement, btn: HTMLButtonElement, layers?: string[]) {
+/** A draft's map (its `n`-th picture) from the app (photo.html) to the server, then shown. */
+const shooting = new Set<string>();
+async function shootRun(r: Run, n: number, look: string, img: HTMLImageElement, dl: HTMLAnchorElement, btn: HTMLButtonElement, layers?: string[]) {
   const base = extra(r).card;
-  if (!base || shooting.has(r.id)) return;
+  const key = `${r.id}:${n}`;
+  if (!base || shooting.has(key)) return;
   const c = layers ? { ...base, layers } : base;
-  shooting.add(r.id);
+  shooting.add(key);
   btn.disabled = true;
   btn.textContent = t("po.photo.wait");
   try {
     const blob = await photo(c);
     const lay = layers ? `&layers=${encodeURIComponent(layers.join(","))}` : "";
-    const res = await api(`/api/ops/posts/run.jpg?${q()}&id=${r.id}${lay}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    const res = await api(`/api/ops/posts/run.jpg?${q()}&id=${r.id}&look=${look}${lay}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
     if (!res.ok) throw new Error(await errorOf(res, t("ui.savefail")));
     const u = URL.createObjectURL(blob);
-    pictures.set(String(r.id), u);
+    pictures.set(key, u);
     img.src = u;
     dl.href = u;
-    r.results = { ...(r.results ?? {}), photo: true, card: c } as unknown as Run["results"];
+    const photos = [...(extra(r).photos ?? []).filter((x) => x !== look), look];
+    r.results = { ...(r.results ?? {}), photos, card: c } as unknown as Run["results"];
   } catch (e) {
     toast(t("po.photo.fail", { err: (e as Error).message }), "error");
   } finally {
-    shooting.delete(r.id);
+    shooting.delete(key);
     btn.disabled = false;
     btn.textContent = t("po.photo.take");
   }
@@ -716,7 +759,7 @@ async function shootRun(r: Run, img: HTMLImageElement, dl: HTMLAnchorElement, bt
 
 async function preview() {
   const c = cardOf() ?? { width_m: 900, title: "", note: "" };
-  const p = new URLSearchParams({ region, width_m: String(c.width_m), title: c.title, note: c.note, look: c.look ?? "game" });
+  const p = new URLSearchParams({ region, width_m: String(c.width_m), title: c.title, note: c.note });
   if (c.lat != null && c.lon != null) p.set("lat", String(c.lat)), p.set("lon", String(c.lon));
   const tr = $<HTMLSelectElement>("post-trigger").value;
   if (tr === "chapter_end") {
@@ -726,14 +769,17 @@ async function preview() {
   }
   const host = $("post-preview");
   host.replaceChildren(el("small", { textContent: t("po.preview.wait") }));
-  // As in the game: the app draws it here (photo.ts); the old map comes from the server.
-  const url =
-    c.look === "game"
-      ? await photo({ ...c, lat: c.lat ?? null, lon: c.lon ?? null, chapter: p.get("chapter") })
-          .then((b) => URL.createObjectURL(b))
-          .catch((e: Error) => (toast(t("po.photo.fail", { err: e.message }), "error"), null))
-      : await picture(`/api/ops/card.jpg?${p}`);
-  host.replaceChildren(url ? el("img", { src: url, className: "post-pic", alt: "" }) : el("small", { textContent: t("po.preview.fail") }));
+  // As in the game: the app draws it here (photo.ts); the other looks come from the server.
+  const urls = await Promise.all(
+    mapsOf().map((l) =>
+      PHOTO_LOOKS.includes(l)
+        ? photo({ ...c, lat: c.lat ?? null, lon: c.lon ?? null, chapter: p.get("chapter") })
+            .then((b) => URL.createObjectURL(b))
+            .catch((e: Error) => (toast(t("po.photo.fail", { err: e.message }), "error"), null))
+        : picture(`/api/ops/card.jpg?${p}&look=${l}`),
+    ),
+  );
+  host.replaceChildren(...urls.map((u) => (u ? el("img", { src: u, className: "post-pic", alt: "" }) : el("small", { textContent: t("po.preview.fail") }))));
 }
 
 const OUTCOME: Record<string, EKey> = { fire: "po.v.fire", water: "po.v.water", tie: "po.v.tie" };
@@ -779,21 +825,22 @@ async function send(r: Run, ch: string, edited: Texts | undefined, btn: HTMLButt
   await loadPosts(region, primary, chapters);
 }
 
-/** A draft's map picture: download, and the app's picture with its layers. */
-function cardFig(r: Run): HTMLElement {
+/** A draft's `n`-th picture: download; a map the app draws also its layers and the app's picture. */
+function runFig(r: Run, n: number, kind: string): HTMLElement {
   const fig = el("div", { className: "post-run-pic" });
-  const known = pictures.get(String(r.id));
+  const key = `${r.id}:${n}`;
+  const known = pictures.get(key);
   const img = el("img", { className: "post-pic", alt: "" });
-  const dl = el("a", { textContent: t("po.download"), className: "ed-link", download: `post-${r.id}.jpg` });
+  const dl = el("a", { textContent: t("po.download"), className: "ed-link", download: `post-${r.id}-${n + 1}.jpg` });
   const set = (u: string) => ((img.src = u), (dl.href = u));
   if (known) set(known);
   else
-    void picture(`/api/ops/posts/run.jpg?${q()}&id=${r.id}`).then((u) => {
-      if (u) pictures.set(String(r.id), u), set(u);
+    void picture(`/api/ops/posts/run.jpg?${q()}&id=${r.id}&n=${n}`).then((u) => {
+      if (u) pictures.set(key, u), set(u);
     });
   fig.append(img, dl);
   // As in the game: the app takes the picture (the server's is a stand-in), once by itself.
-  if (r.state === "draft" && extra(r).card?.look === "game") {
+  if (r.state === "draft" && PHOTO_LOOKS.includes(kind) && extra(r).card) {
     // This draft's layers (from its post; e.g. rain only today), then take it again.
     const have = extra(r).card?.layers ?? LAYERS_ON;
     const pick = el("div", { className: "post-layers" });
@@ -807,9 +854,9 @@ function cardFig(r: Run): HTMLElement {
       return [l, box] as const;
     });
     const again = el("button", { type: "button", textContent: t("po.photo.take") });
-    again.onclick = () => void shootRun(r, img, dl, again, boxes.filter(([, b]) => b.checked).map(([l]) => l));
+    again.onclick = () => void shootRun(r, n, kind, img, dl, again, boxes.filter(([, b]) => b.checked).map(([l]) => l));
     fig.append(pick, again);
-    if (!extra(r).photo) void shootRun(r, img, dl, again);
+    if (!extra(r).photos?.includes(kind)) void shootRun(r, n, kind, img, dl, again);
   }
   return fig;
 }
@@ -829,28 +876,8 @@ function drawRun(r: Run): HTMLElement {
   if (r.note) box.append(el("p", { className: "notice", textContent: r.note }));
   const body = el("div", { className: "post-run-body" });
   const pics = el("div", { className: "post-run-pics" });
-  const total = (r.image ? 1 : 0) + (r.extra ?? 0);
-  const cardAt = r.image ? Math.min(r.card_at ?? 0, total - 1) : -1;
-  for (let i = 0; i < total; i++) {
-    if (i === cardAt) {
-      pics.append(cardFig(r));
-      continue;
-    }
-    const fig = el("div", { className: "post-run-pic" });
-    const img = el("img", { className: "post-pic", alt: "" });
-    const dl = el("a", { textContent: t("po.download"), className: "ed-link", download: `post-${r.id}-${i + 1}.jpg` });
-    const key = `${r.id}:${i}`;
-    const set = (u: string) => ((img.src = u), (dl.href = u));
-    const known = pictures.get(key);
-    if (known) set(known);
-    else
-      void picture(`/api/ops/posts/run.jpg?${q()}&id=${r.id}&n=${i}`).then((u) => {
-        if (u) pictures.set(key, u), set(u);
-      });
-    fig.append(img, dl);
-    pics.append(fig);
-  }
-  if (total) body.append(pics);
+  r.pics.forEach((kind, i) => pics.append(runFig(r, i, kind)));
+  if (r.pics.length) body.append(pics);
   const fields = el("div", { className: "post-run-texts" });
   const areas = new Map<string, HTMLTextAreaElement>();
   const edited = () => Object.fromEntries([...areas].map(([k, a]) => [k, a.value.trim()])) as Texts;
@@ -922,9 +949,9 @@ function drawRuns() {
 
 /** The list's word for a post's pictures. */
 function picsLabel(p: Post): string[] {
-  const list = p.pictures ?? (p.card ? ["card"] : []);
+  const list = p.pictures ?? [];
   if (list.length > 1) return [t("po.pics.n", { n: list.length })];
-  if (list.length === 1) return [list[0] === "card" ? t("po.f.card") : t("po.f.pics")];
+  if (list.length === 1) return [isMap(list[0]) ? `${t("po.pic.card")}: ${lookName(list[0].map)}` : t("po.f.pics")];
   return [];
 }
 
@@ -985,13 +1012,6 @@ export function initPosts(apiFn: Api) {
   $("post-save").onclick = () => void save();
   $("post-preview-btn").onclick = () => void preview();
   $("post-trigger").onchange = syncTrigger;
-  input("post-card-on").onchange = () => {
-    const on = input("post-card-on").checked;
-    pics = pics.filter((x) => x !== "card");
-    if (on) pics.unshift("card");
-    drawPics();
-    syncTrigger();
-  };
   $("post-pic-add").onclick = () => input("post-pic-file").click();
   input("post-pic-file").onchange = () => {
     const f = input("post-pic-file");
@@ -1039,7 +1059,6 @@ export function initPosts(apiFn: Api) {
     });
   };
   $("post-place-check").onclick = () => void checkPlace();
-  $("post-card-look").onchange = syncLook;
   input("post-place-q").onkeydown = (e) => {
     if (e.key === "Enter") (e.preventDefault(), void checkPlace());
   };
@@ -1068,14 +1087,17 @@ export async function loadPosts(slug: string, lang: string, chs: ChapterRef[]) {
   const res = await api(`/api/ops/posts?${q()}`).catch(() => null);
   $("posts-card").hidden = !res?.ok;
   if (!res?.ok) return;
-  ({ posts, runs, ready, instagram: insta, hashtags, places } = (await res.json()) as {
+  const data = (await res.json()) as {
     posts: Post[];
     runs: Run[];
     ready: string[];
     instagram: typeof insta;
     hashtags: typeof hashtags;
     places: typeof places;
-  });
+    looks?: string[];
+  };
+  ({ posts, runs, ready, instagram: insta, hashtags, places } = data);
+  looks = data.looks ?? looks;
   places ??= [];
   drawHashtags();
   drawPlaces();
