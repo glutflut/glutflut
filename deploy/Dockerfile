@@ -7,6 +7,10 @@
 # arm64); the runtime stage runs no commands, its CA certificates and user
 # come from the builder.
 
+# Set by BuildKit and podman; Docker's legacy builder (no buildx) needs
+# --build-arg BUILDPLATFORM=linux/amd64 (deploy/ship.sh passes it).
+ARG BUILDPLATFORM
+
 # ---- server ----
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1-slim AS server
 ARG TARGETARCH
