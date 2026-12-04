@@ -57,7 +57,8 @@ pub fn centre(
     Ok((r.get(0), r.get(1)))
 }
 
-/// The sides now: asks the running region and waits for it (a few seconds).
+/// The sides now: asks the running region and waits for it (a few seconds);
+/// 503 while a region just woken has not settled (its territory starts empty).
 // Err is the ready answer, as axum handlers return it.
 #[allow(clippy::result_large_err)]
 async fn live_sides(s: &AppState, slug: &str) -> Result<Sides, Response> {
@@ -69,6 +70,7 @@ async fn live_sides(s: &AppState, slug: &str) -> Result<Sides, Response> {
             .as_deref()
             .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
             .filter(|v| v["t"].as_f64().is_some_and(|t| t >= t0 - 1.0))
+            .filter(|v| v["settled"].as_bool() == Some(true))
         {
             let ids = |k: &str| serde_json::from_value(v[k].clone()).unwrap_or_default();
             let values = serde_json::from_value::<Vec<(i64, u8, u8)>>(v["v"].clone())
@@ -218,6 +220,18 @@ const UNSAVED_MAX: i64 = 40;
 /// A draft's picture: 4:5 like the card.
 const PIC_W: u32 = 1080;
 const PIC_H: u32 = 1350;
+/// A due post waits this long for its region to wake up and settle (or for
+/// the chapter's end snapshot), then is drafted without the picture.
+const PATIENCE_S: f64 = 900.0;
+/// After `campaign::SNAPSHOT_LATE_S`, the snapshot's way into the database.
+const SNAPSHOT_WRITE_S: f64 = 60.0;
+/// Regions are woken this long before a chapter ends or a post is due, so the
+/// territory has spread back by then (`sim::Settle`).
+const WAKE_AHEAD_MIN: i32 = 10;
+/// When a post is due (`p` the post, `ch` its published chapter).
+const DUE: &str = "CASE p.trigger WHEN 'at' THEN p.at \
+   WHEN 'chapter_start' THEN ch.starts + make_interval(mins => p.offset_min) \
+   WHEN 'chapter_end' THEN ch.ends + make_interval(mins => p.offset_min) END";
 
 #[derive(Deserialize, Debug)]
 pub struct PostIn {
@@ -604,6 +618,10 @@ pub fn fill(
 /// while it runs and nobody has reached the target).
 struct ChapterNow {
     title: String,
+    /// Unix seconds.
+    ends: f64,
+    /// A campaign chapter (not a weather day): its end gets a snapshot.
+    snapshots: bool,
     progress: [i64; 2],
     outcome: Option<&'static str>,
 }
@@ -621,7 +639,8 @@ fn chapter_now(
            coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'fire'), 0), \
            coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), 0), \
            (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'fire'), \
-           (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water') \
+           (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), \
+           ch.kind IS NULL \
          FROM game.chapters ch WHERE ch.region = $1 AND ch.key = $2",
         &[&slug, &key],
     )?
@@ -639,7 +658,8 @@ fn chapter_now(
         })
         .unwrap_or(key)
         .to_string();
-    let ended = crate::analytics::now_s() >= r.get::<_, f64>(1);
+    let ends: f64 = r.get(1);
+    let ended = crate::analytics::now_s() >= ends;
     let targets = [i64::from(r.get::<_, i32>(2)), i64::from(r.get::<_, i32>(3))];
     let progress = [r.get::<_, i64>(4), r.get::<_, i64>(5)];
     let reached = [r.get::<_, Option<f64>>(6), r.get::<_, Option<f64>>(7)];
@@ -650,6 +670,8 @@ fn chapter_now(
     };
     Ok(Some(ChapterNow {
         title,
+        ends,
+        snapshots: r.get(8),
         progress,
         outcome,
     }))
@@ -665,12 +687,15 @@ struct Planned {
 }
 
 /// Make a draft of a post now: texts for the outcome, the picture.
-/// `auto`: the trigger's one draft (none if it exists already).
+/// `auto`: the trigger's one draft (none if it exists already). `patient`:
+/// no draft yet (`Ok(None)`, asked again a minute later) while the picture's
+/// region is still waking up or the chapter's end snapshot is on its way.
 pub(super) async fn draft(
     s: &AppState,
     slug: &str,
     id: i64,
     auto: bool,
+    patient: bool,
 ) -> Result<Option<i64>, String> {
     let st = s.clone();
     let sl = slug.to_string();
@@ -715,6 +740,19 @@ pub(super) async fn draft(
     let Some((p, lang, ch, snap)) = first else {
         return Ok(None);
     };
+    // The end's snapshot is taken once the region has settled, a little after the end.
+    if patient
+        && p.card.is_some()
+        && p.trigger == "chapter_end"
+        && snap.is_none()
+        && ch.as_ref().is_some_and(|c| {
+            c.snapshots
+                && crate::analytics::now_s()
+                    <= c.ends + crate::campaign::SNAPSHOT_LATE_S + SNAPSHOT_WRITE_S
+        })
+    {
+        return Ok(None);
+    }
     let mut notes: Vec<String> = Vec::new();
     let outcome = ch.as_ref().and_then(|c| c.outcome);
     let vars: Vec<(&str, String)> = match &ch {
@@ -745,6 +783,16 @@ pub(super) async fn draft(
                 }
                 match live_sides(s, slug).await {
                     Ok(v) => Some(v),
+                    // Another cell's region is never drawn live here: no use waiting.
+                    Err(_) if patient && s.host.listing(slug).is_some_and(|l| s.host.here(&l)) => {
+                        return Ok(None)
+                    }
+                    Err(e) if e.status() == StatusCode::SERVICE_UNAVAILABLE => {
+                        notes.push(
+                            "region still waking up: no picture, try again in a minute".into(),
+                        );
+                        None
+                    }
                     Err(_) => {
                         notes.push("region not reachable: no picture".into());
                         None
@@ -963,14 +1011,16 @@ async fn auto_send(s: AppState, slug: String, post: i64, run: i64) {
     }
 }
 
-/// Every minute on the main cell: drafts for the posts that are due (at
-/// most a week late; posts of this shard's regions).
+/// Every minute: on each cell its regions woken ahead (`wake`); on the main
+/// cell drafts for the posts that are due (at most a week late; posts of this
+/// shard's regions).
 pub(super) async fn tick_loop(s: AppState) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut n: u64 = 0;
     loop {
         every.tick().await;
+        wake(&s).await;
         if !s.host.is_main() {
             continue;
         }
@@ -996,21 +1046,21 @@ pub(super) async fn tick_loop(s: AppState) {
             st.with_db(|db| {
                 Ok(db
                     .query(
-                        "SELECT p.region, p.id FROM game.posts p \
-                         JOIN geo.regions r ON r.slug = p.region \
-                         LEFT JOIN game.chapters ch ON ch.region = p.region AND ch.key = p.chapter \
-                           AND ch.status = 'published' \
-                         CROSS JOIN LATERAL (SELECT CASE p.trigger WHEN 'at' THEN p.at \
-                           WHEN 'chapter_start' THEN ch.starts + make_interval(mins => p.offset_min) \
-                           WHEN 'chapter_end' THEN ch.ends + make_interval(mins => p.offset_min) END AS due) d \
-                         WHERE r.shard = $1 AND p.trigger <> 'manual' \
-                           AND d.due <= now() AND d.due > now() - interval '7 days' \
-                           AND NOT EXISTS (SELECT 1 FROM game.post_runs x WHERE x.post_id = p.id AND x.auto) \
-                         ORDER BY d.due LIMIT 20",
+                        &format!(
+                            "SELECT p.region, p.id, extract(epoch FROM now() - d.due)::float8 FROM game.posts p \
+                             JOIN geo.regions r ON r.slug = p.region \
+                             LEFT JOIN game.chapters ch ON ch.region = p.region AND ch.key = p.chapter \
+                               AND ch.status = 'published' \
+                             CROSS JOIN LATERAL (SELECT {DUE} AS due) d \
+                             WHERE r.shard = $1 AND p.trigger <> 'manual' \
+                               AND d.due <= now() AND d.due > now() - interval '7 days' \
+                               AND NOT EXISTS (SELECT 1 FROM game.post_runs x WHERE x.post_id = p.id AND x.auto) \
+                             ORDER BY d.due LIMIT 20"
+                        ),
                         &[&shard],
                     )?
                     .iter()
-                    .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1)))
+                    .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1), r.get::<_, f64>(2)))
                     .collect::<Vec<_>>())
             })
         })
@@ -1018,8 +1068,8 @@ pub(super) async fn tick_loop(s: AppState) {
         .ok()
         .flatten()
         .unwrap_or_default();
-        for (slug, id) in due {
-            match draft(&s, &slug, id, true).await {
+        for (slug, id, late) in due {
+            match draft(&s, &slug, id, true, late < PATIENCE_S).await {
                 Ok(Some(run)) => {
                     tracing::info!(slug, post = id, run, "posts: draft");
                     // Sending takes a while (Instagram waits for its containers).
@@ -1028,6 +1078,60 @@ pub(super) async fn tick_loop(s: AppState) {
                 Ok(None) => {}
                 Err(e) => tracing::warn!(slug, post = id, error = %e, "posts: draft failed"),
             }
+        }
+    }
+}
+
+/// Load this cell's regions shortly before a campaign chapter ends (its end
+/// snapshot) or a post with a picture is due, so the picture shows the
+/// territory and not a region just woken with none yet.
+async fn wake(s: &AppState) {
+    let st = s.clone();
+    let shard = s.host.shard().to_string();
+    let slugs = tokio::task::spawn_blocking(move || {
+        st.with_db(|db| {
+            Ok(db
+                .query(
+                    &format!(
+                        "SELECT DISTINCT w.region FROM ( \
+                           SELECT ch.region FROM game.chapters ch \
+                           WHERE ch.status = 'published' AND ch.kind IS NULL \
+                             AND ch.ends > now() - interval '5 minutes' \
+                             AND ch.ends <= now() + make_interval(mins => $2) \
+                           UNION ALL \
+                           SELECT p.region FROM game.posts p \
+                           LEFT JOIN game.chapters ch ON ch.region = p.region AND ch.key = p.chapter \
+                             AND ch.status = 'published' \
+                           CROSS JOIN LATERAL (SELECT {DUE} AS due) d \
+                           WHERE p.card IS NOT NULL AND p.trigger <> 'manual' \
+                             AND d.due > now() - make_interval(secs => $3) \
+                             AND d.due <= now() + make_interval(mins => $2) \
+                             AND NOT EXISTS (SELECT 1 FROM game.post_runs x WHERE x.post_id = p.id AND x.auto) \
+                         ) w JOIN geo.regions r ON r.slug = w.region WHERE r.shard = $1"
+                    ),
+                    &[&shard, &WAKE_AHEAD_MIN, &PATIENCE_S],
+                )?
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect::<Vec<_>>())
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    for slug in slugs {
+        if !s.host.listing(&slug).is_some_and(|l| s.host.here(&l)) {
+            continue;
+        }
+        let host = s.host.clone();
+        let woken = tokio::task::spawn_blocking(move || {
+            let asleep = host.peek(&slug).is_none();
+            (host.get(&slug).is_ok() && asleep, slug)
+        })
+        .await;
+        if let Ok((true, slug)) = woken {
+            tracing::info!(slug, "posts: region woken ahead");
         }
     }
 }
@@ -1390,7 +1494,7 @@ pub(super) async fn draft_now(
     if !who(&s, c, &headers).await.may(&slug, Role::Editor) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    match draft(&s, &slug, q.id, false).await {
+    match draft(&s, &slug, q.id, false, false).await {
         Ok(Some(run)) => Json(json!({ "run": run })).into_response(),
         Ok(None) => bad("no such post"),
         Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e).into_response(),

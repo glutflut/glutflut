@@ -31,6 +31,42 @@ pub use elements_shared::source::{Kind as SourceKind, Source as ElementSource};
 /// Element steps per second target: `FixedUpdate` is 64 Hz, so step every 32.
 pub(crate) const ELEMENT_TICK_EVERY: u64 = 32;
 
+/// Reach steps after a load until the territory counts as settled: at least
+/// `SETTLE_MIN`, then the owned junctions unchanged for `SETTLE_SAME` steps;
+/// at most `SETTLE_MAX` (players keep it moving).
+const SETTLE_MIN: u32 = 4;
+const SETTLE_SAME: u32 = 6;
+const SETTLE_MAX: u32 = 240;
+
+/// Whether the territory has spread back since the region loaded: it starts
+/// empty, only the sources come back (pictures and snapshots wait for it).
+#[derive(Default, Debug)]
+pub struct Settle {
+    steps: u32,
+    owned: usize,
+    same: u32,
+    done: bool,
+}
+
+impl Settle {
+    /// One reach step with this many owned or contested junctions; true once settled.
+    fn step(&mut self, owned: usize) -> bool {
+        if self.done {
+            return true;
+        }
+        self.steps += 1;
+        self.same = if owned == self.owned {
+            self.same + 1
+        } else {
+            0
+        };
+        self.owned = owned;
+        self.done =
+            (self.steps >= SETTLE_MIN && self.same >= SETTLE_SAME) || self.steps >= SETTLE_MAX;
+        self.done
+    }
+}
+
 /// Active game rules (`ELEMENTS_RULES` TOML, else defaults).
 #[derive(Resource, Clone)]
 pub struct GameRules(pub Rules);
@@ -183,9 +219,15 @@ pub struct ElementSim {
     /// Node ids on or within `keep.gap_m` of a natural source: no permanent
     /// source there (the app offers none).
     no_keep: std::collections::HashSet<i64>,
+    settle: Settle,
 }
 
 impl ElementSim {
+    /// The territory has spread back since the load (see [`Settle`]).
+    pub fn settled(&self) -> bool {
+        self.settle.done
+    }
+
     /// New field parameters (the day's weather), same graph.
     pub fn rebuild_field(&mut self, p: &elements_shared::field::FieldParams) {
         self.field = Some(Field::new(self.nodes.len(), &self.costs, &self.affinity, p));
@@ -425,6 +467,7 @@ pub fn setup_elements(
         costs,
         affinity,
         no_keep,
+        settle: Settle::default(),
     });
     crate::trim_memory("region loaded");
 }
@@ -468,6 +511,19 @@ pub fn element_tick(
         if (es.fire - nf).abs() > 1e-3 || (es.water - nw).abs() > 1e-3 {
             es.fire = nf;
             es.water = nw;
+        }
+    }
+
+    if !sim.settle.done {
+        let owned = next
+            .iter()
+            .filter(|&&(f, w)| {
+                let es = ElementState { fire: f, water: w };
+                es.owner().is_some() || es.contested()
+            })
+            .count();
+        if sim.settle.step(owned) {
+            info!(owned, steps = sim.settle.steps, "element territory settled");
         }
     }
 
@@ -537,6 +593,22 @@ mod tests {
             assert_eq!(w.get::<ElemIdx>(ent(&w, id)).unwrap().0, id as usize - 1);
         }
         assert!(w.resource::<NodeById>().get(&99).is_none());
+    }
+
+    #[test]
+    fn the_territory_settles_once_it_stops_growing() {
+        let mut s = Settle::default();
+        for owned in [10, 40, 90, 120] {
+            assert!(!s.step(owned), "still spreading");
+        }
+        for _ in 0..SETTLE_SAME - 1 {
+            assert!(!s.step(120));
+        }
+        assert!(s.step(120), "unchanged long enough");
+        assert!(s.step(3), "stays settled");
+        let mut busy = Settle::default();
+        let settled = (0..SETTLE_MAX as usize).map(|i| busy.step(i)).last();
+        assert_eq!(settled, Some(true), "at most SETTLE_MAX steps");
     }
 
     #[test]

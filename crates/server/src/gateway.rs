@@ -2331,9 +2331,11 @@ async fn ops_nodes(
         Err(e) => return e,
     };
     let json = r.nodes.json.read().unwrap().clone();
+    // Fresh, and not a region just woken whose territory is still spreading.
     let fresh = json.as_deref().is_some_and(|j| {
         serde_json::from_str::<serde_json::Value>(j)
             .ok()
+            .filter(|v| v["settled"].as_bool() == Some(true))
             .and_then(|v| v["t"].as_f64())
             .is_some_and(|t| crate::analytics::now_s() - t < 30.0)
     });

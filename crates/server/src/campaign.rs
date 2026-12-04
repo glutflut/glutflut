@@ -19,8 +19,9 @@ const RELOAD: Duration = Duration::from_secs(300);
 const WEATHER_RETRY: Duration = Duration::from_secs(1800);
 const SAVE_EVERY_S: f64 = 30.0;
 /// A chapter's end found later than this (a restart over it): no snapshot,
-/// the state has moved on.
-const SNAPSHOT_LATE_S: f64 = 120.0;
+/// the state has moved on. Room for a region just woken to settle first
+/// (`sim::Settle`, at most 2 minutes).
+pub(crate) const SNAPSHOT_LATE_S: f64 = 300.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Debug, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
@@ -261,6 +262,8 @@ pub struct Campaign {
     pub questions_changed: bool,
     /// The chapter whose end was handled (winner badges).
     finished: Option<String>,
+    /// The chapter whose end snapshot was sent.
+    snapped: Option<String>,
     dirty: bool,
     /// Something to send to the apps.
     pub changed: bool,
@@ -287,6 +290,7 @@ impl Campaign {
             questions: Vec::new(),
             questions_changed: false,
             finished: None,
+            snapped: None,
             dirty: false,
             changed: false,
             save_at: 0.0,
@@ -478,12 +482,15 @@ impl Campaign {
         Some((key, w))
     }
 
-    /// Right after `take_end`: a campaign chapter that ended moments ago
-    /// wants its snapshot (the caller then collects the sides).
+    /// A campaign chapter that ended moments ago wants its snapshot (once;
+    /// the caller then collects the sides).
     pub fn snapshot_due(&self, now: f64) -> bool {
-        self.chapter
-            .as_ref()
-            .is_some_and(|c| c.badges() && now >= c.ends && now - c.ends < SNAPSHOT_LATE_S)
+        self.chapter.as_ref().is_some_and(|c| {
+            c.badges()
+                && now >= c.ends
+                && now - c.ends < SNAPSHOT_LATE_S
+                && self.snapped.as_deref() != Some(c.key.as_str())
+        })
     }
 
     fn snap(
@@ -510,8 +517,12 @@ impl Campaign {
     }
 
     /// Store the region as it is at the chapter's end (once, see `snapshot_due`).
-    pub fn snapshot(&self, now: f64, sides: Sides, owner: impl Fn(i64) -> Option<Faction>) {
-        if let (Some(tx), Some(s)) = (&self.tx, self.snap(now, sides, owner)) {
+    pub fn snapshot(&mut self, now: f64, sides: Sides, owner: impl Fn(i64) -> Option<Faction>) {
+        let Some(s) = self.snap(now, sides, owner) else {
+            return;
+        };
+        self.snapped = Some(s.key.clone());
+        if let Some(tx) = &self.tx {
             let _ = tx.send(Out::Snapshot(Box::new(s)));
         }
     }
@@ -1004,13 +1015,14 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_once_right_after_the_end() {
+    fn snapshot_once_after_the_end() {
         let mut c = with_chapter(Goal::Hold, 3);
         c.chapter.as_mut().unwrap().nodes = vec![11, 12, 13];
         c.held([1, 2], 190.0);
         assert!(!c.snapshot_due(190.0), "still running");
         assert!(c.take_end(210.0).is_some());
         assert!(c.snapshot_due(210.0));
+        assert!(c.snapshot_due(300.0), "a woken region settles first");
         assert!(
             !c.snapshot_due(200.0 + SNAPSHOT_LATE_S),
             "too late after a restart"
@@ -1032,6 +1044,8 @@ mod tests {
             s.hold.unwrap()[0],
             serde_json::json!({ "node": 11, "side": "fire" })
         );
+        c.snapshot(220.0, Sides::default(), |_| None);
+        assert!(!c.snapshot_due(230.0), "once");
         let mut wx = with_chapter(Goal::Claims, 3);
         wx.chapter.as_mut().unwrap().kind = Some("weather:rain".into());
         assert!(!wx.snapshot_due(210.0), "weather days: none");

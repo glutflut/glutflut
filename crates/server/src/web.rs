@@ -389,15 +389,14 @@ pub fn campaign_tick(
     for (i, f) in [Faction::Fire, Faction::Water].into_iter().enumerate() {
         campaign.add(f, crate::campaign::Goal::Points, earned[i], now);
     }
-    if let Some((key, w)) = campaign.take_end(now) {
-        if let Some(w) = w {
-            info!(key, winner = ?w, "chapter ended");
-            scores.grant_winners(&key, w);
-        }
-        // The map of the end is drawn from this, not from what came after.
-        if campaign.snapshot_due(now) {
-            campaign.snapshot(now, sides(&sim, &geo), owner);
-        }
+    if let Some((key, Some(w))) = campaign.take_end(now) {
+        info!(key, winner = ?w, "chapter ended");
+        scores.grant_winners(&key, w);
+    }
+    // The map of the end is drawn from this, not from what came after; a
+    // region just woken waits until its territory has spread back.
+    if sim.settled() && campaign.snapshot_due(now) {
+        campaign.snapshot(now, sides(&sim, &geo), owner);
     }
     campaign.save(now, false);
     let live_on = live.is_some_and(|l| l.on);
@@ -978,9 +977,10 @@ pub fn overview_tick(
 
 const OVERVIEW_EVERY_S: f64 = 4.0;
 
-/// When asked: `{t, fire, water, front, v, src}`: node ids per side (unix s),
-/// `v` `[id, fire %, water %]` of every node with a side, `src` the claimed
-/// sources `[id, 1 fire | 2 water, permanent]` (pictures for posts).
+/// When asked: `{t, fire, water, front, v, src, settled}`: node ids per side
+/// (unix s), `v` `[id, fire %, water %]` of every node with a side, `src` the
+/// claimed sources `[id, 1 fire | 2 water, permanent]`, `settled` once the
+/// territory has spread back after a load (pictures for posts).
 pub fn nodes_tick(
     share: Res<NodesJson>,
     sim: Res<ElementSim>,
@@ -1015,7 +1015,8 @@ pub fn nodes_tick(
         })
         .collect();
     let json = serde_json::json!({ "t": now_s(), "fire": s.fire, "water": s.water,
-                                   "front": s.front, "v": v, "src": src });
+                                   "front": s.front, "v": v, "src": src,
+                                   "settled": sim.settled() });
     *share.0.json.write().unwrap() = Some(json.to_string().into());
 }
 
