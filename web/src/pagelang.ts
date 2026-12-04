@@ -12,6 +12,9 @@ function show() {
     if (pick.dataset.title) document.title = pick.dataset.title;
   }
   langSwitch();
+  // #name: the section with that class in the shown language (ids would repeat).
+  const to = location.hash.slice(1);
+  if (pick && /^[\w-]+$/.test(to)) pick.querySelector(`.${to}`)?.scrollIntoView();
 }
 
 // Links to the game keep an explicitly chosen language.
