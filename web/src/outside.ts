@@ -55,6 +55,7 @@ function show(pos: [number, number] | null) {
     ? t("out.lead", { n: listed.length, city: nearest[0].city, km: Math.round(distanceKm(nearest[0], pos)) })
     : t("out.lead.nopos");
   $("out-locate").hidden = !!pos;
+  $("out-gps-help").hidden = !!pos;
   $("out-locate").onclick = () => location.reload();
 
   const list = $("out-cities");

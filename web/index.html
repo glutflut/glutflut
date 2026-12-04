@@ -125,6 +125,8 @@
       <b id="intro-title" data-i18n="intro.title">Willkommen bei Glut &amp; Flut!</b>
       <p data-i18n="intro.text">Feuer gegen Wasser auf den Straßen von Konstanz. Geh los und tipp auf „Erobern“, um Kreuzungen in deiner Nähe für deine Seite zu gewinnen.</p>
       <p id="intro-side" hidden></p>
+      <p class="intro-loc"><span data-i18n="intro.loc">Das Spiel braucht deinen Standort.</span> <button class="linkish gps-help-open" data-i18n="gps.help.open">Standort-Hilfe</button></p>
+      <p id="intro-pilot" hidden><span data-i18n="intro.pilot"></span> <a href="/datenschutz.html" data-i18n="intro.pilot.more">Mehr zum Datenschutz</a></p>
       <nav class="lang-switch" aria-label="Sprache / Language"></nav>
       <div class="row">
         <a href="/info.html" data-i18n="help">So geht's</a>
@@ -151,6 +153,7 @@
           <p class="out-note" data-i18n="out.wish.note">Wir zählen nur das grobe Gebiet (etwa 6 km weit), nichts über dich.</p>
         </div>
         <button id="out-locate" hidden data-i18n="out.locate">Standort verwenden</button>
+        <button id="out-gps-help" class="linkish gps-help-open" hidden data-i18n="gps.help.open">Standort-Hilfe</button>
         <h2 data-i18n="out.cities">Hier läuft Glut &amp; Flut schon</h2>
         <ul id="out-cities"></ul>
         <p class="out-globe"><a href="https://www.weathermarble.com/glutflut/" target="_blank" rel="noopener" data-i18n="out.globe">Der Spielstand weltweit auf dem Globus ↗</a><br><span class="out-note" data-i18n="out.globe.note">Externe Seite: weathermarble.com, ein eigenständiges Angebot.</span></p>
@@ -297,6 +300,7 @@
       </section>
       <section id="pane-help" class="me-box help-pane" role="tabpanel" hidden>
         <a class="help-item" href="/info.html"><b data-i18n="help">So geht's</b></a>
+        <button class="help-item gps-help-open"><b data-i18n="gps.help.title">Standort freigeben</b></button>
         <button class="help-item" id="news-open"><b data-i18n="news.open">Neuigkeiten</b></button>
         <a class="help-item" href="/chronik.html"><b data-i18n="chron.open">Chronik</b></a>
         <button class="help-item" id="feedback-open"><b data-i18n="feedback.open">Feedback geben</b></button>
@@ -334,6 +338,33 @@
 
     <div id="page" role="dialog" hidden>
       <iframe id="page-frame" title="Glut &amp; Flut"></iframe>
+    </div>
+
+    <div id="gps-help" class="card" role="dialog" aria-labelledby="gps-help-title" hidden>
+      <button id="gps-help-close" aria-label="×">×</button>
+      <div class="sheet-title" id="gps-help-title" data-i18n="gps.help.title">Standort freigeben</div>
+      <p data-i18n="gps.help.lead"></p>
+      <div class="os">
+        <details data-os="android">
+          <summary data-i18n="gps.help.android.h">Android</summary>
+          <ol>
+            <li data-i18n="gps.help.android.1"></li>
+            <li data-i18n="gps.help.android.2"></li>
+            <li data-i18n="gps.help.android.3"></li>
+          </ol>
+        </details>
+        <details data-os="ios">
+          <summary data-i18n="gps.help.ios.h">iPhone und iPad</summary>
+          <ol>
+            <li data-i18n="gps.help.ios.1"></li>
+            <li data-i18n="gps.help.ios.2"></li>
+            <li data-i18n="gps.help.ios.3"></li>
+            <li data-i18n="gps.help.ios.4"></li>
+          </ol>
+        </details>
+      </div>
+      <p data-i18n="gps.help.after"></p>
+      <button id="gps-help-reload" data-i18n="gps.help.reload">Neu laden</button>
     </div>
 
     <div id="feedback" class="card" role="dialog" aria-labelledby="feedback-title" hidden>

@@ -6,7 +6,7 @@
 import type { de } from "./locales/de";
 import { city, cityIn, fetchCity, lang, type Lang } from "./lang";
 
-export { lang, langChosen, langSwitch, setLang, type Lang } from "./lang";
+export { citySlug, lang, langChosen, langSwitch, setLang, type Lang } from "./lang";
 
 export type Key = keyof typeof de;
 export type Dict = Record<Key, string>;

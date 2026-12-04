@@ -2005,3 +2005,28 @@ body.dreaming #map::after {
 @media (prefers-reduced-motion: reduce) {
   .carry-lying { animation: none; }
 }
+
+/* Location help (gpshelp.ts); above the page without a location. */
+#gps-help {
+  --card-top: 60px;
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  background: rgba(22, 24, 29, 0.98);
+  border: 2px solid var(--water);
+  z-index: 25;
+  font-size: 14px;
+  line-height: 1.45;
+}
+#gps-help-close { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; }
+#gps-help p { margin: 6px 0 10px; }
+#gps-help details { margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+#gps-help summary { font-weight: 700; cursor: pointer; }
+#gps-help ol { margin: 6px 0 2px; padding-left: 20px; }
+#gps-help li { margin: 0 0 6px; }
+#gps-help-reload { width: 100%; padding: 10px; font-size: 15px; font-weight: 700; border: none; border-radius: 12px; color: var(--ink); background: var(--fg); }
+button.linkish { background: none; border: none; padding: 0; color: var(--water-pale); text-decoration: underline; cursor: pointer; font: inherit; }
+#intro { max-height: calc(100% - 90px); overflow-y: auto; }
+#intro .intro-loc { font-size: 14px; color: var(--muted); }
+#intro-pilot { padding: 8px 10px; border-left: 4px solid var(--gold); border-radius: 6px; background: rgba(255, 255, 255, 0.05); font-size: 14px; }
+#out-gps-help { display: block; margin: 8px 0; }
+#out-gps-help[hidden] { display: none; }

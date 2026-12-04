@@ -3,13 +3,15 @@
 // whether tap-to-move is allowed.
 import * as maplibregl from "maplibre-gl";
 import { t, type Key } from "./i18n";
-import { $, params, toast } from "./page";
+import { $, params } from "./page";
 
 export function setupGps(
   map: maplibregl.Map,
   setMe: (p: [number, number], accuracy?: number, speed?: number) => void,
   /** A tap on the map (sim: right click / long press) opens the junction's card. */
   tapCard: (p: maplibregl.Point) => void,
+  /** The card on how to allow the location (gpshelp.ts). */
+  help: () => void,
 ) {
   let inputStarted = false;
   function start(sim: boolean) {
@@ -67,8 +69,7 @@ export function setupGps(
   }
   gpsEl.onclick = () => {
     if (!gpsEl.classList.contains("tap")) return;
-    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-    toast(t(ios ? "gps.help.ios" : "gps.help"), 12_000);
+    help();
     startGps();
   };
   // Allowed later in the settings: start again without a reload.

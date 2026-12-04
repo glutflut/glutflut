@@ -3,7 +3,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "./version";
-import { applyStatic, langChosen, langSwitch, lang, loadCity, t, type Key } from "./i18n";
+import { applyStatic, citySlug, langChosen, langSwitch, lang, loadCity, t, type Key } from "./i18n";
 
 // Bundled worker; MapLibre's own lookup breaks once everything is one chunk.
 maplibregl.setWorkerUrl(workerUrl);
@@ -52,6 +52,7 @@ import { setupPlayer } from "./player";
 import { setupCheer } from "./cheer";
 import { setupFloaters } from "./floaters";
 import { setupGps } from "./gps";
+import { setupGpsHelp } from "./gpshelp";
 import { setupArBridge } from "./arbridge";
 import { setupVideo } from "./video";
 import { setupBoard } from "./board";
@@ -399,7 +400,7 @@ async function main() {
     map.jumpTo({ center: [+keepAt[1], +keepAt[2]], zoom: 17 });
     history.replaceState(null, "", location.pathname + location.search);
   }
-  const gps = setupGps(map, player.setMe, tapCard);
+  const gps = setupGps(map, player.setMe, tapCard, openGpsHelp);
   const indoor = setupIndoor({ net, place: player.place });
   // Recordings only (video.ts): staged claims keep their rings through the server's lists.
   const staged: SourceItems = [];
@@ -774,6 +775,7 @@ gfxSel.onchange = () => {
 const cityKnown = () => {
   // City known, and maybe the region's language instead of German.
   applyStatic();
+  $("intro-pilot").hidden = !PILOT.has(citySlug);
   gfxAutoLabel();
   langSwitch();
   renderProfiles();
@@ -794,7 +796,18 @@ $("intro-ok").onclick = () => {
 };
 $("intro-watch").onclick = introSeen;
 $("intro-watch").hidden = !watching();
-$("intro").querySelector("a")!.addEventListener("click", introSeen);
+for (const a of $("intro").querySelectorAll("a")) a.addEventListener("click", introSeen);
+
+// Location help: from the welcome, the help tab, the GPS status and the page without a location.
+const openGpsHelp = setupGpsHelp();
+for (const b of document.querySelectorAll<HTMLButtonElement>(".gps-help-open"))
+  b.onclick = () => {
+    ($("board-close") as HTMLButtonElement).click();
+    openGpsHelp();
+  };
+
+/** Regions where the city runs Glut & Flut as a pilot (the welcome says so). */
+const PILOT = new Set(["region-konstanz"]);
 
 /** Cities whose centre has free public Wi-Fi (the hint when the connection drops). */
 const FREE_WIFI = new Set(["region-konstanz"]);

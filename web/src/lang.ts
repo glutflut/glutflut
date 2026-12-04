@@ -34,6 +34,8 @@ document.documentElement.lang = lang;
 export let city = "Konstanz";
 /** The region's own "in …" per language ("im Furttal"), if it sets one. */
 export let cityIn: Record<string, string> | null = null;
+/** The region the server answered for (`/api/version`), e.g. `region-konstanz`. */
+export let citySlug = "";
 
 /** Ask the server for the city (and, with no usable browser language, take
  *  the region's language), then fill `.city` spans. Rejects on failure. */
@@ -41,6 +43,7 @@ export async function fetchCity(): Promise<void> {
   const v = await (await fetch(withRegion("/api/version"))).json();
   if (typeof v.city === "string" && v.city) city = v.city;
   if (v.city_in && typeof v.city_in === "object") cityIn = v.city_in;
+  if (typeof v.region === "string") citySlug = v.region;
   if (detected.fallback && isLang(v.language) && v.language !== lang) {
     lang = v.language;
     document.documentElement.lang = lang;
