@@ -1800,8 +1800,9 @@ static WISH_LIMIT: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
 
 /// Short links on stickers, cards and posts:
 /// sticker, card, mystery card, play-day flyer, Instagram, lecture hall, press,
-/// the ARG ("Der Plan"), the QR code of a screen in kiosk mode.
-pub const LINKS: [&str; 9] = ["s", "k", "m", "t", "ig", "h", "p", "plan", "tv"];
+/// the ARG ("Der Plan"), the QR code of a screen in kiosk mode, the city's
+/// own channels (intranet, newsletter).
+pub const LINKS: [&str; 10] = ["s", "k", "m", "t", "ig", "h", "p", "plan", "tv", "kn"];
 
 /// `/<code>`: count the hit for the day (no cookie, nothing per person), then
 /// the game.
