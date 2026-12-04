@@ -2,7 +2,7 @@
 // seen, all missed ones: the newest open, older ones folded; settings →
 // "Neuigkeiten" shows them all again). Newest first; `rules`:
 // the game rules changed. New players start with all of it seen.
-import { lang } from "./i18n";
+import { citySlug, lang } from "./i18n";
 import { $ } from "./page";
 import { KEYS, load, save } from "./store";
 import { activeNotices, text as noticeText } from "./notices";
@@ -11,9 +11,35 @@ import { paragraphs } from "./story";
 import { withRegion } from "./region";
 
 type Text = { title: string; items: string[] };
-type Entry = { id: string; rules?: boolean; text: Record<string, Text> };
+/** `regions`: only shown there (slugs); without it, everywhere. */
+type Entry = { id: string; rules?: boolean; regions?: string[]; text: Record<string, Text> };
 
 export const NEWS: Entry[] = [
+  {
+    id: "2026-12-04b",
+    regions: ["region-konstanz"],
+    text: {
+      de: { title: "Konstanz: Glut & Flut ist Teil von KN.next", items: ["Die Stadt Konstanz erprobt Glut & Flut im Rahmen ihres Innovationswettbewerbs KN.next.", "Beim Spielen entstehen anonyme, zusammengefasste Zahlen dazu, wie die Innenstadt genutzt wird: wo sich Menschen aufhalten, wie lange, und wie sie Orte erleben. Die Stadt sieht nur Werte, hinter denen mindestens fünf Personen stehen, und nie Daten über dich.", "Du willst nicht mitgezählt werden? Schalte in den Einstellungen „In der Auswertung für die Stadt mitzählen“ aus und spiel einfach weiter."] },
+      en: { title: "Konstanz: Glut & Flut is part of KN.next", items: ["The city of Konstanz is trialling Glut & Flut as part of its innovation competition KN.next.", "Playing produces anonymous, aggregated figures on how the city centre is used: where people spend time, for how long, and how they experience places. The city only sees values that stand for at least five people, and never data about you.", "Don't want to be counted? Switch off “Count me in the analysis for the city” in the settings and just keep playing."] },
+      fr: { title: "Constance : Glut & Flut fait partie de KN.next", items: ["La ville de Constance teste Glut & Flut dans le cadre de son concours d’innovation KN.next.", "En jouant, on produit des chiffres anonymes et agrégés sur l’usage du centre-ville : où les gens s’arrêtent, combien de temps, et comment ils vivent les lieux. La ville ne voit que des valeurs qui concernent au moins cinq personnes, et jamais de données sur toi.", "Tu ne veux pas être compté·e ? Désactive « Me compter dans l’analyse pour la ville » dans les réglages et continue à jouer."] },
+      es: { title: "Constanza: Glut & Flut forma parte de KN.next", items: ["La ciudad de Constanza prueba Glut & Flut en su concurso de innovación KN.next.", "Al jugar se generan cifras anónimas y agregadas sobre el uso del centro: dónde se detiene la gente, cuánto tiempo y cómo vive los lugares. La ciudad solo ve valores detrás de los que hay al menos cinco personas, y nunca datos sobre ti.", "¿No quieres que te cuenten? Desactiva «Contarme en el análisis para la ciudad» en los ajustes y sigue jugando."] },
+      it: { title: "Costanza: Glut & Flut fa parte di KN.next", items: ["La città di Costanza sperimenta Glut & Flut nell’ambito del suo concorso per l’innovazione KN.next.", "Giocando nascono dati anonimi e aggregati su come viene usato il centro: dove le persone si fermano, per quanto tempo e come vivono i luoghi. La città vede solo valori dietro cui ci sono almeno cinque persone, e mai dati su di te.", "Non vuoi essere contato? Disattiva «Contami nell’analisi per la città» nelle impostazioni e continua a giocare."] },
+      pl: { title: "Konstancja: Glut & Flut jest częścią KN.next", items: ["Miasto Konstancja testuje Glut & Flut w ramach swojego konkursu innowacji KN.next.", "Podczas gry powstają anonimowe, zbiorcze dane o tym, jak używane jest centrum: gdzie ludzie przebywają, jak długo i jak odbierają miejsca. Miasto widzi tylko wartości, za którymi stoi co najmniej pięć osób, i nigdy dane o tobie.", "Nie chcesz być liczony? Wyłącz w ustawieniach „Uwzględniaj mnie w analizie dla miasta” i graj dalej."] },
+      pt: { title: "Constança: o Glut & Flut faz parte do KN.next", items: ["A cidade de Constança está testando o Glut & Flut no seu concurso de inovação KN.next.", "Ao jogar surgem números anônimos e agregados sobre o uso do centro: onde as pessoas ficam, por quanto tempo e como vivem os lugares. A cidade só vê valores por trás dos quais há pelo menos cinco pessoas, e nunca dados sobre você.", "Não quer ser contado? Desligue “Contar comigo na análise para a cidade” nas configurações e continue jogando."] },
+    },
+  },
+  {
+    id: "2026-12-04",
+    text: {
+      de: { title: "Neu: Standort-Hilfe", items: ["Klappt die Standortfreigabe nicht, oft auf dem iPhone? Unter Hilfe → „Standort freigeben“ steht Schritt für Schritt, was du einstellen musst, für iPhone und Android.", "Wichtig auf dem iPhone: „Genauer Standort“ einschalten, sonst weiß das Spiel nicht genau genug, wo du stehst."] },
+      en: { title: "New: location help", items: ["Allowing your location not working, often on iPhone? Help → “Allow your location” shows step by step what to set, for iPhone and Android.", "Important on iPhone: turn on “Precise Location”, otherwise the game doesn't know precisely enough where you are."] },
+      fr: { title: "Nouveau : aide pour la localisation", items: ["L’autorisation de localisation ne marche pas, souvent sur iPhone ? Aide → « Autoriser ta position » montre pas à pas quoi régler, pour iPhone et Android.", "Important sur iPhone : active « Position exacte », sinon le jeu ne sait pas assez précisément où tu es."] },
+      es: { title: "Nuevo: ayuda de ubicación", items: ["¿No funciona el permiso de ubicación, a menudo en iPhone? Ayuda → «Permitir tu ubicación» explica paso a paso qué ajustar, para iPhone y Android.", "Importante en iPhone: activa «Ubicación exacta»; si no, el juego no sabe con suficiente precisión dónde estás."] },
+      it: { title: "Novità: aiuto per la posizione", items: ["Il permesso di posizione non funziona, spesso su iPhone? Aiuto → «Consenti la posizione» spiega passo per passo cosa impostare, per iPhone e Android.", "Importante su iPhone: attiva «Posizione esatta», altrimenti il gioco non sa con abbastanza precisione dove sei."] },
+      pl: { title: "Nowość: pomoc z lokalizacją", items: ["Nie udaje się włączyć lokalizacji, często na iPhonie? Pomoc → „Zezwól na lokalizację” pokazuje krok po kroku, co ustawić, na iPhonie i Androidzie.", "Ważne na iPhonie: włącz „Dokładna lokalizacja”, inaczej gra nie wie wystarczająco dokładnie, gdzie jesteś."] },
+      pt: { title: "Novo: ajuda com a localização", items: ["A permissão de localização não funciona, muitas vezes no iPhone? Ajuda → “Permitir sua localização” mostra passo a passo o que ajustar, para iPhone e Android.", "Importante no iPhone: ative “Localização Exata”, senão o jogo não sabe com precisão suficiente onde você está."] },
+    },
+  },
   {
     id: "2026-11-26",
     rules: true,
@@ -876,6 +902,9 @@ export const NEWS: Entry[] = [
 
 const KEY = KEYS.newsSeen;
 
+/** Entries for this city: those without `regions`, and its own. */
+const here = () => NEWS.filter((e) => !e.regions || e.regions.includes(citySlug));
+
 function seen(id: string) {
   save(KEY, id);
 }
@@ -958,7 +987,7 @@ export function setupNews(t: (k: "news.title" | "news.rules" | "notice.more" | "
   $("news-close").onclick = () => (box.hidden = true);
   $("news-open").onclick = () => {
     ($("board-close") as HTMLButtonElement).click();
-    show(NEWS);
+    show(here());
   };
 
   let checked = false;
@@ -970,7 +999,7 @@ export function setupNews(t: (k: "news.title" | "news.rules" | "notice.more" | "
       const last = load(KEY);
       // New here (no game yet): nothing to catch up on.
       if (last === null && !returning) return seen(latest);
-      const fresh = last === null ? NEWS.slice(0, 1) : NEWS.filter((e) => e.id > last);
+      const fresh = last === null ? here().slice(0, 1) : here().filter((e) => e.id > last);
       show(fresh);
     },
   };
