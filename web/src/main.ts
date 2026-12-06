@@ -78,6 +78,8 @@ import { setupMaintenance } from "./maintenance";
 // this browser a new player (the side reveal card below).
 const newcomer = !load(KEYS.token);
 if (newcomer) freshPlayer();
+// New here: after the first claim a card explains the rest (the welcome stays short).
+if (newcomer) markStorySeen("first-due");
 
 // Graphics level per browser (see gfx.ts): game view unless "map"; tilt,
 // 3D buildings and moving elements only at "full".
@@ -273,7 +275,7 @@ async function main() {
   );
   setupFeedback(toast);
   const news = setupNews((k) => t(k));
-  const carry = setupCarry(map, net, sound, () => player.me(), () => faction, (cls, kicker, name, line) => finds.notice(cls, kicker, name, line));
+  const carry = setupCarry(map, net, sound, () => player.me(), () => faction, (cls, kicker, name, line) => finds.notice(cls, kicker, name, line), () => newcomer);
   const card = setupNodeCard(map, net, (node) => claim.send(node), () => faction, () => perm.nodes(), owner, () => claim.wait(), () => player.me(), perm.linkControl, carry);
   // The junction nearest a tap, within 28 px (the dots are small).
   const pickNode = (p: maplibregl.Point): number | null => {
@@ -343,7 +345,10 @@ async function main() {
     fired: (a, b) => (b ? beams.beam(a, b, faction ?? "fire") : beams.glow(a, faction ?? "fire")),
     tunnel,
     card,
-    claimed: () => invite.claimed(),
+    claimed: () => {
+      invite.claimed();
+      firstClaimCard();
+    },
     notes: (node, f) => claimNotes(tiles, state, node, f),
     rate: {
       onClaimed(at: [number, number] | null) {
@@ -621,7 +626,8 @@ async function main() {
     builds: (m) => carry.onBuilds(m),
     built: (m) => carry.onBuilt(m),
     wisp: (m) => {
-      if (wisp.set(m) && load(KEYS.wispSeen) !== "1") {
+      // New players: the wisp's hint waits for the next visit.
+      if (wisp.set(m) && !newcomer && load(KEYS.wispSeen) !== "1") {
         save(KEYS.wispSeen, "1");
         toast(t("wisp.hint"));
       }
@@ -775,7 +781,6 @@ gfxSel.onchange = () => {
 const cityKnown = () => {
   // City known, and maybe the region's language instead of German.
   applyStatic();
-  $("intro-pilot").hidden = !PILOT.has(citySlug);
   gfxAutoLabel();
   langSwitch();
   renderProfiles();
@@ -806,7 +811,24 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".gps-help-open"))
     openGpsHelp();
   };
 
-/** Regions where the city runs Glut & Flut as a pilot (the welcome says so). */
+/** After a new player's first claim, once: how it goes on, privacy and, in a
+ * pilot city, what the city does with the figures. */
+function firstClaimCard() {
+  if (!storySeen("first-due") || storySeen("first")) return;
+  markStorySeen("first");
+  const pilot = PILOT.has(citySlug);
+  const q = langChosen ? `?lang=${lang}` : "";
+  showStory({
+    cls: "notice",
+    kicker: t("first.kicker"),
+    title: t("first.title"),
+    text: pilot ? `${t("first.text")}\n\n${t("intro.pilot")}` : t("first.text"),
+    url: pilot ? `/info.html${q}#kn-next` : `/info.html${q}`,
+    urlLabel: t(pilot ? "intro.pilot.more" : "help"),
+  });
+}
+
+/** Regions where the city runs Glut & Flut as a pilot (the first-claim card says so). */
 const PILOT = new Set(["region-konstanz"]);
 
 /** Cities whose centre has free public Wi-Fi (the hint when the connection drops). */

@@ -2027,6 +2027,5 @@ body.dreaming #map::after {
 button.linkish { background: none; border: none; padding: 0; color: var(--water-pale); text-decoration: underline; cursor: pointer; font: inherit; }
 #intro { max-height: calc(100% - 90px); overflow-y: auto; }
 #intro .intro-loc { font-size: 14px; color: var(--muted); }
-#intro-pilot { padding: 8px 10px; border-left: 4px solid var(--gold); border-radius: 6px; background: rgba(255, 255, 255, 0.05); font-size: 14px; }
 #out-gps-help { display: block; margin: 8px 0; }
 #out-gps-help[hidden] { display: none; }
