@@ -3,11 +3,14 @@
 // while. The camera scanner uses BarcodeDetector where it works, else jsQR
 // (loaded only then). A phone camera app opens the game link itself
 // (`?q=`): that code is sent once the server says the region is indoor.
+// Outdoors (`[codes]`) the same codes stand in for GPS a while: sent when
+// the location is denied or doesn't come; the phone's own fix ends the hold.
 import { t, type Key } from "./i18n";
 import { codeFromScan } from "./indoor-code";
 import type { Net } from "./net";
 import { setProfileIndoor } from "./profile";
 import { $, toast } from "./page";
+import { join, watching } from "./watch";
 
 // Kept for this tab across the reload that joining makes.
 const PENDING = "elements.scan";
@@ -80,12 +83,20 @@ async function detector(): Promise<(v: HTMLVideoElement, c: HTMLCanvasElement) =
   };
 }
 
+/** Outdoors: without a fix this long, a code from the link is sent. */
+const GPS_WAIT_MS = 8000;
+
 export function setupIndoor(d: {
   net: Net;
   /** Placed by the server at a junction, or nowhere (`null`). */
   place: (p: [number, number] | null) => void;
 }) {
   let on = false;
+  /** Outdoor codes (`[codes]`): only while the location fails. */
+  let outdoor = false;
+  /** When the phone's own GPS last had a fix (outdoors). */
+  let locatedAt = 0;
+  const located = () => Date.now() - locatedAt < 30_000;
   let until = 0;
   /** The held junction's name (sheet label), if any. */
   let label = "";
@@ -96,7 +107,26 @@ export function setupIndoor(d: {
   const video = box.querySelector("video") as HTMLVideoElement;
   const canvas = document.createElement("canvas");
 
-  const send = (code: string) => d.net.send({ t: "scan", code });
+  // Watching (not a player yet): a code means "I'm here, let me play".
+  const send = (code: string) => {
+    if (watching()) {
+      pendingSet(code);
+      return join();
+    }
+    d.net.send({ t: "scan", code });
+  };
+  const sendPending = () => {
+    const code = pendingGet();
+    pendingSet(null);
+    if (code) send(code);
+  };
+  /** Outdoors: the code's time is over (or GPS took over). */
+  function stop() {
+    clearInterval(timer);
+    timer = 0;
+    until = 0;
+    reachNear = reachFar = null;
+  }
 
   function close() {
     scanning = false;
@@ -109,6 +139,7 @@ export function setupIndoor(d: {
   async function open() {
     if (scanning) return;
     if (!navigator.mediaDevices?.getUserMedia) return void toast(t("indoor.nocamera"), 6000);
+    $("scanner-hint").textContent = t(outdoor ? "codes.aim" : "indoor.aim");
     box.hidden = false;
     scanning = true;
     try {
@@ -139,38 +170,58 @@ export function setupIndoor(d: {
     const left = Math.round((until - Date.now()) / 1000);
     if (left > 0) {
       const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-      $("gps").textContent = label ? t("indoor.at", { name: label, t: time }) : t("indoor.here", { t: time });
+      $("gps").textContent = label ? t("indoor.at", { name: label, t: time }) : t(outdoor ? "codes.here" : "indoor.here", { t: time });
       return;
     }
-    clearInterval(timer);
-    timer = 0;
-    reachNear = reachFar = null;
+    stop();
     d.place(null);
-    $("gps").textContent = t("indoor.scan");
+    $("gps").textContent = t(outdoor ? "codes.over" : "indoor.scan");
   }
 
   $("scan").onclick = () => void open();
   $("scanner-close").onclick = close;
 
   return {
-    /** From the welcome: indoor or not (a reconnect keeps the server's hold). */
-    welcome(indoor: boolean) {
+    /** From the welcome: indoor or not (a reconnect keeps the server's hold);
+     * `codes`: outdoor codes stand in while the location fails. */
+    welcome(indoor: boolean, codes = false) {
       on = indoor;
+      outdoor = !indoor && codes;
       document.body.classList.toggle("indoor", on);
       $("scan").hidden = !on;
       introIndoor(on);
+      $("gps-help-codes").hidden = !outdoor;
+      if (outdoor && pendingGet()) setTimeout(() => !located() && sendPending(), GPS_WAIT_MS);
       if (!on) return;
       if (!timer) $("gps").textContent = t("indoor.scan");
       $("gps").onclick = () => void open();
-      const code = pendingGet();
-      pendingSet(null);
-      if (code) send(code);
+      sendPending();
     },
+    /** Outdoors: the phone's own fix; a code's hold ends (the server ends it too). */
+    gps() {
+      locatedAt = Date.now();
+      if (outdoor && until) stop();
+    },
+    /** Outdoors: the location is denied or fails; a code from the link now.
+     * True if one went (then no help card needed). */
+    noGps(): boolean {
+      if (!outdoor || !pendingGet()) return false;
+      sendPending();
+      return true;
+    },
+    /** A code's position, not the phone's (never send it as a fix). */
+    holding: () => until > Date.now(),
+    /** The scanner, from the location help (outdoors). */
+    scan: () => void open(),
     answer(m: { ok: boolean; reason?: string; lat?: number; lon?: number; hold_s: number; label?: string; reach?: number[]; reach_far?: number[] }) {
       if (!m.ok || m.lat === undefined || m.lon === undefined) {
-        const why = m.reason === "old" ? "indoor.old" : m.reason === "moving" ? "indoor.moving" : m.reason === "screen" ? "indoor.screen" : "indoor.unknown";
+        // Located already: nothing to say, play on.
+        if (m.reason === "gps") return;
+        const why =
+          m.reason === "old" ? "indoor.old" : m.reason === "moving" ? "indoor.moving" : m.reason === "screen" ? "indoor.screen" : m.reason === "again" ? "codes.again" : "indoor.unknown";
         return void toast(t(why), 5000);
       }
+      if (outdoor && located()) return; // GPS came first meanwhile
       until = Date.now() + m.hold_s * 1000;
       label = m.label ?? "";
       reachNear = m.reach ? new Set(m.reach) : null;

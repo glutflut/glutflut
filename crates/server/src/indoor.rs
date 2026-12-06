@@ -10,6 +10,9 @@
 //! the junction's secret, base 32 (lower case). A screen computes its own
 //! code from the secret (`web/knoten.html`, or a microcontroller).
 //! The server sees "this token scanned junction X", never a position.
+//!
+//! Outdoors (`[codes]`) the same sheets stand in for GPS a while: for
+//! players without a fresh fix, until the next fix.
 
 use bevy::prelude::*;
 
@@ -165,22 +168,24 @@ pub struct Held {
     pub next_stay: f64,
 }
 
-/// A scan: the junction it names, if the code holds for this region now.
+/// A scan: the junction it names, if the code holds for this region now
+/// (`on`: indoors or outdoor codes).
 pub fn check(
     region: &str,
     code: &str,
     now: f64,
-    rules: &elements_shared::rules::Indoor,
+    on: bool,
+    window_s: u32,
     is_screen: impl Fn(i64) -> Option<bool>,
 ) -> Result<i64, &'static str> {
-    if !rules.enabled {
+    if !on {
         return Err("off");
     }
     let key = key().ok_or("off")?;
     let node = code_node(code).ok_or("unknown")?;
     let screen = is_screen(node).ok_or("unknown")?;
     let secret = node_secret(key, region, node);
-    match verify(&secret, code, window(now, rules.window_s))? {
+    match verify(&secret, code, window(now, window_s))? {
         Code::Sheet { .. } if screen => Err("screen"),
         _ => Ok(node),
     }
@@ -214,6 +219,27 @@ pub fn reach(
     seen.into_iter().filter_map(|i| by_id.id_at(i)).collect()
 }
 
+/// Outdoors: why a scan places nobody. `gps`: a fresh fix of its own (no
+/// hold needed); `again`: this junction's last hold began under `again_s` ago.
+pub fn outdoor_refusal(
+    gps_fix: Option<f64>,
+    last_scan: Option<(i64, f64)>,
+    node: i64,
+    now: f64,
+    again_s: f32,
+) -> Option<&'static str> {
+    if gps_fix.is_some_and(|t| now - t <= GPS_FRESH_S) {
+        return Some("gps");
+    }
+    match last_scan {
+        Some((n, t)) if n == node && now - t < f64::from(again_s) => Some("again"),
+        _ => None,
+    }
+}
+
+/// A GPS fix this recent: the player is located, outdoor codes don't hold.
+const GPS_FRESH_S: f64 = 30.0;
+
 /// From the last scan to `at` (junction `node`) on foot in time.
 pub fn walkable(last: Option<(i64, Vec3, f64)>, node: i64, at: Vec3, now: f64) -> bool {
     last.is_none_or(|(n, p, t)| {
@@ -226,7 +252,7 @@ pub fn hold(
     rules: Res<crate::sim::GameRules>,
     mut players: Query<(&mut Position, &mut crate::motion::Motion)>,
 ) {
-    if !rules.0.indoor.enabled {
+    if !rules.0.indoor.enabled && !rules.0.codes.enabled {
         return;
     }
     let now = crate::analytics::now_s();
@@ -296,6 +322,32 @@ mod tests {
         bad.pop();
         bad.push(if sheet.ends_with('a') { 'b' } else { 'a' });
         assert_eq!(verify(&s, &bad, 5), Err("unknown"));
+    }
+
+    #[test]
+    fn outdoors_gps_first_and_not_again_soon() {
+        assert_eq!(
+            outdoor_refusal(Some(90.0), None, 1, 100.0, 1800.0),
+            Some("gps")
+        );
+        assert_eq!(
+            outdoor_refusal(Some(50.0), None, 1, 100.0, 1800.0),
+            None,
+            "fix gone stale"
+        );
+        assert_eq!(
+            outdoor_refusal(None, Some((1, 0.0)), 1, 600.0, 1800.0),
+            Some("again")
+        );
+        assert_eq!(
+            outdoor_refusal(None, Some((1, 0.0)), 1, 1800.0, 1800.0),
+            None
+        );
+        assert_eq!(
+            outdoor_refusal(None, Some((2, 0.0)), 1, 600.0, 1800.0),
+            None,
+            "another junction"
+        );
     }
 
     #[test]

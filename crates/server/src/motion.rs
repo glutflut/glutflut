@@ -53,6 +53,8 @@ pub struct Motion {
     pub held: Option<crate::indoor::Held>,
     /// Indoors: where and when the last code was taken (stays after the hold).
     pub last_scan: Option<(i64, Vec3, f64)>,
+    /// The last accepted fix from the phone's own GPS (outdoor codes, `indoor.rs`).
+    pub gps_at: Option<f64>,
 }
 
 /// New identities claim with this share of their strength until they have

@@ -101,6 +101,8 @@ pub struct Rules {
     pub join_weaker: f32,
     /// Indoors (`[indoor]`): a scanned code places the player, not GPS.
     pub indoor: Indoor,
+    /// Outdoors (`[codes]`): a junction's code is a short stand-in for GPS.
+    pub codes: Codes,
 }
 
 /// The dreaming city (vault `wilde-ideen.md`): from `from_h` to `to_h` local
@@ -306,6 +308,32 @@ impl Default for Indoor {
             hold_s: 180.0,
             window_s: 30,
             reach_hops: 1,
+        }
+    }
+}
+
+/// Outdoors, for whom the location fails (place codes on posters, vault
+/// `ortscodes.md`): the same junction codes as indoors place a player
+/// without a fresh GPS fix at the junction for `hold_s`, claims reaching
+/// `reach_hops` steps along the paths. A GPS fix ends the hold. The same
+/// junction holds again only `again_s` after its last scan, so a photo of a
+/// code is worth a few claims, not an evening.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Codes {
+    pub enabled: bool,
+    pub hold_s: f32,
+    pub reach_hops: u32,
+    pub again_s: f32,
+}
+
+impl Default for Codes {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hold_s: 600.0,
+            reach_hops: 1,
+            again_s: 1800.0,
         }
     }
 }
@@ -577,6 +605,7 @@ impl Default for Rules {
             streak: Default::default(),
             join_weaker: 0.67,
             indoor: Default::default(),
+            codes: Default::default(),
         }
     }
 }

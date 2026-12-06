@@ -122,6 +122,11 @@ keep_points = 50.0
 [streak]
 enabled = true
 
+# Place codes on posters stand in for GPS a few minutes where the location
+# fails (vault ortscodes.md); nothing happens without a printed code.
+[codes]
+enabled = true
+
 # Where no anchor fits, a claim on own ground next to ground that isn't ours
 # places an ordinary source.
 [reinforce]

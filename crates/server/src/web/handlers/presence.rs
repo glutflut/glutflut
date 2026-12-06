@@ -62,15 +62,26 @@ pub(super) fn presence(
     );
 }
 
-/// A scanned junction code indoors: the player stands there for `hold_s`.
+/// A scanned junction code: indoors the player stands there for `hold_s`;
+/// outdoors (`[codes]`) likewise, but only without a fresh GPS fix, and not
+/// again at the same junction for `again_s`.
 pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
     let (now, region, rules) = (c.now, c.region, c.rules);
+    let indoor = rules.indoor.enabled;
+    let outdoor = !indoor && rules.codes.enabled;
     let nodes = &game.nodes;
     let by_id = &game.node_by_id;
-    let looked = crate::indoor::check(&region.slug, code, now, &rules.indoor, |n| {
-        let (g, _) = nodes.get(*by_id.get(&n)?).ok()?;
-        Some(g.node_type == "screen")
-    });
+    let looked = crate::indoor::check(
+        &region.slug,
+        code,
+        now,
+        indoor || outdoor,
+        rules.indoor.window_s,
+        |n| {
+            let (g, _) = nodes.get(*by_id.get(&n)?).ok()?;
+            Some(g.node_type == "screen")
+        },
+    );
     let Some((e, out)) = game.clients.0.get(&conn) else {
         return;
     };
@@ -106,19 +117,40 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
     // Codes far apart in too short a time (photos passed around): locked
     // like a GPS jump. The same junction again only extends the hold.
     let again = motion.held.is_some_and(|h| h.node == node);
+    if outdoor {
+        let gps = motion.gps_at;
+        let last = motion.last_scan.map(|(n, _, t)| (n, t));
+        // Held here already: the same hold, not a longer one.
+        if !again {
+            if let Some(r) =
+                crate::indoor::outdoor_refusal(gps, last, node, now, rules.codes.again_s)
+            {
+                return refuse(r);
+            }
+        }
+    }
     if motion.locked(now)
         || !crate::indoor::walkable(motion.last_scan, node, at, now)
         || (!again && !motion.fix(at, now, None))
     {
         return refuse("moving");
     }
-    motion.last_scan = Some((node, at, now));
+    let (hold_s, hops) = if outdoor {
+        (rules.codes.hold_s, rules.codes.reach_hops)
+    } else {
+        (rules.indoor.hold_s, rules.indoor.reach_hops)
+    };
+    let held_until = motion.held.filter(|_| outdoor && again).map(|h| h.until);
+    if !(outdoor && again) {
+        motion.last_scan = Some((node, at, now));
+    }
     pos.0 = at;
     motion.last_fix = Some((at, now));
+    let until = held_until.unwrap_or(now + f64::from(hold_s));
     motion.held = Some(crate::indoor::Held {
         node,
         at,
-        until: now + f64::from(rules.indoor.hold_s),
+        until,
         next_stay: now + 5.0,
     });
     let shadowed = slot.is_some_and(|s| game.scores.shadowed(s.0, now));
@@ -127,7 +159,6 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
             .observe(&t, at, now, game.hotspots.bonus(at, rules.hotspot_radius_m));
         game.hotspots.observe(&t, at);
     }
-    let hops = rules.indoor.reach_hops;
     let reach_far = crate::indoor::reach(&game.node_by_id, game.sim.as_deref(), node, hops + 1);
     let near: std::collections::HashSet<i64> =
         crate::indoor::reach(&game.node_by_id, game.sim.as_deref(), node, hops)
@@ -138,7 +169,7 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
         .copied()
         .filter(|n| near.contains(n))
         .collect();
-    info!(conn, node, "indoor scan");
+    info!(conn, node, outdoor, "code scan");
     send(
         out,
         &ServerMsg::Scan {
@@ -147,7 +178,7 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
             node: Some(node),
             lat: Some(lat),
             lon: Some(lon),
-            hold_s: rules.indoor.hold_s,
+            hold_s: (until - now) as f32,
             label,
             reach: Some(reach),
             reach_far: Some(reach_far),

@@ -4,14 +4,14 @@
     <meta charset="utf-8" />
     <meta name="robots" content="noindex" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Glut &amp; Flut – Aushänge drinnen</title>
+    <title>Glut &amp; Flut – Aushänge mit Ortscode</title>
     <link rel="stylesheet" href="/src/indoor.css" />
     <style>
       [hidden] { display: none !important; }
       body { margin: 0; font: 15px system-ui, sans-serif; color: #111; background: #f1f3f5; }
       .tools { padding: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
       .tools label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-      .tools input { padding: 8px; font: inherit; min-width: 220px; }
+      .tools input, .tools textarea { padding: 8px; font: inherit; min-width: 220px; }
       .tools button { padding: 9px 14px; font: inherit; }
       #msg { padding: 0 16px; }
       #screens { padding: 0 16px 16px; }
@@ -20,6 +20,8 @@
   <body>
     <form class="tools" id="form">
       <label>Region <input id="region" placeholder="region-40c3" required /></label>
+      <label>Draußen: Plakat-Orte, je Zeile „Breite, Länge, Name“ (leer = drinnen, alle Knoten)
+        <textarea id="spots" rows="4" cols="44" placeholder="47.66035, 9.17588, Marktstätte"></textarea></label>
       <label id="token-field">Token (Admin; leer = Login) <input id="token" type="password" autocomplete="off" /></label>
       <button>Laden</button>
       <button type="button" id="print">Drucken</button>

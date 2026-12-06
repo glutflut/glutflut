@@ -405,8 +405,21 @@ async function main() {
     map.jumpTo({ center: [+keepAt[1], +keepAt[2]], zoom: 17 });
     history.replaceState(null, "", location.pathname + location.search);
   }
-  const gps = setupGps(map, player.setMe, tapCard, openGpsHelp);
   const indoor = setupIndoor({ net, place: player.place });
+  const gps = setupGps(
+    map,
+    (p, acc, spd) => {
+      indoor.gps();
+      player.setMe(p, acc, spd);
+    },
+    tapCard,
+    openGpsHelp,
+    () => void indoor.noGps(),
+  );
+  $("gps-help-scan").onclick = () => {
+    $("gps-help").hidden = true;
+    indoor.scan();
+  };
   // Recordings only (video.ts): staged claims keep their rings through the server's lists.
   const staged: SourceItems = [];
   setupVideo({
@@ -483,7 +496,11 @@ async function main() {
         if (!kiosk && m.indoor) {
           if (scanPending()) return join();
           joinFree();
+        } else if (!kiosk && m.codes && scanPending()) {
+          // A place code from a poster: here and wants to play, GPS or not.
+          return join();
         } else if (!kiosk) void joinGate(meta.region.slug, knownRegions);
+        $("gps-help-codes").hidden = !m.codes;
         if (!live) {
           live = setupLive(map, () => t("watch.label"), (node, side) => burst(node, side, "other"));
           if (kiosk) startKiosk(map, meta.hotspot ?? meta.region.centroid, live, hotspots.at, lapse, board);
@@ -496,7 +513,7 @@ async function main() {
       if (!isCounted()) net.send({ t: "stats", on: false });
       sendProfile();
       // Indoors codes place the player, not GPS (test servers: taps too).
-      indoor.welcome(m.indoor);
+      indoor.welcome(m.indoor, m.codes);
       if (!m.indoor || (params.has("sim") && m.sim)) gps.start(params.has("sim") && m.sim);
       document.body.classList.toggle("test", m.sim); // test server: dev data, sim allowed
       fxOn(m.sim);
@@ -520,7 +537,7 @@ async function main() {
         void campaign.catchUp();
       }
       const me = player.me();
-      if (me && !m.indoor) net.send({ t: "pos", lat: me[1], lon: me[0] });
+      if (me && !m.indoor && !indoor.holding()) net.send({ t: "pos", lat: me[1], lon: me[0] });
       // New connection: the server knows no tiles yet.
       if (lastView.length) net.send({ t: "view", tiles: lastView });
       if (overview.on()) net.send({ t: "overview", on: true });
@@ -592,7 +609,7 @@ async function main() {
         // A device standing still may send no fix: tell the server once the time is up.
         const due = setTimeout(() => {
           const me = player.me();
-          if (me) net.send({ t: "pos", lat: me[1], lon: me[0] });
+          if (me && !indoor.holding()) net.send({ t: "pos", lat: me[1], lon: me[0] });
         }, (m.secs + 1) * 1000);
         stopRise = () => {
           ring();

@@ -329,6 +329,31 @@ impl AppState {
     }
 }
 
+/// `/api/ops/indoor`: `?region=` and the outdoor poster spots.
+#[derive(Deserialize)]
+struct IndoorQ {
+    region: Option<String>,
+    /// Outdoor poster spots: `lat,lon;lat,lon…`.
+    at: Option<String>,
+}
+
+/// At most this many poster spots in one sheet request.
+const AT_MAX: usize = 100;
+
+/// `lat,lon;lat,lon…` → spots, or None if malformed or too many.
+fn parse_spots(at: &str) -> Option<Vec<(f64, f64)>> {
+    let v: Option<Vec<(f64, f64)>> = at
+        .split(';')
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| {
+            let (a, b) = p.split_once(',')?;
+            let (lat, lon) = (a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?);
+            ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
+        })
+        .collect();
+    v.filter(|v| !v.is_empty() && v.len() <= AT_MAX)
+}
+
 /// `?region=<slug>`; none = the default region.
 #[derive(Deserialize, Default)]
 struct RegionQ {
@@ -2498,9 +2523,13 @@ async fn ops_pending(
 }
 
 /// screen secrets are in here: admins only.
+///
+/// Outdoors (`[codes]`) with `at=lat,lon;lat,lon…` (poster spots, at most
+/// `AT_MAX`): the sheet of the nearest junction to each, in that order, with
+/// its distance; never screens.
 async fn ops_indoor(
     State(s): State<AppState>,
-    Query(q): Query<RegionQ>,
+    Query(q): Query<IndoorQ>,
     headers: HeaderMap,
     Extension(c): Extension<Client>,
 ) -> Response {
@@ -2512,23 +2541,53 @@ async fn ops_indoor(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let rules = crate::actions::load_rules(s.host.listing(&slug).and_then(|l| l.rules).as_deref());
-    if !rules.indoor.enabled {
-        return (
-            StatusCode::CONFLICT,
-            "region is not indoor ([indoor] enabled)",
-        )
-            .into_response();
+    let spots = match q.at.as_deref().map(parse_spots) {
+        None => None,
+        Some(Some(v)) => Some(v),
+        Some(None) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "at: lat,lon;lat,lon… (at most 100)",
+            )
+                .into_response()
+        }
+    };
+    let allowed = match spots {
+        Some(_) => rules.indoor.enabled || rules.codes.enabled,
+        None => rules.indoor.enabled,
+    };
+    if !allowed {
+        let why = if spots.is_some() {
+            "neither indoor nor outdoor codes ([indoor] / [codes] enabled)"
+        } else {
+            "region is not indoor ([indoor] enabled); outdoors pass at=lat,lon;…"
+        };
+        return (StatusCode::CONFLICT, why).into_response();
     }
     let st = s.clone();
     let sl = slug.clone();
     let rows = tokio::task::spawn_blocking(move || {
-        st.with_db(|c| {
-            c.query(
-                "SELECT n.id, n.lat, n.lon, n.node_type, COALESCE(n.story_tag, '') \
+        st.with_db(|c| match &spots {
+            None => c.query(
+                "SELECT n.id, n.lat, n.lon, n.node_type, COALESCE(n.story_tag, ''), 0::float8 \
                  FROM geo.nodes n JOIN geo.regions r ON r.id = n.region_id \
                  WHERE r.slug = $1 AND n.is_active ORDER BY n.id",
                 &[&sl],
-            )
+            ),
+            Some(spots) => {
+                let mut out = Vec::new();
+                for (lat, lon) in spots {
+                    out.extend(c.query(
+                        "SELECT n.id, n.lat, n.lon, n.node_type, COALESCE(n.story_tag, ''), \
+                           ST_Distance(n.geom::geography, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography) \
+                         FROM geo.nodes n JOIN geo.regions r ON r.id = n.region_id \
+                         WHERE r.slug = $1 AND n.is_active AND n.node_type <> 'screen' \
+                         ORDER BY n.geom <-> ST_SetSRID(ST_MakePoint($3, $2), 4326) LIMIT 1",
+                        &[&sl, lat, lon],
+                    )?);
+                }
+                Ok(out)
+            }
         })
     })
     .await
@@ -2555,6 +2614,7 @@ async fn ops_indoor(
             "lat": r.get::<_, f64>(1),
             "lon": r.get::<_, f64>(2),
             "label": r.get::<_, &str>(4),
+            "distance_m": r.get::<_, f64>(5).round(),
             "screen": screen,
             // Sheets: the fixed code; screens: their secret, never a fixed code.
             "code": (!screen).then_some(code),
@@ -2565,7 +2625,8 @@ async fn ops_indoor(
         "region": slug,
         "base": base,
         "window_s": rules.indoor.window_s,
-        "hold_s": rules.indoor.hold_s,
+        "hold_s": if rules.indoor.enabled { rules.indoor.hold_s } else { rules.codes.hold_s },
+        "outdoor": !rules.indoor.enabled,
         "nodes": nodes,
     }))
     .into_response()
@@ -2805,6 +2866,18 @@ async fn export_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poster_spots() {
+        assert_eq!(
+            parse_spots("47.66, 9.17; 47.661,9.175;"),
+            Some(vec![(47.66, 9.17), (47.661, 9.175)])
+        );
+        assert_eq!(parse_spots(""), None);
+        assert_eq!(parse_spots("47.66"), None);
+        assert_eq!(parse_spots("97,9"), None, "not a latitude");
+        assert_eq!(parse_spots(&"1,1;".repeat(AT_MAX + 1)), None);
+    }
 
     #[test]
     fn source_url_https_only() {

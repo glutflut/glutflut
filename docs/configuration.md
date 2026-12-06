@@ -535,6 +535,17 @@ Where GPS fails, a scanned code places the player at a junction for `hold_s`; GP
 | `window_s` | 30 | – | Lifetime of a screen code (s). E-ink screens: 60 or more. |
 | `reach_hops` | 1 | 1 | What a claim reaches: the held junction and those up to this many steps along the paths (Weitblick: one more), not the claim radius. The scan answer lists both (`reach`, `reach_far`). |
 
+#### `[codes]` (place codes outdoors, `indoor.rs`)
+
+For players whose location fails (denied, iPhone settings): the same junction sheets as indoors, on posters. A scan places a player **without a fresh GPS fix** (none in 30 s) at the junction for `hold_s`; claims reach `reach_hops` steps along the paths. The phone's own fix ends the hold at once (a jump from the junction locks as usual). A code from the link (`?q=`) joins a watcher straight away and is sent once the location is denied, fails, or brings no fix in 8 s; the location help card offers the scanner. The same junction holds again only `again_s` after its last scan (a photo of a poster gives a few claims, not an evening); held again while held, it keeps its end. Off indoors (`[indoor]` wins). Sheets: `/indoor.html` with poster spots (`lat, lon, name` per line → `GET /api/ops/indoor?at=`), each on the nearest junction.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | Switch. |
+| `hold_s` | 600 | How long a scan places the player (s). |
+| `reach_hops` | 1 | What a claim reaches meanwhile (steps along the paths; Weitblick: one more). |
+| `again_s` | 1800 | Before the same junction's code holds again (s). |
+
 ## 3. Other configuration
 
 ### Per region (`geo.regions`)

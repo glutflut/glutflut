@@ -12,6 +12,8 @@ export function setupGps(
   tapCard: (p: maplibregl.Point) => void,
   /** The card on how to allow the location (gpshelp.ts). */
   help: () => void,
+  /** The location is denied or fails (outdoor codes step in). */
+  failed: () => void = () => {},
 ) {
   let inputStarted = false;
   function start(sim: boolean) {
@@ -63,6 +65,7 @@ export function setupGps(
         if (err.code === err.PERMISSION_DENIED) gpsHint("gps.denied");
         else if (err.code !== err.TIMEOUT) gpsHint("gps.unavailable");
         else if (!gpsFixed) gpsHint("gps.timeout");
+        if (err.code !== err.TIMEOUT || !gpsFixed) failed();
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15_000 },
     );

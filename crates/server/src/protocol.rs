@@ -27,8 +27,9 @@ pub enum ServerMsg<'a> {
         #[ts(optional)]
         n: Option<usize>,
     },
-    /// Answer to a scanned code indoors (`indoor.rs`): placed at `node`
-    /// for `hold_s`, or why not (`off`, `unknown`, `old`, `screen`, `moving`).
+    /// Answer to a scanned code (`indoor.rs`): placed at `node` for `hold_s`,
+    /// or why not (`off`, `unknown`, `old`, `screen`, `moving`; outdoors also
+    /// `gps`: located already, `again`: this junction's code not yet again).
     Scan {
         ok: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,6 +116,8 @@ pub enum ServerMsg<'a> {
         watch: bool,
         /// Indoors: codes to scan instead of GPS (`[indoor]`).
         indoor: bool,
+        /// Outdoors: a junction's code stands in for GPS a while (`[codes]`).
+        codes: bool,
         /// Claim radius of this region's rules (m).
         claim_m: f32,
         /// A fool's day (`[fool]`): the app swaps the sides' colours.

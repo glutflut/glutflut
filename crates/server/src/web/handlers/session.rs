@@ -184,6 +184,7 @@ pub(super) fn hello(
             invite_points: rules.score.invite,
             watch,
             indoor: rules.indoor.enabled,
+            codes: rules.codes.enabled && !rules.indoor.enabled,
             claim_m: rules.claim_radius_m,
             fool: rules.field.upside_down,
         },
@@ -405,11 +406,15 @@ pub(super) fn pos(
     if c.rules.indoor.enabled && !game.allow_sim.0 {
         return;
     }
+    // Outdoors the phone's own GPS ends a code's hold.
+    // (A jump from the code's junction locks as usual.)
+    motion.held = None;
     pos.0 = project_enu(lat, lon, c.region.centroid_lat, c.region.centroid_lon);
     if !game.allow_sim.0 && (!motion.fix(pos.0, now, speed) || motion.locked(now)) {
         return; // implausible: no analytics while locked
     }
     motion.last_fix = Some((pos.0, now));
+    motion.gps_at = Some(now);
     if c.rules.ring.enabled {
         let p = Vec2::new(pos.0.x, pos.0.z);
         if let Some(l) = game.rings.walk(conn, &c.rules.ring, p, now) {
