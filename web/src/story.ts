@@ -1,7 +1,7 @@
 // The story card: a longer text with a title, a kicker and maybe an image
 // (chapter intros and endings, letters found, news flashes). One at a time;
 // more wait their turn. What was shown is remembered per device (seen).
-import { $ } from "./page";
+import { $, toastAside } from "./page";
 import { preempt, whenFree } from "./cards";
 import { lang, t } from "./i18n";
 import { figure, mediaFor, type Media } from "./media";
@@ -69,6 +69,7 @@ function render(s: Story & { done?: () => void }) {
   $("story-ok").textContent = t("story.ok");
   box.hidden = false;
   box.scrollTop = 0;
+  toastAside();
   const close = () => {
     if (n !== shown) return;
     box.hidden = true;

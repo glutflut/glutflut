@@ -49,6 +49,16 @@ function toastPump() {
   toastTimer = window.setTimeout(toastDone, next.ms);
 }
 
+/** A big card opens over a toast on screen: the toast waits behind it. */
+export function toastAside() {
+  const el = $("toast");
+  if (el.hidden) return;
+  el.hidden = true;
+  clearTimeout(toastTimer);
+  toasts.unshift({ text: el.textContent ?? "", ms: 4000, at: Date.now() });
+  toastPump();
+}
+
 // Moments other modules ask about ("a level card just came").
 const marks = new Map<string, number>();
 export const mark = (key: string) => void marks.set(key, Date.now());

@@ -23,6 +23,8 @@ export function setupCarry(
   me: () => [number, number] | null,
   faction: () => Faction | null,
   notice: (cls: string, kicker: string, name: string, line: string) => void,
+  /** First visit: no hints about extras yet (the next visit brings them). */
+  quiet: () => boolean = () => false,
 ) {
   // The panel above the buttons while carrying.
   const panel = document.createElement("div");
@@ -188,7 +190,7 @@ export function setupCarry(
       loads = m;
       drawLoads();
       // The first time there is a site: what this is about.
-      if (m.site && stored(KEYS.carrySeen) !== "1") {
+      if (m.site && !quiet() && stored(KEYS.carrySeen) !== "1") {
         save(KEYS.carrySeen, "1");
         const side = faction() ?? "water";
         toast(say("carry.intro", side), 8000);
