@@ -37,6 +37,7 @@ tables:
         man_made: &man_made [water_well]
       polygons:
         amenity: *amenity
+        shop: [bakery]
         leisure: *leisure
         tourism: *tourism
         historic: [__any__]

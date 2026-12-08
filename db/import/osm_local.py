@@ -19,7 +19,7 @@ def use(db):
 
 def rows(db, sql):
     """The rows of `sql` as dicts."""
-    out = dbvia.psql(db, "-XAt", "-f", "-", input=f"SELECT coalesce(json_agg(t), '[]') FROM ({sql}) t")
+    out = dbvia.psql(db, "-XAt", "-v", "ON_ERROR_STOP=1", "-f", "-", input=f"SELECT coalesce(json_agg(t), '[]') FROM ({sql}) t")
     return json.loads(out)
 
 
