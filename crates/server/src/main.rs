@@ -844,8 +844,9 @@ fn load_geo(
         hotspot::Hotspots::new(&inland, &region, &places.sites, analytics_tx.clone());
     drop(inland);
     hotspots.set_plans(&places.plans, &region);
-    // Indoors: no automatic hotspots (a hall is small; ops can still add one).
-    if rules.0.indoor.enabled {
+    // Indoors (a hall is small) or switched off for the region: no automatic
+    // hotspots; ops and the city's plans can still add one.
+    if rules.0.indoor.enabled || hotspot::auto_off(&region.slug) {
         hotspots.no_auto();
     }
     commands.insert_resource(hotspots);

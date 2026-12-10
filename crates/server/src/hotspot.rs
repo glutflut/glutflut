@@ -85,6 +85,17 @@ pub struct Hotspots {
     tx: AnalyticsTx,
 }
 
+/// Regions in `ELEMENTS_HOTSPOT_OFF` (comma-separated slugs) get no automatic
+/// hotspots: they steer players, so only while an experiment runs. Planned and
+/// manual ones still work.
+pub fn auto_off(slug: &str) -> bool {
+    std::env::var("ELEMENTS_HOTSPOT_OFF").is_ok_and(|v| off_in(&v, slug))
+}
+
+fn off_in(list: &str, slug: &str) -> bool {
+    list.split(',').any(|s| s.trim() == slug)
+}
+
 /// The nodes of `ELEMENTS_HOTSPOT_SITES` (comma-separated ids) in this region.
 fn fixed_sites(nodes: &[GeoNode], pos: impl Fn(&GeoNode) -> Vec3) -> Vec<Site> {
     let wanted: Vec<i64> = std::env::var("ELEMENTS_HOTSPOT_SITES")
@@ -438,6 +449,14 @@ mod tests {
     use super::*;
     use crate::places::SiteRow;
     use crate::testkit::{node, region};
+
+    #[test]
+    fn off_list() {
+        assert!(off_in("region-konstanz", "region-konstanz"));
+        assert!(off_in("region-a, region-konstanz", "region-konstanz"));
+        assert!(!off_in("region-konstanz-x", "region-konstanz"));
+        assert!(!off_in("", "region-konstanz"));
+    }
 
     #[test]
     fn city_sites_replace_automatic_ones_from_the_next_slot() {

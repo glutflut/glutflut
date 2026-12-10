@@ -61,6 +61,7 @@ They date from one container per city. The region's own settings win; sites only
 | `ELEMENTS_HOTSPOT_COUNT` | server | `12` | Automatic sites (farthest-point sampling). |
 | `ELEMENTS_HOTSPOT_SLOT` | server | `600` | Slot length (s). |
 | `ELEMENTS_HOTSPOT_ACTIVE` | server | `2` | Hotspots active per slot. |
+| `ELEMENTS_HOTSPOT_OFF` | server | none | Regions without automatic hotspots, comma-separated slugs (they steer players; only during an experiment). Planned and manual hotspots still work. |
 
 ### Database and shards
 
