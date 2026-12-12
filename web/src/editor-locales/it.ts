@@ -170,6 +170,7 @@ export const it: EDict = {
   "po.sendall": "Invia ora",
   "po.sendall.ask": "Inviare ora a {ch}?",
   "po.sendall.byhand": "{ch} non ha un account sul server: pubblica a mano, poi segna come pubblicato.",
+  "po.sendall.noacct": "Nessun account {ch} sul server: pubblica a mano, poi segna come pubblicato.",
   "po.sent": "Inviato.",
   "po.sent.view": "Vedi",
   "po.send.err": "Non inviato: {err}",

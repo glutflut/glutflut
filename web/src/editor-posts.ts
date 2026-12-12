@@ -929,11 +929,15 @@ function drawRun(r: Run): HTMLElement {
   if (r.state === "draft") {
     // Send now: every channel with an account and no URL yet; marking is for posts sent elsewhere.
     const open = (p?.channels ?? []).filter((c) => ready.includes(c) && !r.results?.[c]?.url && !r.results?.[c]?.sending);
+    const noAcct = (p?.channels ?? []).filter((c) => !ready.includes(c) && !r.results?.[c]?.url);
     if (open.length) {
       const b = el("button", { type: "button", className: "primary", textContent: `${t("po.sendall")} (${open.map((c) => t(LABEL[c])).join(" + ")})` });
       b.onclick = () => void sendAll(r, open, changed() ? edited() : undefined, b);
       acts.append(b);
+    } else if (noAcct.length) {
+      acts.append(el("button", { type: "button", disabled: true, textContent: t("po.sendall") }));
     }
+    if (noAcct.length) acts.append(el("small", { textContent: t("po.sendall.noacct", { ch: noAcct.map((c) => t(LABEL[c])).join(" + ") }) }));
     acts.append(
       el("button", { type: "button", className: open.length ? "" : "primary", textContent: t("po.mark"), onclick: () => void decide(r, "sent", changed() ? edited() : undefined) }),
       el("button", {

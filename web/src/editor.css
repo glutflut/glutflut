@@ -19,6 +19,8 @@
   background: var(--surface-1); color: var(--text-primary); cursor: pointer;
 }
 button.primary { background: var(--text-primary); color: var(--page); border-color: var(--text-primary); font-weight: 600; }
+.post-run button:disabled { opacity: .45; cursor: not-allowed; }
+.post-run > .ed-row small { align-self: center; color: var(--text-muted); }
 .ed-error { color: #c92a2a; font-size: 14px; min-height: 1em; }
 .ed-preview {
   max-width: 360px; padding: 12px 14px; border-radius: 12px; background: #16181d; color: #f1f3f5;

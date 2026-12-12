@@ -169,6 +169,7 @@ export const de = {
   "po.sendall": "Jetzt senden",
   "po.sendall.ask": "Jetzt an {ch} senden?",
   "po.sendall.byhand": "{ch} hat kein Konto auf dem Server: dort von Hand posten und danach als gepostet markieren.",
+  "po.sendall.noacct": "Kein Konto für {ch} auf dem Server: dort von Hand posten, dann als gepostet markieren.",
   "po.sent": "Gesendet.",
   "po.sent.view": "Ansehen",
   "po.send.err": "Nicht gesendet: {err}",
