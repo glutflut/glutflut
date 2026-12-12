@@ -816,6 +816,24 @@ async function decide(r: Run, state: Run["state"], edited?: Texts) {
   await loadPosts(region, primary, chapters);
 }
 
+/** All of the post's channels the server can send to and that have no URL yet, one after the other. */
+async function sendAll(r: Run, chs: string[], edited: Texts | undefined, btn: HTMLButtonElement) {
+  const names = chs.map((c) => t(LABEL[c])).join(" + ");
+  const p = posts.find((x) => x.id === r.post);
+  const byHand = (p?.channels ?? []).filter((c) => !ready.includes(c) && !r.results?.[c]?.url);
+  const msg = t("po.sendall.ask", { ch: names }) + (byHand.length ? ` ${t("po.sendall.byhand", { ch: byHand.map((c) => t(LABEL[c])).join(" + ") })}` : "");
+  if (!(await ask(msg, t("po.sendall")))) return;
+  btn.disabled = true;
+  const errs: string[] = [];
+  for (const ch of chs) {
+    const res = await api(`/api/ops/posts/send?${q()}&id=${r.id}&channel=${ch}`, { method: "POST", body: JSON.stringify({ texts: edited }) }).catch(() => null);
+    if (!res?.ok) errs.push(`${t(LABEL[ch])}: ${await errorOf(res, t("ui.savefail"))}`);
+  }
+  if (errs.length) toast(t("po.send.err", { err: errs.join("; ") }), "error");
+  else toast(t("po.sent"));
+  await loadPosts(region, primary, chapters);
+}
+
 async function send(r: Run, ch: string, edited: Texts | undefined, btn: HTMLButtonElement) {
   if (!(await ask(t("po.send.ask", { ch: t(LABEL[ch]) }), t("po.send")))) return;
   btn.disabled = true;
@@ -909,8 +927,15 @@ function drawRun(r: Run): HTMLElement {
   box.append(body);
   const acts = el("div", { className: "ed-row" });
   if (r.state === "draft") {
+    // Send now: every channel with an account and no URL yet; marking is for posts sent elsewhere.
+    const open = (p?.channels ?? []).filter((c) => ready.includes(c) && !r.results?.[c]?.url && !r.results?.[c]?.sending);
+    if (open.length) {
+      const b = el("button", { type: "button", className: "primary", textContent: `${t("po.sendall")} (${open.map((c) => t(LABEL[c])).join(" + ")})` });
+      b.onclick = () => void sendAll(r, open, changed() ? edited() : undefined, b);
+      acts.append(b);
+    }
     acts.append(
-      el("button", { type: "button", className: "primary", textContent: t("po.mark"), onclick: () => void decide(r, "sent", changed() ? edited() : undefined) }),
+      el("button", { type: "button", className: open.length ? "" : "primary", textContent: t("po.mark"), onclick: () => void decide(r, "sent", changed() ? edited() : undefined) }),
       el("button", {
         type: "button",
         textContent: t("po.discard"),
