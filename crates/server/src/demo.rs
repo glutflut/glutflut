@@ -64,6 +64,8 @@ const SCENARIO: &str = include_str!("../demo/weihnachtsmarkt.toml");
 /// Bots see hotspots within this distance.
 const SEE_HOTSPOT_M: f32 = 300.0;
 const NEAR_ATTRACTOR_M: f32 = 150.0;
+/// Attractors count as crowded zones of this radius (push half of the experiment).
+const CROWD_R_M: f32 = 80.0;
 
 #[derive(Deserialize)]
 struct Scenario {
@@ -78,6 +80,8 @@ struct Scenario {
 
 #[derive(Deserialize)]
 struct Attractor {
+    #[serde(default)]
+    name: String,
     lat: f64,
     lon: f64,
     weight: f64,
@@ -309,6 +313,13 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         .map(|z| (z.id.clone(), enu(z.lat, z.lon), z.radius_m))
         .collect();
     let focus = crate::places::for_focus(&zone_rows, &region);
+    let mut crowd = crate::places::for_crowd(&zone_rows, &region);
+    crowd.extend(
+        sc.attractors
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (format!("att-{i}-{}", a.name), enu(a.lat, a.lon), CROWD_R_M)),
+    );
     // Sorted: ties at shared nodes then snap the same way every run.
     let mut snap_lines: Vec<_> = lines.iter().map(|(&id, p)| (id, p.clone())).collect();
     snap_lines.sort_by_key(|l| l.0);
@@ -382,6 +393,7 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         let mut hs = Hotspots::new(&graph.nodes, &region, &[], tx.clone());
         let hot_m = elements_shared::rules::Rules::default().hotspot_radius_m;
         hs.seed(a.seed);
+        hs.set_crowd(crowd.clone());
         let mut rng = StdRng::seed_from_u64(a.seed);
         let hourly_sum: f64 = sc.hourly.iter().sum::<f64>().max(1e-9);
         let mut walkers: Vec<Walker> = Vec::new();
@@ -598,7 +610,8 @@ fn series(
                 let (tx, rows) = crate::analytics::spawn_visit_collector();
                 let t = Instant::now();
                 let (arrived, peak, _) = simulate(&b, tx)?;
-                let rows = rows.lock().unwrap();
+                let got = rows.lock().unwrap();
+                let rows = &got.visits;
                 for r in rows.iter() {
                     let line = serde_json::json!({
                         "region": slug, "players": b.players, "follow": f, "seed": b.seed,
@@ -607,6 +620,24 @@ fn series(
                     });
                     writeln!(out, "{line}")?;
                 }
+                for r in &got.crowd {
+                    let line = serde_json::json!({
+                        "kind": "crowd", "region": slug, "players": b.players, "follow": f,
+                        "seed": b.seed, "zone": r.zone, "slot": r.slot, "exposed": r.exposed,
+                        "inside": r.inside, "left": r.left, "nearby": r.nearby, "entered": r.entered,
+                    });
+                    writeln!(out, "{line}")?;
+                }
+                let leave = |exp: bool| {
+                    let (n, k) = got
+                        .crowd
+                        .iter()
+                        .filter(|r| r.exposed == exp)
+                        .fold((0i64, 0i64), |(n, k), r| {
+                            (n + r.inside as i64, k + r.left as i64)
+                        });
+                    (k as f64 / n.max(1) as f64, n)
+                };
                 let sum = |act: bool, k: fn(&crate::analytics::VisitCount) -> i32| -> i64 {
                     rows.iter()
                         .filter(|r| r.active == act)
@@ -617,13 +648,17 @@ fn series(
                     sum(act, |r| r.reached_nearby) as f64 / sum(act, |r| r.nearby).max(1) as f64
                 };
                 println!(
-                    "{slug} players={} follow={f} seed={}: arrived {arrived}, peak {peak}; follow rate active {:.1} % (n={}), control {:.1} % (n={}); {:.1} s",
+                    "{slug} players={} follow={f} seed={}: arrived {arrived}, peak {peak}; follow rate active {:.1} % (n={}), control {:.1} % (n={}); leave rate exposed {:.1} % (n={}), not {:.1} % (n={}); {:.1} s",
                     b.players,
                     b.seed,
                     100.0 * rate(true),
                     sum(true, |r| r.nearby),
                     100.0 * rate(false),
                     sum(false, |r| r.nearby),
+                    100.0 * leave(true).0,
+                    leave(true).1,
+                    100.0 * leave(false).0,
+                    leave(false).1,
                     t.elapsed().as_secs_f64()
                 );
             }

@@ -280,6 +280,22 @@ pub struct VisitCount {
     pub reached_nearby: i32,
 }
 
+pub struct CrowdCount {
+    pub zone: String,
+    pub slot: f64,
+    pub exposed: bool,
+    pub inside: i32,
+    pub left: i32,
+    pub nearby: i32,
+    pub entered: i32,
+}
+
+#[derive(Default)]
+pub struct Collected {
+    pub visits: Vec<VisitCount>,
+    pub crowd: Vec<CrowdCount>,
+}
+
 /// Instead of the writer: keep only the experiment rows in memory, write
 /// nothing (simulation series, `elements-server demo --visits`).
 /// Tests: rows go nowhere.
@@ -303,12 +319,9 @@ pub fn test_capture() -> (AnalyticsTx, impl Fn() -> Vec<Row>) {
     (AnalyticsTx(Out::Chan(tx)), rows)
 }
 
-pub fn spawn_visit_collector() -> (
-    AnalyticsTx,
-    std::sync::Arc<std::sync::Mutex<Vec<VisitCount>>>,
-) {
+pub fn spawn_visit_collector() -> (AnalyticsTx, std::sync::Arc<std::sync::Mutex<Collected>>) {
     let (tx, rx) = crossbeam_channel::unbounded::<Msg>();
-    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Collected::default()));
     let keep = out.clone();
     std::thread::Builder::new()
         .name("visit-collector".into())
@@ -318,24 +331,42 @@ pub fn spawn_visit_collector() -> (
                     Msg::Rows(rows) => {
                         let mut v = keep.lock().unwrap();
                         for r in rows {
-                            if let Row::Visit {
-                                site,
-                                slot,
-                                active,
-                                nearby,
-                                reached,
-                                reached_nearby,
-                                ..
-                            } = r
-                            {
-                                v.push(VisitCount {
+                            match r {
+                                Row::Visit {
                                     site,
                                     slot,
                                     active,
                                     nearby,
                                     reached,
                                     reached_nearby,
-                                });
+                                    ..
+                                } => v.visits.push(VisitCount {
+                                    site,
+                                    slot,
+                                    active,
+                                    nearby,
+                                    reached,
+                                    reached_nearby,
+                                }),
+                                Row::Crowd {
+                                    zone,
+                                    slot,
+                                    exposed,
+                                    inside,
+                                    left,
+                                    nearby,
+                                    entered,
+                                    ..
+                                } => v.crowd.push(CrowdCount {
+                                    zone,
+                                    slot,
+                                    exposed,
+                                    inside,
+                                    left,
+                                    nearby,
+                                    entered,
+                                }),
+                                _ => {}
                             }
                         }
                     }
