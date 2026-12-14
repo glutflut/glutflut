@@ -8,6 +8,15 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Week leftovers: what stays below k in its day goes on to the local week of
+  its place (segments, hexagons, focus places; rows with span 604800,
+  migrations V40 and V41). The week counts people by a weekly pseudonym,
+  hashed again per place, so it links no places. Over a stop (deploy, unload)
+  the open week buckets are saved in `analytics.pending_week` (app role only)
+  and taken back, deleted, at the next start. A single-day view only takes
+  rows that lie inside the day.
+- Dashboard, hour view: segments and hexagons known only as a day or week
+  total show grey, in hours where something was held back.
 - Steering experiment, push half: zones can be marked "often crowded" in the
   editor (migration V39). Per crowded zone and hotspot slot the server counts
   who was inside and left, and who was just outside and came in, with or
@@ -47,6 +56,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Fixed
 
+- Hexagon seconds get their own fixed offset (−10 to +10 min per row), so a
+  parent minus its published children no longer gives the hidden cells'
+  seconds; also in the place report's hour curve.
 - The keep button and the link check used a fixed 80 m instead of the
   region's claim radius (the server refused what the button offered).
 - A new connection no longer stands at the region's centre until its first
@@ -54,6 +66,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Changed
 
+- Website: other cities are "playable"; the game is trialled with a city
+  only in Konstanz.
 - Map buttons: sound, rain radar, clouds, time-lapse and whole city fold away
   behind "…" and open as a row to its left (dragging the map folds them in
   again), so the column never reaches down behind the claim buttons. The hotspot and invite buttons are gold again
