@@ -477,6 +477,7 @@ pub struct Prepared {
     nodes: gateway::NodesShare,
     rules: elements_shared::rules::Rules,
     analytics: analytics::AnalyticsTx,
+    weeks: analytics::SavedWeeks,
     scores: score::Scores,
     keeps: keep::Keeps,
     live: live::Live,
@@ -505,6 +506,7 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
     let _span = region_span(&start.slug).entered();
     let rules = actions::load_rules(start.rules.as_deref());
     let analytics = analytics::spawn_writer(start.db.clone(), start.slug.clone());
+    let weeks = analytics::take_weeks(start.db.as_deref(), &start.slug);
     let keeps = keep::Keeps::new(start.db.clone(), start.slug.clone(), rules.keep.enabled);
     let live = live::Live::new(start.db.clone(), start.slug.clone());
     let campaign = campaign::Campaign::spawn(start.db.clone(), start.slug.clone());
@@ -553,6 +555,7 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
         nodes: start.nodes,
         rules,
         analytics,
+        weeks,
         scores,
         keeps,
         live,
@@ -593,6 +596,7 @@ pub fn build(p: Prepared) -> App {
     app.insert_resource(p.scores);
     app.insert_resource(p.keeps);
     app.insert_resource(p.live);
+    app.insert_resource(p.weeks);
     app.insert_resource(weather::BaseRules(rules.clone()));
     app.init_resource::<live_rain::LiveRain>();
     app.init_resource::<live_rain::LiveSun>();
@@ -665,7 +669,7 @@ pub fn build(p: Prepared) -> App {
                     aether::tick.run_if(resource_exists::<sim::ElementSim>),
                 ),
                 weather::apply,
-                (keep::restore, live::restore).chain(),
+                (keep::restore, live::restore, analytics::restore_weeks).chain(),
                 (keep::tick, live::save_on_stop).chain(),
                 web::send_scores,
             )

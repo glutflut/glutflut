@@ -759,6 +759,19 @@ impl Period {
         }
     }
 
+    /// [`Period::ts`] for rows that span `span` seconds (dwell, hexes, places):
+    /// a single day takes only rows that lie inside it, so a pooled week (it
+    /// starts on Monday) doesn't show as that day.
+    fn rows(&self, col: &str, span: &str, released: bool) -> String {
+        match self {
+            Period::Day(_) => format!(
+                "{} AND {col} + make_interval(secs => {span}) <= ($2::text::date + 1)::timestamptz",
+                self.ts(col, released)
+            ),
+            Period::Days(_) => self.ts(col, released),
+        }
+    }
+
     /// Condition on a date column.
     fn date(&self, col: &str, released: bool) -> String {
         match self {
@@ -796,6 +809,7 @@ pub fn analytics_summary(
     let k = crate::analytics::k_min() as i64;
     let p = period.param();
     let win = period.ts("window_start", rel);
+    let dwin = period.rows("window_start", "span_s", rel);
     let dk = dwell_key("");
     let persons = noisy("persons", &dk);
     let dwell: Vec<_> = c
@@ -803,7 +817,7 @@ pub fn analytics_summary(
             &format!(
                 "SELECT edge_id, sum({persons})::bigint, sum({})::bigint, sum({})::bigint \
                  FROM analytics.dwell \
-                 WHERE region = $1 AND {win} AND synthetic = ANY($3) GROUP BY edge_id",
+                 WHERE region = $1 AND {dwin} AND synthetic = ANY($3) GROUP BY edge_id",
                 scaled("dwell_s", "persons", &persons),
                 scaled("hotspot_dwell_s", "persons", &persons),
             ),
@@ -823,7 +837,7 @@ pub fn analytics_summary(
         .query(
             &format!(
                 "SELECT extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int, sum({persons})::bigint \
-                 FROM analytics.dwell WHERE region = $1 AND {win} AND synthetic = ANY($3) AND span_s < 86400 \
+                 FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s < 86400 \
                  GROUP BY 1 ORDER BY 1"
             ),
             &[&region, &p, &synthetic],
@@ -944,7 +958,7 @@ pub fn analytics_summary(
         .query(
             &format!(
                 "SELECT edge_id, extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int, sum({persons})::bigint \
-                 FROM analytics.dwell WHERE region = $1 AND {win} AND synthetic = ANY($3) AND span_s < 86400 GROUP BY 1, 2"
+                 FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s < 86400 GROUP BY 1, 2"
             ),
             &[&region, &p, &synthetic],
         )?
@@ -956,7 +970,7 @@ pub fn analytics_summary(
         .query(
             &format!(
                 "SELECT edge_id, sum({persons})::bigint \
-                 FROM analytics.dwell WHERE region = $1 AND {win} AND synthetic = ANY($3) AND span_s >= 86400 GROUP BY 1"
+                 FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s >= 86400 GROUP BY 1"
             ),
             &[&region, &p, &synthetic],
         )?
@@ -1184,7 +1198,7 @@ pub fn export(
                 iso("window_start"),
                 scaled("dwell_s", "persons", &persons),
                 scaled("hotspot_dwell_s", "persons", &persons),
-                period.ts("window_start", rel)
+                period.rows("window_start", "span_s", rel)
             );
             for r in c.query(&q, &[&region, &p, &synthetic])? {
                 let _ = writeln!(
@@ -1273,7 +1287,7 @@ pub fn export(
                  WHERE d.region = $1 AND {cond} AND d.synthetic = ANY($3)",
                 start = iso("d.window_start"),
                 end = iso("(d.window_start + make_interval(secs => d.span_s))"),
-                cond = period.ts("d.window_start", rel),
+                cond = period.rows("d.window_start", "d.span_s", rel),
                 dp = noisy("d.persons", &dwell_key("d.")),
                 dd = scaled("d.dwell_s", "d.persons", &noisy("d.persons", &dwell_key("d."))),
             );
@@ -1298,6 +1312,7 @@ fn hex_summary(
     use serde_json::json;
     let p = period.param();
     let hr = period.ts("hour_start", rel);
+    let hrw = period.rows("hour_start", "span_s", rel);
     let hp = noisy("persons", HEX_KEY);
     let mut out = serde_json::Map::new();
     for res in crate::analytics::HEX_RES {
@@ -1309,7 +1324,7 @@ fn hex_summary(
                 "SELECT cell, sum({hp})::bigint, greatest(0, round(sum({})))::bigint, greatest(0, round(sum({})))::bigint, \
                  coalesce(sum({hp}) FILTER (WHERE span_s >= 86400), 0)::bigint \
                  FROM analytics.hex_dwell \
-                 WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 GROUP BY cell",
+                 WHERE region = $1 AND {hrw} AND synthetic = ANY($3) AND res = $4 GROUP BY cell",
                 hex_seconds("dwell_s"),
                 hex_seconds("hotspot_dwell_s"),
             ),
@@ -1340,7 +1355,7 @@ fn hex_summary(
                 &format!(
                     "SELECT cell, extract(hour FROM hour_start AT TIME ZONE current_setting('TimeZone'))::int, \
                      sum({hp})::bigint FROM analytics.hex_dwell \
-                     WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 AND span_s < 86400 GROUP BY 1, 2"
+                     WHERE region = $1 AND {hrw} AND synthetic = ANY($3) AND res = $4 AND span_s < 86400 GROUP BY 1, 2"
                 ),
                 &[&region, &p, &synthetic, &r],
             )?

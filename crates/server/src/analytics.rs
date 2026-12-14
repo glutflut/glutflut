@@ -7,6 +7,11 @@
 //! played before (on an earlier day) or for [`establish_s`] today. Windows are
 //! written that much later, so a newcomer's first minutes still count once they
 //! qualify; drive-by sessions and throwaway tokens drop out.
+//!
+//! What stays below k in its day goes on to the local week of its place,
+//! counted by a weekly pseudonym that is stored per place as its own hash
+//! ([`WEEK_S`]). Over a stop (deploy, unload) only these week buckets are saved
+//! (`analytics.pending_week`) and taken back, deleted, at the next start.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
@@ -14,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
+use serde::{Deserialize, Serialize};
 
 /// Live-Lage: minimum persons per zone (`ELEMENTS_LIVE_K`; unset: off, nothing
 /// is counted or written). Never below [`k_min`].
@@ -173,12 +179,14 @@ pub enum Row {
         /// Distinct persons on the streets of the region in the window, if >= k.
         persons: Option<i32>,
     },
+    /// The week buckets at a stop (JSON of [`SavedWeek`]), taken back at the next start.
+    SaveWeeks(String),
     /// Dwell per H3 cell and hour (coarser than edges, so more passes k).
     HexDwell {
         res: u8,
         cell: u64,
         hour: i64,
-        /// 3600, or 86400 for a day of pooled leftovers.
+        /// 3600, 86400 for a day or [`WEEK_S`] for a week of pooled leftovers.
         span: i32,
         synthetic: bool,
         persons: i32,
@@ -538,7 +546,8 @@ fn write_rows(
             | Row::BlockMinutes { .. }
             | Row::PlaceVisit { .. }
             | Row::Crowd { .. }
-            | Row::FlowDay { .. }) => small.push(r),
+            | Row::FlowDay { .. }
+            | Row::SaveWeeks(_)) => small.push(r),
             Row::HexDwell {
                 res,
                 cell,
@@ -659,6 +668,11 @@ fn write_rows(
                  VALUES ($1, $2, $3, DATE '1970-01-01' + $4::int, $5, $6) \
                  ON CONFLICT (region, from_zone, to_zone, day, synthetic) DO UPDATE SET persons = EXCLUDED.persons",
                 &[&region, &from, &to, &(day as i32), &synthetic, &persons],
+            )?,
+            Row::SaveWeeks(state) => tx.execute(
+                "INSERT INTO analytics.pending_week (region, saved_at, state) VALUES ($1, now(), $2::text::jsonb) \
+                 ON CONFLICT (region) DO UPDATE SET saved_at = now(), state = EXCLUDED.state",
+                &[&region, &state],
             )?,
             Row::PlaceVisit { zone, start, span, synthetic, persons, dwell_s } => tx.execute(
                 "INSERT INTO analytics.place_visits (region, zone_id, start, span_s, synthetic, persons, dwell_s) \
@@ -982,6 +996,82 @@ impl Standing {
     }
 }
 
+/// Span of a week of pooled leftovers (rows start local Monday 00:00).
+pub const WEEK_S: i32 = 7 * 86_400;
+
+/// A saved week bucket is dropped after this long (a region asleep for weeks).
+const SAVED_MAX_AGE_S: f64 = 14.0 * 86_400.0;
+
+/// A place pooled over the week.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum Spot {
+    Edge(i64),
+    Hex(u8, u64),
+    Place(String),
+}
+
+impl Spot {
+    fn tag(&self) -> String {
+        match self {
+            Spot::Edge(e) => format!("e{e}"),
+            Spot::Hex(r, c) => format!("h{r}:{c}"),
+            Spot::Place(z) => format!("p{z}"),
+        }
+    }
+}
+
+/// One saved week bucket: persons only as per-place hashes.
+#[derive(Serialize, Deserialize)]
+struct SavedWeek {
+    spot: Spot,
+    start: i64,
+    synthetic: bool,
+    persons: Vec<(u64, f64, f64)>,
+}
+
+/// First 8 bytes of SHA-256 over length-prefixed parts: the same in every
+/// build, so a week's pseudonyms survive a deploy.
+fn h8(parts: &[&[u8]]) -> u64 {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update((p.len() as u64).to_le_bytes());
+        h.update(p);
+    }
+    let d = h.finalize();
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&d[..8]);
+    u64::from_le_bytes(b)
+}
+
+/// Secret behind the weekly salt (`ELEMENTS_NOISE_KEY`, as for the noise):
+/// without it a saved hash can't be tied to a session token.
+fn week_secret() -> &'static [u8] {
+    static K: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    K.get_or_init(|| std::env::var("ELEMENTS_NOISE_KEY").unwrap_or_default())
+        .as_bytes()
+}
+
+/// Weekly pseudonym of a token; `monday` = local day number of the week's Monday.
+fn week_pseudonym(token: &str, monday: i64) -> u64 {
+    h8(&[
+        b"week",
+        week_secret(),
+        &monday.to_le_bytes(),
+        token.as_bytes(),
+    ])
+}
+
+/// A weekly pseudonym as stored in one place's bucket: unlinkable across places.
+fn spot_hash(weekly: u64, spot: &Spot) -> u64 {
+    h8(&[&weekly.to_le_bytes(), spot.tag().as_bytes()])
+}
+
+/// Local day number of the Monday of `day` (day 0, 1970-01-01, was a Thursday).
+fn monday(day: i64) -> i64 {
+    day - (day + 3).rem_euclid(7)
+}
+
 /// Perception category that counts persons, not ratings (left out of the
 /// shares; [`crate::db`] queries skip categories starting with `#` or `q`): once
 /// per pseudonym, [`MOOD_RES`] cell and day, at the first junction rated
@@ -1055,6 +1145,11 @@ pub struct Aggregator {
     dwell_rest: HashMap<(i64, i64, i64, bool), Bucket>,
     hex_rest: HashMap<(u8, u64, i64, bool), Bucket>,
     place_rest: HashMap<(String, i64, bool), Bucket>,
+    /// Day leftovers below k: (place, week start, synthetic) -> persons by
+    /// [`spot_hash`]. Saved over a stop.
+    weeks: HashMap<(Spot, i64, bool), Bucket>,
+    /// Daily pseudonym -> (weekly pseudonym, local day it was made).
+    week_of: HashMap<u64, (u64, i64)>,
     pub standing: Standing,
     /// Day -> pseudonyms flagged by the plausibility check.
     flagged: HashMap<i64, HashSet<u64>>,
@@ -1095,6 +1190,8 @@ impl Aggregator {
             dwell_rest: HashMap::new(),
             hex_rest: HashMap::new(),
             place_rest: HashMap::new(),
+            weeks: HashMap::new(),
+            week_of: HashMap::new(),
             standing: Standing::default(),
             flagged: HashMap::new(),
             starts: HashMap::new(),
@@ -1210,7 +1307,50 @@ impl Aggregator {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         h.write_u64(self.salt.1);
         h.write(token.as_bytes());
-        h.finish()
+        let p = h.finish();
+        self.week_of
+            .insert(p, (week_pseudonym(token, monday(day)), day));
+        p
+    }
+
+    /// The week buckets for a stop (JSON), `None` if there are none.
+    pub fn save_weeks(&self) -> Option<String> {
+        let saved: Vec<SavedWeek> = self
+            .weeks
+            .iter()
+            .filter(|(_, b)| !b.persons.is_empty())
+            .map(|((spot, start, synthetic), b)| SavedWeek {
+                spot: spot.clone(),
+                start: *start,
+                synthetic: *synthetic,
+                persons: b.persons.iter().map(|(&p, &(d, h))| (p, d, h)).collect(),
+            })
+            .collect();
+        (!saved.is_empty()).then(|| serde_json::to_string(&saved).unwrap_or_default())
+    }
+
+    /// Take saved week buckets back (merged into what is there).
+    pub fn restore_weeks(&mut self, json: &str) -> usize {
+        let saved: Vec<SavedWeek> = match serde_json::from_str(json) {
+            Ok(s) => s,
+            Err(e) => {
+                warn!(error = %e, "saved week buckets unreadable, dropped");
+                return 0;
+            }
+        };
+        let n = saved.len();
+        for w in saved {
+            let b = self
+                .weeks
+                .entry((w.spot, w.start, w.synthetic))
+                .or_default();
+            for (p, d, h) in w.persons {
+                let e = b.persons.entry(p).or_default();
+                e.0 += d;
+                e.1 += h;
+            }
+        }
+        n
     }
 
     /// Record a position fix (ENU meters); `hot` = near an active hotspot.
@@ -1354,6 +1494,11 @@ impl Aggregator {
     /// Take a person out of everything not written yet (they objected).
     pub fn withdraw(&mut self, pseudo: u64) {
         self.forget(pseudo);
+        if let Some(&(w, _)) = self.week_of.get(&pseudo) {
+            for ((spot, _, _), b) in self.weeks.iter_mut() {
+                b.persons.remove(&spot_hash(w, spot));
+            }
+        }
         for s in self.starts.values_mut() {
             s.remove(&pseudo);
         }
@@ -1402,6 +1547,8 @@ impl Aggregator {
         let mut rows = Vec::new();
         let (mut kept, mut dropped) = (0, 0);
         let k = self.k;
+        // Day leftovers below k: on to the week of their place.
+        let mut to_week: Vec<(Spot, i64, bool, Bucket)> = Vec::new();
         // No grace, and an open window never goes out (shutdown): the last
         // whole one stays on the screen.
         let live_k = self.live_k.unwrap_or(usize::MAX);
@@ -1495,6 +1642,8 @@ impl Aggregator {
                         dwell_s: dwell_s.round() as i32,
                         hotspot_dwell_s: hot_s.round() as i32,
                     });
+                } else if n > 0 {
+                    to_week.push((Spot::Edge(edge), start, synthetic, std::mem::take(b)));
                 }
                 false
             });
@@ -1595,6 +1744,8 @@ impl Aggregator {
                     dwell_s: dwell_s.round() as i32,
                     hotspot_dwell_s: hot_s.round() as i32,
                 });
+            } else if n > 0 {
+                to_week.push((Spot::Hex(res, cell), day, synthetic, std::mem::take(b)));
             }
             false
         });
@@ -1639,9 +1790,74 @@ impl Aggregator {
                     persons: n as i32,
                     dwell_s: dwell_s.round() as i32,
                 });
+            } else if n > 0 {
+                to_week.push((
+                    Spot::Place(zone.clone()),
+                    *day,
+                    *synthetic,
+                    std::mem::take(b),
+                ));
             }
             false
         });
+        // Into the week: each person by the hash of their weekly pseudonym
+        // and the place (a pseudonym from before a restart has no weekly one:
+        // its own value, hashed the same way).
+        let (weeks, week_of) = (&mut self.weeks, &self.week_of);
+        for (spot, at, synthetic, b) in to_week {
+            let start = clock.day_start(monday(clock.day(at as f64))) as i64;
+            let into = weeks.entry((spot.clone(), start, synthetic)).or_default();
+            for (&p, &(d, h)) in b.persons.iter().filter(|(p, _)| counts(synthetic, **p)) {
+                let w = week_of.get(&p).map_or(p, |e| e.0);
+                let e = into.persons.entry(spot_hash(w, &spot)).or_default();
+                e.0 += d;
+                e.1 += h;
+            }
+        }
+        // Closed weeks (by the clock, also at a stop: an open week is saved).
+        self.weeks.retain(|(spot, start, synthetic), b| {
+            let end = clock.day_start(clock.day(*start as f64) + 7);
+            if end + grace > now {
+                return true;
+            }
+            let (n, dwell_s, hot_s) = b.sum(|_| true);
+            if n >= k {
+                let (synthetic, persons) = (*synthetic, n as i32);
+                let (dwell_s, hotspot_dwell_s) = (dwell_s.round() as i32, hot_s.round() as i32);
+                rows.push(match spot {
+                    Spot::Edge(edge) => Row::Dwell {
+                        edge: *edge,
+                        window: *start,
+                        span: WEEK_S,
+                        synthetic,
+                        persons,
+                        dwell_s,
+                        hotspot_dwell_s,
+                    },
+                    Spot::Hex(res, cell) => Row::HexDwell {
+                        res: *res,
+                        cell: *cell,
+                        hour: *start,
+                        span: WEEK_S,
+                        synthetic,
+                        persons,
+                        dwell_s,
+                        hotspot_dwell_s,
+                    },
+                    Spot::Place(zone) => Row::PlaceVisit {
+                        zone: zone.clone(),
+                        start: *start,
+                        span: WEEK_S,
+                        synthetic,
+                        persons,
+                        dwell_s,
+                    },
+                });
+            }
+            false
+        });
+        let today = clock.day(now);
+        self.week_of.retain(|_, (_, d)| *d >= today - 2);
         self.last_place.retain(|_, (t, _)| now - *t < 3600.0);
         for ((res, hour, synthetic), (kept, dropped)) in hex_sup {
             rows.push(Row::HexSuppressed {
@@ -1743,6 +1959,43 @@ pub fn flush_system(mut agg: ResMut<Aggregator>, mut next: Local<f64>) {
     }
 }
 
+/// Week buckets saved at the last stop, taken (deleted) on the loader thread.
+#[derive(Resource, Default)]
+pub struct SavedWeeks(pub Option<String>);
+
+/// Take the region's saved week buckets; `None` without any, on error or when
+/// older than [`SAVED_MAX_AGE_S`].
+pub fn take_weeks(db: Option<&str>, region: &str) -> SavedWeeks {
+    let Some(db) = db else {
+        return SavedWeeks(None);
+    };
+    let got = crate::db::connect(db).and_then(|mut c| {
+        Ok(c.query_opt(
+            "DELETE FROM analytics.pending_week WHERE region = $1 \
+             RETURNING extract(epoch FROM saved_at)::float8, state::text",
+            &[&region],
+        )?)
+    });
+    match got {
+        Ok(Some(r)) if now_s() - r.get::<_, f64>(0) <= SAVED_MAX_AGE_S => {
+            SavedWeeks(Some(r.get(1)))
+        }
+        Ok(_) => SavedWeeks(None),
+        Err(e) => {
+            error!(error = %e, "week buckets: load failed");
+            SavedWeeks(None)
+        }
+    }
+}
+
+/// Put the saved week buckets into the aggregator, once.
+pub fn restore_weeks(mut saved: ResMut<SavedWeeks>, mut agg: ResMut<Aggregator>) {
+    if let Some(state) = saved.0.take() {
+        let n = agg.restore_weeks(&state);
+        info!(buckets = n, "week buckets restored");
+    }
+}
+
 /// On SIGTERM or unload: write open windows and the running hotspot slot, then exit.
 pub fn shutdown_system(
     agg: Option<ResMut<Aggregator>>,
@@ -1766,6 +2019,11 @@ pub fn shutdown_system(
     }
     if let Some(mut agg) = agg {
         agg.flush(now_s(), true);
+        // What stayed below k waits in its week, saved until the next start.
+        if let Some(state) = agg.save_weeks() {
+            info!(bytes = state.len(), "week buckets saved");
+            tx.send(vec![Row::SaveWeeks(state)]);
+        }
     }
     if let Some(mut s) = scores {
         let ok = s.flush_wait(std::time::Duration::from_secs(10));
@@ -2333,6 +2591,85 @@ mod tests {
         // Own radius: 60 m from "a" is outside its 50 m.
         assert_eq!(agg.zone(Vec2::new(60.0, 0.0)), None);
         assert_eq!(agg.zone(Vec2::new(40.0, 0.0)), Some(2));
+    }
+
+    /// Monday 00:00 UTC (day 19_996) and the week's dwell rows on edge 7.
+    const MON: f64 = 19_996.0 * 86_400.0;
+
+    fn week_rows(rx: &Receiver<Msg>) -> Vec<(i64, i32)> {
+        all_rows(rx)
+            .into_iter()
+            .filter_map(|r| match r {
+                Row::Dwell {
+                    span: WEEK_S,
+                    window,
+                    persons,
+                    ..
+                } => Some((window, persons)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `tokens` walk on edge 7 at `t` (a few seconds each), new day pseudonyms.
+    fn walk_tokens(a: &mut Aggregator, tokens: &[&str], t: f64) {
+        for tok in tokens {
+            let p = a.pseudonym(tok, t);
+            for s in 0..3 {
+                a.observe(&tracked(p), Vec3::new(50.0, 0.0, 0.0), t + s as f64, false);
+            }
+        }
+    }
+
+    #[test]
+    fn weeks_count_people_not_person_days() {
+        assert_eq!(monday(19_996), 19_996);
+        assert_eq!(monday(20_002), 19_996);
+        let (mut a, rx) = agg(5);
+        let day = 86_400.0;
+        walk_tokens(&mut a, &["a", "b", "c"], MON + 36_000.0);
+        a.flush(MON + day + 1.0, false);
+        walk_tokens(&mut a, &["a", "b", "c"], MON + day + 36_000.0);
+        a.flush(MON + 2.0 * day + 1.0, false);
+        // Same three people on two days: three, below k.
+        assert_eq!(a.weeks.values().map(|b| b.persons.len()).max(), Some(3));
+        walk_tokens(&mut a, &["d", "e"], MON + 2.0 * day + 36_000.0);
+        a.flush(MON + 3.0 * day + 1.0, false);
+        assert!(week_rows(&rx).is_empty(), "nothing before the week ends");
+        a.flush(MON + 7.0 * day + 1.0, false);
+        assert_eq!(week_rows(&rx), vec![(MON as i64, 5)]);
+        assert!(a.weeks.is_empty());
+    }
+
+    #[test]
+    fn weeks_survive_a_stop() {
+        let (mut a, _rx) = agg(5);
+        walk_tokens(&mut a, &["a", "b", "c"], MON + 36_000.0);
+        // A stop at noon: all below k goes to the week and is saved.
+        a.flush(MON + 43_200.0, true);
+        let state = a.save_weeks().expect("saved");
+        let (mut b, rx) = agg(5);
+        assert_eq!(b.restore_weeks(&state), 1);
+        walk_tokens(&mut b, &["a", "d", "e"], MON + 50_000.0);
+        b.flush(MON + 7.0 * 86_400.0 + 1.0, false);
+        assert_eq!(week_rows(&rx), vec![(MON as i64, 5)], "a counts once");
+    }
+
+    #[test]
+    fn weeks_unlink_places_and_honour_objection() {
+        let w = week_pseudonym("a", 19_996);
+        assert_ne!(spot_hash(w, &Spot::Edge(1)), spot_hash(w, &Spot::Edge(2)));
+        assert_ne!(
+            w,
+            week_pseudonym("a", 20_003),
+            "a new week, a new pseudonym"
+        );
+        let (mut a, _rx) = agg(5);
+        walk_tokens(&mut a, &["a", "b"], MON + 36_000.0);
+        a.flush(MON + 86_401.0, false);
+        let p = a.pseudonym("a", MON + 86_500.0);
+        a.withdraw(p);
+        assert_eq!(a.weeks.values().map(|b| b.persons.len()).sum::<usize>(), 1);
     }
 
     fn all_rows(rx: &Receiver<Msg>) -> Vec<Row> {
