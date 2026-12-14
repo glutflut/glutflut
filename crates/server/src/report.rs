@@ -125,11 +125,14 @@ pub fn period(
         for row in q(
             db,
             &format!(
-                "SELECT extract(hour FROM hour_start AT TIME ZONE w.tz)::int, sum(dwell_s)::int8 \
+                "SELECT extract(hour FROM hour_start AT TIME ZONE w.tz)::int, greatest(0, round(sum({})))::int8 \
                  FROM analytics.hex_dwell, w, z WHERE region = $1 AND res = {HEX_RES} AND synthetic = ANY($5) AND span_s < 86400 \
                    AND hour_start >= w.t0 AND hour_start < w.t1 \
                    AND ST_DWithin(h3_cell_to_geometry(cell::h3index)::geography, z.p::geography, z.r) \
-                 GROUP BY 1"
+                 GROUP BY 1",
+                // Same noisy seconds as the map: exact sums over freely drawn
+                // circles would give hidden cells away by subtraction.
+                crate::db::hex_seconds("dwell_s")
             ),
         )? {
             let (i, s): (i32, i64) = (row.get(0), row.get(1));

@@ -577,6 +577,23 @@ fn scaled(col: &str, persons: &str, noisy_persons: &str) -> String {
     format!("round({col}::numeric * {noisy_persons} / {persons})")
 }
 
+/// Step of the hexes' own dwell offset (-2..=2 steps). The H3 levels nest, so
+/// a parent minus its published children gives the hidden children's seconds;
+/// this offset blurs that (vault datenschutz/differenzbildung-waben).
+pub(crate) const HEX_DWELL_NOISE_S: i32 = 300;
+
+/// Seconds `col` of an `analytics.hex_dwell` row: scaled like its noisy
+/// person count, plus a fixed offset of its own per column. May be negative
+/// so sums stay unbiased: clamp the sum, not the row.
+pub(crate) fn hex_seconds(col: &str) -> String {
+    let np = noisy("persons", HEX_KEY);
+    format!(
+        "({col}::numeric * {np} / persons + {HEX_DWELL_NOISE_S} * \
+         (ARRAY[-2,-1,-1,0,0,0,0,1,1,2])[1 + ((('x' || substr(md5('{col}|' || {HEX_KEY} || \
+         current_setting('elements.noise_key')), 1, 8))::bit(32)::int % 10) + 10) % 10])"
+    )
+}
+
 /// Row keys for [`noisy`]; `t` is a table alias prefix like `"d."` or `""`.
 /// Pooled leftovers add their span, so window rows keep their noise.
 fn dwell_key(t: &str) -> String {
@@ -586,7 +603,7 @@ fn dwell_key(t: &str) -> String {
          CASE WHEN {t}span_s >= 3600 THEN '|' || {t}span_s ELSE '' END"
     )
 }
-const HEX_KEY: &str = "'h|' || region || '|' || synthetic || '|' || res || '|' || cell || '|' || \
+pub(crate) const HEX_KEY: &str = "'h|' || region || '|' || synthetic || '|' || res || '|' || cell || '|' || \
      extract(epoch FROM hour_start)::bigint || CASE WHEN span_s >= 86400 THEN '|' || span_s ELSE '' END";
 /// Routes per hour and pooled days as one noisy set: region,
 /// from_zone, to_zone, `t` (start), span_s, synthetic, persons.
@@ -1289,12 +1306,12 @@ fn hex_summary(
         let mut features = Vec::new();
         for row in c.query(
             &format!(
-                "SELECT cell, sum({hp})::bigint, sum({})::bigint, sum({})::bigint, \
+                "SELECT cell, sum({hp})::bigint, greatest(0, round(sum({})))::bigint, greatest(0, round(sum({})))::bigint, \
                  coalesce(sum({hp}) FILTER (WHERE span_s >= 86400), 0)::bigint \
                  FROM analytics.hex_dwell \
                  WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 GROUP BY cell",
-                scaled("dwell_s", "persons", &hp),
-                scaled("hotspot_dwell_s", "persons", &hp),
+                hex_seconds("dwell_s"),
+                hex_seconds("hotspot_dwell_s"),
             ),
             &[&region, &p, &synthetic, &r],
         )? {
