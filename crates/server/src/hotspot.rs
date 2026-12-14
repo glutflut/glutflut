@@ -1,7 +1,10 @@
 //! Hotspots. In each time slot a few candidate sites are switched on at random
 //! (the experiment); the rest are the control. Claims near an active hotspot
 //! last longer. Per site and slot we count players nearby at the start and
-//! players who reached the site, by pseudonym, in memory only.
+//! players who reached the site, by pseudonym, in memory only. Per crowded
+//! zone (marked by the city) and slot we count who was inside at the start
+//! and left, and who was just outside and came in, with or without an active
+//! random hotspot nearby: the push half of the experiment.
 
 use std::collections::HashSet;
 
@@ -24,6 +27,48 @@ const NEARBY_M: f32 = 250.0;
 /// whole city, the centre keeps the experiment where the crowd is.
 /// `ELEMENTS_HOTSPOT_CENTER` ("lat,lon") and `ELEMENTS_HOTSPOT_AREA_M` override.
 const SITE_AREA_M: f32 = 700.0;
+
+/// A crowded zone and its counts for the running slot.
+struct Crowd {
+    id: String,
+    pos: Vec2,
+    r: f32,
+    /// An active random hotspot within `NEARBY_M` of the zone's edge.
+    exposed: bool,
+    // by synthetic flag
+    inside: [HashSet<u64>; 2],
+    left: [HashSet<u64>; 2],
+    nearby: [HashSet<u64>; 2],
+    entered: [HashSet<u64>; 2],
+}
+
+impl Crowd {
+    fn new((id, pos, r): (String, Vec2, f32)) -> Self {
+        Self {
+            id,
+            pos,
+            r,
+            exposed: false,
+            inside: Default::default(),
+            left: Default::default(),
+            nearby: Default::default(),
+            entered: Default::default(),
+        }
+    }
+
+    fn dist(&self, p: Vec3) -> f32 {
+        self.pos.distance(Vec2::new(p.x, p.z))
+    }
+
+    fn sets(&mut self) -> [&mut [HashSet<u64>; 2]; 4] {
+        [
+            &mut self.inside,
+            &mut self.left,
+            &mut self.nearby,
+            &mut self.entered,
+        ]
+    }
+}
 
 fn to_sites(rows: &[crate::places::SiteRow], region: &RegionInfo) -> Vec<Site> {
     rows.iter()
@@ -80,6 +125,9 @@ pub struct Hotspots {
     // per site, index by synthetic flag
     nearby: Vec<[HashSet<u64>; 2]>,
     reached: Vec<[HashSet<u64>; 2]>,
+    crowd: Vec<Crowd>,
+    /// New crowded zones from the editor, taken at the next slot.
+    pending_crowd: Option<Vec<(String, Vec2, f32)>>,
     pub changed: bool,
     rng: StdRng,
     tx: AnalyticsTx,
@@ -180,6 +228,8 @@ impl Hotspots {
             manual: Vec::new(),
             nearby: vec![Default::default(); n],
             reached: vec![Default::default(); n],
+            crowd: Vec::new(),
+            pending_crowd: None,
             changed: true,
             rng: StdRng::from_os_rng(),
             tx,
@@ -201,6 +251,11 @@ impl Hotspots {
         } else {
             to_sites(chosen, region)
         });
+    }
+
+    /// The city's crowded zones (`places::for_crowd`); from the next slot.
+    pub fn set_crowd(&mut self, zones: Vec<(String, Vec2, f32)>) {
+        self.pending_crowd = Some(zones);
     }
 
     /// The city's planned hotspots (on load and after each edit). A removed
@@ -254,11 +309,26 @@ impl Hotspots {
                 self.reached[i][t.synthetic as usize].insert(t.pseudo);
             }
         }
+        let k = t.synthetic as usize;
+        for z in &mut self.crowd {
+            let d = z.dist(p);
+            if d > z.r && z.inside[k].contains(&t.pseudo) {
+                z.left[k].insert(t.pseudo);
+            } else if d <= z.r && z.nearby[k].contains(&t.pseudo) {
+                z.entered[k].insert(t.pseudo);
+            }
+        }
     }
 
     /// Take a person out of the running slot (they objected).
     pub fn withdraw(&mut self, pseudo: u64) {
-        for sets in self.nearby.iter_mut().chain(self.reached.iter_mut()) {
+        let crowd = self.crowd.iter_mut().flat_map(|z| z.sets());
+        for sets in self
+            .nearby
+            .iter_mut()
+            .chain(self.reached.iter_mut())
+            .chain(crowd)
+        {
             for s in sets.iter_mut() {
                 s.remove(&pseudo);
             }
@@ -339,6 +409,28 @@ impl Hotspots {
                     });
                 }
             }
+            for z in &self.crowd {
+                for synthetic in [false, true] {
+                    let k = synthetic as usize;
+                    let n = |s: &HashSet<u64>| {
+                        s.iter().filter(|p| synthetic || counts(**p)).count() as i32
+                    };
+                    let (inside, nearby) = (n(&z.inside[k]), n(&z.nearby[k]));
+                    if inside + nearby == 0 {
+                        continue;
+                    }
+                    rows.push(Row::Crowd {
+                        zone: z.id.clone(),
+                        slot: self.slot_start,
+                        synthetic,
+                        exposed: z.exposed,
+                        inside,
+                        left: n(&z.left[k]),
+                        nearby,
+                        entered: n(&z.entered[k]),
+                    });
+                }
+            }
         }
         rows
     }
@@ -396,8 +488,8 @@ impl Hotspots {
         if self.manual.len() != before {
             self.changed = true;
         }
-        if (self.sites.is_empty() && self.pending.is_none()) || now < self.slot_start + self.slot_s
-        {
+        let idle = self.sites.is_empty() && self.pending.is_none() && self.crowd.is_empty();
+        if (idle && self.pending_crowd.is_none()) || now < self.slot_start + self.slot_s {
             return;
         }
         let mut rows = self.close_slot(counts);
@@ -407,6 +499,10 @@ impl Hotspots {
             self.nearby = vec![Default::default(); n];
             self.reached = vec![Default::default(); n];
             info!(sites = n, "hotspot sites changed");
+        }
+        if let Some(zones) = self.pending_crowd.take() {
+            info!(zones = zones.len(), "crowded zones changed");
+            self.crowd = zones.into_iter().map(Crowd::new).collect();
         }
         let slot_s = self.slot_s;
         self.slot_start = (now / slot_s).floor() * slot_s;
@@ -422,10 +518,27 @@ impl Hotspots {
             self.nearby[i] = Default::default();
             self.reached[i] = Default::default();
         }
+        // Only random hotspots: manual and planned ones aren't assigned by chance.
+        let active: Vec<Vec3> = self.active.iter().map(|&i| self.sites[i].pos).collect();
+        for z in &mut self.crowd {
+            z.exposed = active.iter().any(|&a| z.dist(a) <= z.r + NEARBY_M);
+            for s in z.sets() {
+                *s = Default::default();
+            }
+        }
         for (pos, t) in players {
+            let k = t.synthetic as usize;
             for i in 0..n {
                 if self.sites[i].pos.distance(pos) <= NEARBY_M {
-                    self.nearby[i][t.synthetic as usize].insert(t.pseudo);
+                    self.nearby[i][k].insert(t.pseudo);
+                }
+            }
+            for z in &mut self.crowd {
+                let d = z.dist(pos);
+                if d <= z.r {
+                    z.inside[k].insert(t.pseudo);
+                } else if d <= z.r + NEARBY_M {
+                    z.nearby[k].insert(t.pseudo);
                 }
             }
         }
@@ -456,6 +569,52 @@ mod tests {
         assert!(off_in("region-a, region-konstanz", "region-konstanz"));
         assert!(!off_in("region-konstanz-x", "region-konstanz"));
         assert!(!off_in("", "region-konstanz"));
+    }
+
+    #[test]
+    fn crowded_zone_counts_who_leaves_and_who_comes_in() {
+        let nodes: Vec<GeoNode> = (0..4)
+            .map(|i| node(i, i as f64 * 1000.0, 0.0, "crossing"))
+            .collect();
+        let (tx, sent) = crate::analytics::test_capture();
+        let mut h = Hotspots::new(&nodes, &region(), &[], tx);
+        h.no_auto();
+        h.set_crowd(vec![("markt".into(), Vec2::ZERO, 50.0)]);
+        let t = |pseudo| Tracked {
+            pseudo,
+            synthetic: true,
+            counted: true,
+            last_rate: 0.0,
+            profile: Default::default(),
+        };
+        let at = |x: f32| Vec3::new(x, 0.0, 0.0);
+        // 1, 2 inside; 3 just outside; 4 far away.
+        let start = [
+            (at(0.0), t(1)),
+            (at(10.0), t(2)),
+            (at(100.0), t(3)),
+            (at(900.0), t(4)),
+        ];
+        h.step(1000.0, start.into_iter(), &|_| true);
+        h.observe(&t(1), at(120.0));
+        h.observe(&t(3), at(20.0));
+        h.observe(&t(4), at(0.0));
+        h.step(1000.0 + h.slot_s, std::iter::empty(), &|_| true);
+        let crowd: Vec<_> = sent()
+            .iter()
+            .filter_map(|r| match r {
+                Row::Crowd {
+                    exposed,
+                    inside,
+                    left,
+                    nearby,
+                    entered,
+                    ..
+                } => Some((*exposed, *inside, *left, *nearby, *entered)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(crowd, vec![(false, 2, 1, 1, 1)]);
     }
 
     #[test]

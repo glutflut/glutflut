@@ -53,6 +53,8 @@ The server's main options are also command-line flags (`elements-server --help`)
 
 They date from one container per city. The region's own settings win; sites only count in the region that has those nodes. `COUNT`, `SLOT` and `ACTIVE` apply to every region of the process. In production use `geo.regions` and the editor.
 
+The experiment measures both halves per slot. Pull (`analytics.site_visits`): of the players within 250 m of a site at the slot start, who reached it (30 m), active sites against the rest. Push (`analytics.crowd_visits`): per zone marked "often crowded" in the editor, who was inside at the slot start and left during the slot, and who was within 250 m outside and came in; `exposed` when a random hotspot was active within 250 m of the zone's edge (manual and planned ones don't count, they aren't assigned by chance). Crowded zones change from the next slot.
+
 | Variable | Read by | Default | Meaning |
 | --- | --- | --- | --- |
 | `ELEMENTS_HOTSPOT_SITES` | server | none | Fixed hotspot sites, comma-separated node ids. In the region that has these nodes they win over the city's chosen sites; other regions ignore them. |

@@ -63,6 +63,8 @@ pub struct PlaceIn {
     #[serde(default)]
     pub focus: bool,
     #[serde(default)]
+    pub crowded: bool,
+    #[serde(default)]
     pub delete: bool,
     /// Finds: the collection.
     pub collection: Option<String>,
@@ -230,7 +232,7 @@ pub(super) async fn list(
         st.with_db(|db| {
             let zones: Vec<Value> = db
                 .query(
-                    "SELECT id, name, lat, lon, radius_m, focus, created_by FROM geo.zones \
+                    "SELECT id, name, lat, lon, radius_m, focus, created_by, crowded FROM geo.zones \
                      WHERE region = $1 ORDER BY focus DESC, name",
                     &[&slug],
                 )?
@@ -244,6 +246,7 @@ pub(super) async fn list(
                         "radius_m": r.get::<_, Option<f32>>(4),
                         "focus": r.get::<_, bool>(5),
                         "by": r.get::<_, Option<String>>(6),
+                        "crowded": r.get::<_, bool>(7),
                     })
                 })
                 .collect();
@@ -495,10 +498,11 @@ fn write(
             None => zone_id(&name, &taken),
         };
         t.execute(
-            "INSERT INTO geo.zones (region, id, name, lat, lon, radius_m, focus, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+            "INSERT INTO geo.zones (region, id, name, lat, lon, radius_m, focus, created_by, crowded) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
              ON CONFLICT (region, id) DO UPDATE SET name = EXCLUDED.name, lat = EXCLUDED.lat, \
              lon = EXCLUDED.lon, radius_m = EXCLUDED.radius_m, focus = EXCLUDED.focus, \
+             crowded = EXCLUDED.crowded, \
              created_by = EXCLUDED.created_by, updated_at = now()",
             &[
                 &region,
@@ -509,6 +513,7 @@ fn write(
                 &p.radius_m,
                 &p.focus,
                 &by,
+                &p.crowded,
             ],
         )?;
         id
@@ -575,7 +580,7 @@ fn write(
         &entity(&id),
         if p.id.is_some() { "change" } else { "add" },
         by,
-        json!({ "name": name, "lat": p.lat, "lon": p.lon, "radius_m": p.radius_m, "focus": p.focus }),
+        json!({ "name": name, "lat": p.lat, "lon": p.lon, "radius_m": p.radius_m, "focus": p.focus, "crowded": p.crowded }),
     )?;
     t.commit()?;
     Ok(Ok(id))
@@ -789,6 +794,7 @@ mod tests {
             lon: 9.17,
             radius_m: Some(200.0),
             focus: true,
+            crowded: false,
             delete: false,
             collection: None,
             hidden: false,

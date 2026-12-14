@@ -904,6 +904,25 @@ pub fn analytics_summary(
                    "reached_nearby": r.get::<_, i64>(4)})
         })
         .collect();
+    // Push half: who left a crowded zone, with or without a hotspot nearby.
+    let crowd: Vec<_> = c
+        .query(
+            &format!(
+                "SELECT exposed, count(*)::bigint, sum(inside)::bigint, sum(left_zone)::bigint, \
+                 sum(nearby)::bigint, sum(entered)::bigint \
+                 FROM analytics.crowd_visits \
+                 WHERE region = $1 AND {slot} AND synthetic = ANY($3) GROUP BY exposed \
+                 HAVING sum(inside) >= {k} AND sum(nearby) >= {k}"
+            ),
+            &[&region, &p, &synthetic],
+        )?
+        .iter()
+        .map(|r| {
+            json!({"exposed": r.get::<_, bool>(0), "slots": r.get::<_, i64>(1),
+                   "inside": r.get::<_, i64>(2), "left": r.get::<_, i64>(3),
+                   "nearby": r.get::<_, i64>(4), "entered": r.get::<_, i64>(5)})
+        })
+        .collect();
     let hourly_edges: Vec<_> = c
         .query(
             &format!(
@@ -1077,7 +1096,7 @@ pub fn analytics_summary(
         json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "dwell": dwell, "hourly": hourly,
                "perception": perception, "perception_hourly": perception_hourly,
                "perception_by_hour": perception_by_hour,
-               "experiment": experiment, "min_ratings": MIN_RATINGS,
+               "experiment": experiment, "crowd": crowd, "min_ratings": MIN_RATINGS,
                "hourly_edges": hourly_edges, "zones": zones, "flows": flows, "daily": daily,
                "profiles": profiles,
                "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},

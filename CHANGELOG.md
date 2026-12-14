@@ -8,6 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Steering experiment, push half: zones can be marked "often crowded" in the
+  editor (migration V39). Per crowded zone and hotspot slot the server counts
+  who was inside and left, and who was just outside and came in, with or
+  without a random hotspot nearby (`analytics.crowd_visits`); the dashboard
+  shows the share who left, with and without a hotspot.
 - OSM updates of running regions: `db/import/update-region.sh --dry-run|--write`
   rebuilds a region in a local database (`db/local/db.sh`: PostGIS, pgRouting,
   H3 in a container) from fresh extracts, reports what changes, checks limits

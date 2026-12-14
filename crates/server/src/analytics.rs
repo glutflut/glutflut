@@ -126,6 +126,17 @@ pub enum Row {
         reached: i32,
         reached_nearby: i32,
     },
+    /// Per crowded zone and hotspot slot (hotspot.rs).
+    Crowd {
+        zone: String,
+        slot: f64,
+        synthetic: bool,
+        exposed: bool,
+        inside: i32,
+        left: i32,
+        nearby: i32,
+        entered: i32,
+    },
     Flow {
         from: String,
         to: String,
@@ -275,6 +286,21 @@ pub struct VisitCount {
 #[cfg(test)]
 pub fn test_tx() -> AnalyticsTx {
     AnalyticsTx(Out::Chan(crossbeam_channel::unbounded().0))
+}
+
+/// A sender and a function returning the rows sent so far (tests).
+#[cfg(test)]
+pub fn test_capture() -> (AnalyticsTx, impl Fn() -> Vec<Row>) {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let rows = move || {
+        rx.try_iter()
+            .flat_map(|m| match m {
+                Msg::Rows(r) => r,
+                Msg::Barrier(_) => vec![],
+            })
+            .collect()
+    };
+    (AnalyticsTx(Out::Chan(tx)), rows)
 }
 
 pub fn spawn_visit_collector() -> (
@@ -480,6 +506,7 @@ fn write_rows(
             | Row::AreaHour { .. }
             | Row::BlockMinutes { .. }
             | Row::PlaceVisit { .. }
+            | Row::Crowd { .. }
             | Row::FlowDay { .. }) => small.push(r),
             Row::HexDwell {
                 res,
@@ -608,6 +635,15 @@ fn write_rows(
                  ON CONFLICT (region, zone_id, start, span_s, synthetic) \
                  DO UPDATE SET persons = EXCLUDED.persons, dwell_s = EXCLUDED.dwell_s",
                 &[&region, &zone, &(start as f64), &span, &synthetic, &persons, &dwell_s],
+            )?,
+            Row::Crowd { zone, slot, synthetic, exposed, inside, left, nearby, entered } => tx.execute(
+                "INSERT INTO analytics.crowd_visits \
+                   (region, zone_id, slot_start, synthetic, exposed, inside, left_zone, nearby, entered) \
+                 VALUES ($1, $2, to_timestamp($3), $4, $5, $6, $7, $8, $9) \
+                 ON CONFLICT (region, zone_id, slot_start, synthetic) \
+                 DO UPDATE SET exposed = EXCLUDED.exposed, inside = EXCLUDED.inside, \
+                   left_zone = EXCLUDED.left_zone, nearby = EXCLUDED.nearby, entered = EXCLUDED.entered",
+                &[&region, &zone, &slot, &synthetic, &exposed, &inside, &left, &nearby, &entered],
             )?,
             Row::BlockMinutes { day, blocks } => {
                 let ids: Vec<i32> = blocks.iter().map(|b| b.0).collect();

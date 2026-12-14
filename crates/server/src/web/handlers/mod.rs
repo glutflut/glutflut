@@ -239,6 +239,8 @@ pub fn inbox(
                 }
                 g.hotspots.set_sites(&p.sites, c.region);
                 g.hotspots.set_plans(&p.plans, c.region);
+                g.hotspots
+                    .set_crowd(crate::places::for_crowd(&p.zones, c.region));
                 info!(zones = zones.len(), sites = p.sites.len(), "places changed");
             }
         }

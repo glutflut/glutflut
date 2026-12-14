@@ -17,6 +17,8 @@ pub struct ZoneRow {
     /// `None`: the module's default radius.
     pub radius_m: Option<f32>,
     pub focus: bool,
+    /// Crowded: the steering experiment counts who leaves it.
+    pub crowded: bool,
 }
 
 /// A hotspot candidate as stored (`geo.hotspot_sites`), on a junction.
@@ -53,7 +55,7 @@ pub fn load(c: &mut postgres::Client, slug: &str) -> Result<Places, postgres::Er
     // Focus places first (Entdecken takes the first 64).
     let zones = c
         .query(
-            "SELECT id, name, lat, lon, radius_m, focus FROM geo.zones WHERE region = $1 \
+            "SELECT id, name, lat, lon, radius_m, focus, crowded FROM geo.zones WHERE region = $1 \
              ORDER BY focus DESC, id",
             &[&slug],
         )?
@@ -65,6 +67,7 @@ pub fn load(c: &mut postgres::Client, slug: &str) -> Result<Places, postgres::Er
             lon: r.get(3),
             radius_m: r.get(4),
             focus: r.get(5),
+            crowded: r.get(6),
         })
         .collect();
     let sites = c
@@ -135,6 +138,21 @@ pub fn for_challenges(zones: &[Zone]) -> Vec<(String, Vec2, Option<f32>)> {
 pub fn for_focus(rows: &[ZoneRow], region: &RegionInfo) -> Vec<(String, Vec2, f32)> {
     rows.iter()
         .filter(|z| z.focus)
+        .map(|z| {
+            let p = project_enu(z.lat, z.lon, region.centroid_lat, region.centroid_lon);
+            (
+                z.id.clone(),
+                Vec2::new(p.x, p.z),
+                z.radius_m.unwrap_or(crate::analytics::ZONE_R_M),
+            )
+        })
+        .collect()
+}
+
+/// Crowded zones for the experiment: ids, positions, radius (default 400 m).
+pub fn for_crowd(rows: &[ZoneRow], region: &RegionInfo) -> Vec<(String, Vec2, f32)> {
+    rows.iter()
+        .filter(|z| z.crowded)
         .map(|z| {
             let p = project_enu(z.lat, z.lon, region.centroid_lat, region.centroid_lon);
             (

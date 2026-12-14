@@ -11,7 +11,7 @@ import { listRegions } from "./region";
 
 maplibregl.setWorkerUrl(workerUrl);
 
-type Zone = { id: string; name: string; lat: number; lon: number; radius_m: number | null; focus: boolean; by: string | null };
+type Zone = { id: string; name: string; lat: number; lon: number; radius_m: number | null; focus: boolean; crowded: boolean; by: string | null };
 type Site = { id: string; name: string; lat: number; lon: number; node: number; by: string | null; food: string[] | null };
 type Find = {
   id: string;
@@ -60,6 +60,7 @@ type Edit = {
   lon: number;
   radius_m: number | null;
   focus: boolean;
+  crowded: boolean;
   collection: string;
   hidden: boolean;
   text: Record<string, string>;
@@ -338,7 +339,7 @@ function offerNew(at: maplibregl.LngLat) {
   pick = new maplibregl.Popup({ closeButton: true, closeOnClick: false }).setLngLat(at).setDOMContent(box).addTo(map!);
 }
 
-const blank = { radius_m: null, focus: false, collection: "", hidden: false, text: {}, campaign: "", starts: null, ends: null, quorum: null, reach_m: null };
+const blank = { radius_m: null, focus: false, crowded: false, collection: "", hidden: false, text: {}, campaign: "", starts: null, ends: null, quorum: null, reach_m: null };
 /** The form holds a new letter laid at an existing find (openLetter). */
 let asLetter = false;
 
@@ -346,7 +347,7 @@ function openZone(z: Zone | null, at?: maplibregl.LngLat) {
   clean("place-form");
   asLetter = false;
   editing = z
-    ? { ...blank, kind: "zone", id: z.id, name: z.name, lat: z.lat, lon: z.lon, radius_m: z.radius_m, focus: z.focus }
+    ? { ...blank, kind: "zone", id: z.id, name: z.name, lat: z.lat, lon: z.lon, radius_m: z.radius_m, focus: z.focus, crowded: z.crowded }
     : { ...blank, kind: "zone", name: "", lat: at!.lat, lon: at!.lng, radius_m: 150, focus: true };
   fill();
 }
@@ -443,6 +444,7 @@ function fill() {
   input("place-radius").value = e.radius_m == null ? "" : String(e.radius_m);
   input("place-radius").placeholder = t("pl.radius.ph", { m: data.limits.radius_default });
   input("place-focus").checked = e.focus;
+  input("place-crowded").checked = e.crowded;
   $("place-zone-fields").hidden = !zone;
   $("place-site-note").hidden = e.kind !== "site";
   $("place-delete").hidden = !e.id || (find && !(f?.own && !f.found));
@@ -468,6 +470,7 @@ function formValues(): Edit {
     name: input("place-name").value,
     radius_m: e.kind === "zone" && r ? Number(r) : null,
     focus: e.kind === "zone" && input("place-focus").checked,
+    crowded: e.kind === "zone" && input("place-crowded").checked,
     collection: e.kind === "find" ? $<HTMLSelectElement>("place-collection").value : "",
     hidden: e.kind === "find" && input("place-hidden").checked,
     text: e.kind === "find" ? Object.fromEntries(LANGS.map((l) => [l, $<HTMLTextAreaElement>(`place-text-${l}`)?.value.trim() ?? ""]).filter(([, v]) => v)) : {},
@@ -525,7 +528,7 @@ function lists() {
   // Zones.
   const zt = document.createElement("table");
   zt.className = "ed-table";
-  head(zt, [t("pl.th.zone"), t("pl.th.radius"), t("pl.th.focus"), t("pl.th.last")]);
+  head(zt, [t("pl.th.zone"), t("pl.th.radius"), t("pl.th.focus"), t("pl.th.crowded"), t("pl.th.last")]);
   const hit = matches();
   const cmp = byName();
   const zones = d.zones.filter((z) => hit(z.name)).sort((a, b) => Number(b.focus) - Number(a.focus) || cmp.compare(a.name, b.name));
@@ -543,6 +546,7 @@ function lists() {
     name.append(a);
     tr.insertCell().textContent = z.radius_m == null ? t("pl.radius.default", { m: d.limits.radius_default }) : `${z.radius_m} m`;
     tr.insertCell().textContent = z.focus ? t("ui.yes") : "";
+    tr.insertCell().textContent = z.crowded ? t("ui.yes") : "";
     tr.insertCell().textContent = z.by ?? t("pl.import");
   }
   $("zones-list").replaceChildren(zones.length ? zt : document.createTextNode(t(d.zones.length ? "pl.search.none" : "pl.zones.none")));

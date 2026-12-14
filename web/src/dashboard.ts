@@ -32,6 +32,7 @@ interface Summary {
   /** [local hour, category, n] over all places; only hours with >= min_ratings */
   perception_by_hour: [number, string, number][];
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
+  crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
   hourly_edges: [number, number, number][];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
   flows: [string, string, number][];
@@ -68,6 +69,7 @@ const EMPTY: Summary = {
   perception_hourly: [],
   perception_by_hour: [],
   experiment: [],
+  crowd: [],
   hourly_edges: [],
   zones: [],
   flows: [],
@@ -1760,6 +1762,22 @@ async function main() {
         tip: t("dash.exp.tip", { k: fmt.format(e!.reached_nearby), n: fmt.format(e!.nearby), slots: fmt.format(e!.slots) }),
       })),
     );
+    // Push half: share who left a crowded zone.
+    const crowd = [
+      { name: t("dash.exp.with"), c: d.crowd?.find((c) => c.exposed) },
+      { name: t("dash.exp.without"), c: d.crowd?.find((c) => !c.exposed) },
+    ].filter((x) => x.c);
+    const leave = (c?: { inside: number; left: number }) => (c && c.inside ? c.left / c.inside : 0);
+    $("crowd-card").hidden = !crowd.length;
+    hbars(
+      $("crowd"),
+      crowd.map(({ name, c }) => ({
+        label: name,
+        value: leave(c),
+        valueText: pct.format(leave(c)),
+        tip: t("dash.crowd.tip", { k: fmt.format(c!.left), n: fmt.format(c!.inside), slots: fmt.format(c!.slots) }),
+      })),
+    );
 
     // Player mix: shares among those who answered; counts if a group is hidden (below k).
     const mix = (cells: [string, number | null][], label: (k: string) => string, host: string) => {
@@ -1878,6 +1896,11 @@ async function main() {
           ]),
       ),
       table(t("dash.t.exp"), [t("dash.t.group"), t("dash.t.slots"), t("dash.t.nearby"), t("dash.t.reached"), t("dash.t.reached.all")], exp.map(({ name, e }) => [name, e!.slots, e!.nearby, e!.reached_nearby, e!.reached])),
+      table(
+        t("dash.t.crowd"),
+        [t("dash.t.group"), t("dash.t.slots"), t("dash.t.inside"), t("dash.t.left"), t("dash.t.outside"), t("dash.t.entered")],
+        crowd.map(({ name, c }) => [name, c!.slots, c!.inside, c!.left, c!.nearby, c!.entered]),
+      ),
       table(
         t("dash.t.ratinghours"),
         [t("dash.hour"), t("dash.t.ratings"), ...CATS.map(catLabel)],
