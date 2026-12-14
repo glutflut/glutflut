@@ -34,6 +34,8 @@ interface Summary {
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
   hourly_edges: [number, number, number][];
+  /** [edge, persons]: day leftovers (below k in every hour), in the totals only. */
+  day_only_edges?: [number, number][];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
   flows: [string, string, number][];
   /** day, players who count, newcomers who left before counting, flagged (implausible tracks), new identities, of those claimed within five minutes */
@@ -42,7 +44,8 @@ interface Summary {
   profiles: { age: [string, number | null][]; local: [string, number | null][] };
   /** Places need this many ratings to be published. */
   min_ratings: number;
-  suppressed: { kept: number; dropped: number };
+  /** hours: local hours in which a segment fell below k. */
+  suppressed: { kept: number; dropped: number; hours?: number[] };
   /** Per H3 resolution ("8", "9", "10"). */
   hexes: Record<string, HexRes>;
   /** Rated places: node id -> [lon, lat]. */
@@ -83,11 +86,13 @@ const EMPTY: Summary = {
 };
 
 interface HexRes {
-  cells: GeoJSON.FeatureCollection<GeoJSON.Polygon, { cell: string; persons: number; dwell_s: number; hotspot_dwell_s: number }>;
+  cells: GeoJSON.FeatureCollection<GeoJSON.Polygon, { cell: string; persons: number; dwell_s: number; hotspot_dwell_s: number; day_only?: number }>;
   /** [feature index, local hour, persons] */
   hourly: [number, number, number][];
   kept: number;
   dropped: number;
+  /** Local hours in which a cell fell below k: day leftovers can only lie there. */
+  dropped_hours?: number[];
 }
 
 interface LiveLage {
@@ -1207,11 +1212,13 @@ async function main() {
     if (mode !== "dwell") return;
     const d = edgeVal.get(e.features?.[0]?.id as number);
     if (!d) return void popup.remove();
+    if (d[1] === -2) return pop(e, [t("dash.dayonly.persons", { n: fmt.format(d[0]), count: d[0] }), t("dash.dayonly.note", { k: s?.k ?? 5 })]);
     pop(e, [t("dash.pq", { n: fmt.format(d[0]), count: d[0] }), d[1] >= 0 ? dwellText(d[1], d[2]) : hourText(hour)]);
   });
   map.on("mousemove", "hexes", (e) => {
     const p = e.features?.[0]?.properties;
-    if (p) pop(e, [t("dash.ph", { n: fmt.format(p.v), count: p.v }), hour < 0 ? dwellText(p.d, p.h) : hourText(hour)]);
+    if (p?.day) pop(e, [t("dash.dayonly.persons", { n: fmt.format(p.v), count: p.v }), t("dash.dayonly.note", { k: s?.k ?? 5 })]);
+    else if (p) pop(e, [t("dash.ph", { n: fmt.format(p.v), count: p.v }), hour < 0 ? dwellText(p.d, p.h) : hourText(hour)]);
   });
   map.on("mousemove", "ratings", (e) => {
     const node = e.features?.[0]?.properties?.node as number | undefined;
@@ -1242,13 +1249,19 @@ async function main() {
 
   const hourText = (h: number) => (h < 0 ? t("dash.hour.all") : hourRange(h));
 
-  function legendRamp(max: number, what: string) {
+  /** Day-only: counted for the whole day, below k in every single hour. */
+  const DAY_ONLY = "#8a877d";
+  function legendRamp(max: number, what: string, dayOnly = false) {
     const legend = $("map-legend");
-    legend.replaceChildren(t("dash.legend.low"));
-    for (const c of RAMP) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${c}` }));
-    legend.append(t("dash.legend.high", { max: fmt.format(max) + (what ? ` ${what}` : "") }));
-    const grey = Object.assign(document.createElement("span"), { className: "sw", style: "background:#c3c2b7;margin-left:12px" });
+    legend.replaceChildren();
+    if (max) {
+      legend.append(t("dash.legend.low"));
+      for (const c of RAMP) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${c}` }));
+      legend.append(t("dash.legend.high", { max: fmt.format(max) + (what ? ` ${what}` : "") }));
+    }
+    const grey = Object.assign(document.createElement("span"), { className: "sw", style: `background:#c3c2b7${max ? ";margin-left:12px" : ""}` });
     legend.append(grey, t("dash.legend.below", { k: s!.k }));
+    if (dayOnly) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${DAY_ONLY};margin-left:12px` }), t("dash.legend.dayonly"));
   }
 
   function drawDwell() {
@@ -1264,12 +1277,25 @@ async function main() {
       shown.add(edge);
       map.setFeatureState({ source: "edges", id: edge }, { color: RAMP[breaks.filter((b) => persons > b).length] });
     }
+    // One hour: segments known only as a day total may have had people now too.
+    let dayOnly = 0;
+    if (hour >= 0 && (s.suppressed.hours ?? []).includes(hour))
+      for (const [edge, persons] of s.day_only_edges ?? []) {
+        if (shown.has(edge)) continue;
+        dayOnly++;
+        edgeVal.set(edge, [persons, -2, 0]);
+        shown.add(edge);
+        map.setFeatureState({ source: "edges", id: edge }, { color: DAY_ONLY });
+      }
     $("hour-label").textContent = hourText(hour);
     $<HTMLInputElement>("hour").value = String(hour);
     $("map-title").textContent = t("dash.map.dwell.title");
     $("map-caption").textContent =
-      (hour < 0 ? t("dash.map.dwell.day") : t("dash.map.dwell.hour", { h: hour, h2: hour + 1 })) + " " + t("dash.map.dwell.rule", { k: s.k });
-    if (max) legendRamp(max, "");
+      (hour < 0 ? t("dash.map.dwell.day") : t("dash.map.dwell.hour", { h: hour, h2: hour + 1 })) +
+      " " +
+      t("dash.map.dwell.rule", { k: s.k }) +
+      (dayOnly ? " " + t("dash.map.dayonly", { n: fmt.format(dayOnly), count: dayOnly, k: s.k }) : "");
+    if (max || dayOnly) legendRamp(max, "", dayOnly > 0);
     else $("map-legend").replaceChildren(t("dash.empty"));
   }
 
@@ -1281,8 +1307,15 @@ async function main() {
     const perHour = new Map<number, number>();
     if (hour >= 0) for (const [i, hr, p] of h?.hourly ?? []) if (hr === hour) perHour.set(i, p);
     const { breaks, max } = quantileBreaks(hour < 0 ? cells.map((f) => f.properties.persons) : (h?.hourly ?? []).map((r) => r[2]));
+    let dayOnly = 0;
+    const dropHour = hour >= 0 && (h?.dropped_hours ?? []).includes(hour);
     const features = cells.flatMap((f, i) => {
       const v = hour < 0 ? f.properties.persons : perHour.get(i);
+      const day = f.properties.day_only ?? 0;
+      if (!v && dropHour && day > 0) {
+        dayOnly++;
+        return [{ ...f, properties: { v: day, d: 0, h: 0, c: DAY_ONLY, day: true } }];
+      }
       if (!v) return [];
       const c = RAMP[breaks.filter((b) => v > b).length];
       return [{ ...f, properties: { v, d: f.properties.dwell_s, h: f.properties.hotspot_dwell_s ?? 0, c } }];
@@ -1296,8 +1329,9 @@ async function main() {
     $("map-caption").textContent =
       (hour < 0 ? t("dash.map.hexes.day", { size }) : t("dash.map.hexes.hour", { h: hour, h2: hour + 1, size })) +
       " " +
-      t("dash.map.hexes.rule", { k: s.k, share });
-    if (max) legendRamp(max, "");
+      t("dash.map.hexes.rule", { k: s.k, share }) +
+      (dayOnly ? " " + t("dash.map.dayonly", { n: fmt.format(dayOnly), count: dayOnly, k: s.k }) : "");
+    if (max || dayOnly) legendRamp(max, "", dayOnly > 0);
     else $("map-legend").replaceChildren(t("dash.empty"));
   }
 

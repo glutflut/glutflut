@@ -934,6 +934,18 @@ pub fn analytics_summary(
         .iter()
         .map(|r| json!([r.get::<_, i64>(0), r.get::<_, i32>(1), r.get::<_, i64>(2)]))
         .collect();
+    // Pooled day leftovers: in the totals, in no hour.
+    let day_only_edges: Vec<_> = c
+        .query(
+            &format!(
+                "SELECT edge_id, sum({persons})::bigint \
+                 FROM analytics.dwell WHERE region = $1 AND {win} AND synthetic = ANY($3) AND span_s >= 86400 GROUP BY 1"
+            ),
+            &[&region, &p, &synthetic],
+        )?
+        .iter()
+        .map(|r| json!([r.get::<_, i64>(0), r.get::<_, i64>(1)]))
+        .collect();
     let zones: Vec<_> = c
         .query("SELECT id, name, lat, lon, focus, coalesce(radius_m, 400)::float8 FROM geo.zones WHERE region = $1 ORDER BY id", &[&region])?
         .iter()
@@ -1008,6 +1020,18 @@ pub fn analytics_summary(
         ),
         &[&region, &p, &synthetic],
     )?;
+    // Local hours in which segments fell below k: only there can day leftovers lie.
+    let dropped_hours: Vec<i32> = c
+        .query(
+            &format!(
+                "SELECT DISTINCT extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int \
+                 FROM analytics.suppressed WHERE region = $1 AND {win} AND synthetic = ANY($3) AND dropped > 0 ORDER BY 1"
+            ),
+            &[&region, &p, &synthetic],
+        )?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
     let hexes = hex_summary(&mut c, region, period, synthetic)?;
     // Positions of rated places and the extent of segments with data, so the
     // dashboard needs no whole graph (a city loads by tiles).
@@ -1097,9 +1121,9 @@ pub fn analytics_summary(
                "perception": perception, "perception_hourly": perception_hourly,
                "perception_by_hour": perception_by_hour,
                "experiment": experiment, "crowd": crowd, "min_ratings": MIN_RATINGS,
-               "hourly_edges": hourly_edges, "zones": zones, "flows": flows, "daily": daily,
+               "hourly_edges": hourly_edges, "day_only_edges": day_only_edges, "zones": zones, "flows": flows, "daily": daily,
                "profiles": profiles,
-               "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},
+               "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1), "hours": dropped_hours},
                "hexes": hexes, "places": places, "dwell_bounds": dwell_bounds }),
     )
 }
@@ -1265,7 +1289,8 @@ fn hex_summary(
         let mut features = Vec::new();
         for row in c.query(
             &format!(
-                "SELECT cell, sum({hp})::bigint, sum({})::bigint, sum({})::bigint \
+                "SELECT cell, sum({hp})::bigint, sum({})::bigint, sum({})::bigint, \
+                 coalesce(sum({hp}) FILTER (WHERE span_s >= 86400), 0)::bigint \
                  FROM analytics.hex_dwell \
                  WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 GROUP BY cell",
                 scaled("dwell_s", "persons", &hp),
@@ -1288,7 +1313,8 @@ fn hex_summary(
                 "type": "Feature",
                 "id": features.len(),
                 "properties": {"cell": ci.to_string(), "persons": row.get::<_, i64>(1),
-                               "dwell_s": row.get::<_, i64>(2), "hotspot_dwell_s": row.get::<_, i64>(3)},
+                               "dwell_s": row.get::<_, i64>(2), "hotspot_dwell_s": row.get::<_, i64>(3),
+                               "day_only": row.get::<_, i64>(4)},
                 "geometry": {"type": "Polygon", "coordinates": [ring]}
             }));
         }
@@ -1315,11 +1341,24 @@ fn hex_summary(
             ),
             &[&region, &p, &synthetic, &r],
         )?;
+        let dropped_hours: Vec<i32> = c
+            .query(
+                &format!(
+                    "SELECT DISTINCT extract(hour FROM hour_start AT TIME ZONE current_setting('TimeZone'))::int \
+                     FROM analytics.hex_suppressed \
+                     WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 AND dropped > 0 ORDER BY 1"
+                ),
+                &[&region, &p, &synthetic, &r],
+            )?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
         out.insert(
             res.to_string(),
             json!({"cells": {"type": "FeatureCollection", "features": features},
                    "hourly": hourly,
-                   "kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)}),
+                   "kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1),
+                   "dropped_hours": dropped_hours}),
         );
     }
     Ok(serde_json::Value::Object(out))
