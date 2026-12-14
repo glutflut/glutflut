@@ -304,6 +304,28 @@ pub struct Collected {
     pub crowd: Vec<CrowdCount>,
 }
 
+/// Instead of the writer: keep every row in memory, write nothing (minimum
+/// size series, `elements-server demo --weeks`).
+pub fn spawn_row_collector() -> (AnalyticsTx, std::sync::Arc<std::sync::Mutex<Vec<Row>>>) {
+    let (tx, rx) = crossbeam_channel::unbounded::<Msg>();
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = out.clone();
+    std::thread::Builder::new()
+        .name("row-collector".into())
+        .spawn(move || {
+            for msg in rx {
+                match msg {
+                    Msg::Rows(rows) => keep.lock().unwrap().extend(rows),
+                    Msg::Barrier(ack) => {
+                        let _ = ack.send(());
+                    }
+                }
+            }
+        })
+        .expect("row collector thread");
+    (AnalyticsTx(Out::Chan(tx)), out)
+}
+
 /// Instead of the writer: keep only the experiment rows in memory, write
 /// nothing (simulation series, `elements-server demo --visits`).
 /// Tests: rows go nowhere.

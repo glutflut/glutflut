@@ -7,7 +7,7 @@
 //! Simulated walkers on the street graph; arrivals follow a scenario.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -58,6 +58,14 @@ pub struct DemoArgs {
     /// With `--visits`: comma-separated player counts (default: `--players`).
     #[arg(long, name = "players-list")]
     pub players_list: Option<String>,
+    /// Minimum-size series: `runs` local weeks per player count (`--players`
+    /// = sessions per day), the same people coming back; one JSON line per
+    /// week with what the aggregation would publish. Nothing to the database.
+    #[arg(long)]
+    pub weeks: Option<PathBuf>,
+    /// With `--weeks`: people who play in a week, as a multiple of sessions per day.
+    #[arg(long, default_value_t = 3.5)]
+    pub pool: f64,
 }
 
 const SCENARIO: &str = include_str!("../demo/weihnachtsmarkt.toml");
@@ -489,6 +497,122 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         return series(slug, a, path, &simulate);
     }
 
+    // Minimum size: a whole local week through one aggregator, people from a
+    // fixed pool (so the week can count them once), no hotspots, no ratings.
+    let tz: Option<String> = c
+        .query_one("SELECT timezone FROM geo.regions WHERE slug = $1", &[&slug])?
+        .get(0);
+    let simulate_week = |a: &DemoArgs| -> Result<serde_json::Value, Box<dyn Error>> {
+        let clock = crate::clock::Clock::new(tz.as_deref());
+        let d = clock.day((day_start + 43_200) as f64);
+        let start = clock.day_start(d - (d + 3).rem_euclid(7)) as i64;
+        let end = clock.day_start(d - (d + 3).rem_euclid(7) + 7) as i64;
+        let (tx, got) = crate::analytics::spawn_row_collector();
+        let mut agg = Aggregator::new(Snapper::new(&snap_lines), zones.clone(), tx.clone())
+            .with_hexes(region.centroid_lat, region.centroid_lon);
+        agg.set_focus(focus.clone());
+        agg.clock = clock;
+        let mut rng = StdRng::seed_from_u64(a.seed);
+        let pool: Vec<(String, u128)> = (0..((a.players as f64 * a.pool).round().max(1.0)
+            as usize))
+            .map(|_| {
+                let bits = rng.random::<u128>();
+                (format!("{bits:032x}"), bits)
+            })
+            .collect();
+        let hourly_sum: f64 = sc.hourly.iter().sum::<f64>().max(1e-9);
+        let mut walkers: Vec<Walker> = Vec::new();
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut sessions = 0u32;
+        for s in start..end {
+            let now = s as f64;
+            let hour = (s + tz_offset).div_euclid(3600).rem_euclid(24);
+            let rate = a.players as f64 * sc.hourly[hour as usize] / hourly_sum / 3600.0;
+            if rng.random::<f64>() < rate {
+                let h = pick_weighted(&mut rng, &att_w);
+                let node = near_home[h][rng.random_range(0..near_home[h].len())];
+                let who = rng.random_range(0..pool.len());
+                seen.insert(who);
+                let (token, bits) = &pool[who];
+                walkers.push(Walker {
+                    t: Tracked {
+                        counted: true,
+                        pseudo: agg.pseudonym(token, now),
+                        synthetic: true,
+                        last_rate: 0.0,
+                        profile: demo_profile(*bits),
+                    },
+                    home: attractors[h],
+                    node,
+                    route: VecDeque::new(),
+                    seg: None,
+                    pos: g.pos[node],
+                    pause: 0.0,
+                    following: false,
+                    ends: now + exp(&mut rng, sc.session_min_mean * 60.0).max(120.0),
+                    next_rate: f64::INFINITY,
+                });
+                sessions += 1;
+            }
+            walkers.retain(|w| {
+                let stay = w.ends > now;
+                if !stay {
+                    agg.forget(w.t.pseudo);
+                }
+                stay
+            });
+            for w in walkers.iter_mut() {
+                step(w, &g, &sc, a, &[], &near_dest, &att_w, &mut rng);
+                agg.observe(&w.t, Vec3::new(w.pos.x, 0.0, w.pos.y), now, false);
+            }
+            if s % 900 == 0 {
+                agg.flush(now, false);
+            }
+        }
+        // Past the week's end and its grace: day 7 goes to the week, the week out.
+        agg.flush(end as f64 + 7_200.0, false);
+        if !tx.barrier(Duration::from_secs(900)) {
+            return Err("collector did not finish in time".into());
+        }
+        let rows = std::mem::take(&mut *got.lock().unwrap());
+        Ok(week_stats(&rows, sessions, seen.len()))
+    };
+    if let Some(path) = &a.weeks {
+        use std::io::Write;
+        let mut out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        let players: Vec<u32> = match &a.players_list {
+            Some(l) => l
+                .split(',')
+                .map(|x| x.trim().parse())
+                .collect::<Result<_, _>>()?,
+            None => vec![a.players],
+        };
+        for &p in &players {
+            for run in 0..a.runs {
+                let mut b = a.clone();
+                b.players = p;
+                b.seed = a.seed + run;
+                let t = Instant::now();
+                let mut v = simulate_week(&b)?;
+                v["region"] = slug.into();
+                v["players"] = p.into();
+                v["pool"] = a.pool.into();
+                v["seed"] = b.seed.into();
+                writeln!(out, "{v}")?;
+                eprintln!(
+                    "{slug} players={p} seed={}: {} ({:.1} s)",
+                    b.seed,
+                    v["summary"],
+                    t.elapsed().as_secs_f64()
+                );
+            }
+        }
+        return Ok(());
+    }
+
     let real: i64 = c
         .query_one(
             "SELECT (SELECT count(*) FROM analytics.dwell WHERE region = $1 AND NOT synthetic \
@@ -713,6 +837,87 @@ fn clear_day(
 }
 
 /// One simulated second of walking.
+/// What the aggregation would publish in a simulated week: per H3 level and
+/// for street segments, rows by span (hour, day, week) and distinct places.
+fn week_stats(rows: &[crate::analytics::Row], sessions: u32, people: usize) -> serde_json::Value {
+    use crate::analytics::Row;
+    let mut hex: HashMap<u8, (HashMap<i32, u32>, HashSet<u64>, i64, i64)> = HashMap::new();
+    let mut hours: HashMap<u8, HashSet<i64>> = HashMap::new();
+    let mut seg: (HashMap<i32, u32>, HashSet<i64>) = Default::default();
+    // Running counts per day: keep the highest.
+    let mut daily: std::collections::BTreeMap<i64, i32> = Default::default();
+    for r in rows {
+        match r {
+            Row::HexDwell {
+                res,
+                cell,
+                span,
+                hour,
+                ..
+            } => {
+                if *span == 3600 {
+                    hours.entry(*res).or_default().insert(*hour);
+                }
+                let e = hex.entry(*res).or_default();
+                *e.0.entry(*span).or_default() += 1;
+                e.1.insert(*cell);
+            }
+            Row::HexSuppressed {
+                res, kept, dropped, ..
+            } => {
+                let e = hex.entry(*res).or_default();
+                e.2 += i64::from(*kept);
+                e.3 += i64::from(*dropped);
+            }
+            Row::Dwell { edge, span, .. } => {
+                *seg.0.entry(*span).or_default() += 1;
+                seg.1.insert(*edge);
+            }
+            Row::Daily {
+                day,
+                players,
+                synthetic: true,
+                ..
+            } => {
+                let e = daily.entry(*day).or_default();
+                *e = (*e).max(*players);
+            }
+            _ => {}
+        }
+    }
+    let spans = |m: &HashMap<i32, u32>| {
+        serde_json::json!({
+            "quarter": m.get(&900).copied().unwrap_or(0),
+            "hour": m.get(&3600).copied().unwrap_or(0),
+            "day": m.get(&86_400).copied().unwrap_or(0),
+            "week": m.get(&crate::analytics::WEEK_S).copied().unwrap_or(0),
+        })
+    };
+    let mut h = serde_json::Map::new();
+    let mut summary = Vec::new();
+    for res in crate::analytics::HEX_RES {
+        let (m, cells, kept, dropped) = hex.remove(&res).unwrap_or_default();
+        summary.push(format!(
+            "r{res} h/d/w {}/{}/{}",
+            m.get(&3600).copied().unwrap_or(0),
+            m.get(&86_400).copied().unwrap_or(0),
+            m.get(&crate::analytics::WEEK_S).copied().unwrap_or(0)
+        ));
+        h.insert(
+            res.to_string(),
+            serde_json::json!({"rows": spans(&m), "cells": cells.len(), "hour_kept": kept, "hour_dropped": dropped, "hours_with_value": hours.get(&res).map_or(0, HashSet::len)}),
+        );
+    }
+    serde_json::json!({
+        "sessions": sessions,
+        "people_week": people,
+        "people_per_day": daily.values().collect::<Vec<_>>(),
+        "hex": h,
+        "seg": {"rows": spans(&seg.0), "edges": seg.1.len()},
+        "summary": summary.join(", "),
+    })
+}
+
 fn step(
     w: &mut Walker,
     g: &Graph,
