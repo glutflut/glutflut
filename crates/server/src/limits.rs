@@ -130,8 +130,8 @@ impl Limiter {
 
 /// Any HTTP request (tiles come in bursts of a hundred).
 pub static HTTP: Limiter = Limiter::new(30.0, 600.0);
-/// New sockets (phones reconnect often).
-pub static SOCKETS: Limiter = Limiter::new(2.0, 60.0);
+/// New sockets (phones reconnect often; market Wi-Fi shares one IPv4).
+pub static SOCKETS: Limiter = Limiter::new(10.0, 200.0);
 /// New players (unknown tokens): 1200 an hour after a burst of 200. One address
 /// can be a whole event (venue Wi-Fi, carrier NAT); proof of work slows scripts.
 pub static NEW_PLAYERS: Limiter = Limiter::new(1.0 / 3.0, 200.0);
@@ -158,7 +158,7 @@ pub const MSGS_DROPPED_MAX: u32 = 200;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 
 /// Open sockets per client, per IPv6 /48, and in all.
-const SOCKETS_PER_CLIENT: usize = 100;
+const SOCKETS_PER_CLIENT: usize = 500;
 const SOCKETS_PER_SITE: usize = 1000;
 const SOCKETS_TOTAL: usize = 5000;
 /// A socket closes without a hello this soon after opening, or without any

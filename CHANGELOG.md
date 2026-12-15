@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Room for a rush of visitors: 500 open sockets per IPv4 address or IPv6 /64
+  (was 100), new ones 200 at once, then 10 a second (was 60, then 2); region
+  loads 20 at once, then one every 10 s (was 6, then one a minute).
 - Week leftovers: what stays below k in its day goes on to the local week of
   its place (segments, hexagons, focus places; rows with span 604800,
   migrations V40 and V41). The week counts people by a weekly pseudonym,

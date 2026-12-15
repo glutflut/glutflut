@@ -108,8 +108,8 @@ impl Region {
     }
 }
 
-/// Region loads: 6 at once, then one a minute.
-static LAUNCHES: crate::limits::Limiter = crate::limits::Limiter::new(1.0 / 60.0, 6.0);
+/// Region loads: 20 at once, then one every 10 s (memory is `fits`' job).
+static LAUNCHES: crate::limits::Limiter = crate::limits::Limiter::new(1.0 / 10.0, 20.0);
 
 pub enum Unavailable {
     /// Not an active region (or none given and no default).
