@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Carrying and building are off in the default rules: sites and loads steer
+  where people walk. `[carry] enabled = true` brings them back.
 - Room for a rush of visitors: 500 open sockets per IPv4 address or IPv6 /64
   (was 100), new ones 200 at once, then 10 a second (was 60, then 2); region
   loads 20 at once, then one every 10 s (was 6, then one a minute).

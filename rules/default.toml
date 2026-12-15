@@ -166,7 +166,9 @@ enabled = false
 # 10 min, put it down for another hand (waits 6 h); 4 loads at the side's site
 # make a building, a source of the side for good (strength 0.8 for both).
 [carry]
-enabled = true
+# Off for now: it steers where people walk, and the Konstanz trial measures that.
+# On only on dev (ELEMENTS_RULES_OVERRIDE there).
+enabled = false
 
 # Aether: a permanent source shares it with every lasting source (natural,
 # built, permanent; both sides) within 150 m, each taking 1 - d/150; strength
