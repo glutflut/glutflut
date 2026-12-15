@@ -613,6 +613,7 @@ export const en: Dict = {
   "wx.sunny.text": "The sun helps Fire. Who gets their points first?",
   "wx.grey.title": "Grey day",
   "wx.grey.text": "A lot hides in the grey. Who uncovers their finds first?",
+  "wx.grey.claims": "Grey all over: bring some colour to the city! Which side claims enough junctions first?",
   "wx.mild.title": "Mild day",
   "wx.mild.text": "No side has the edge: who wins at the front first?",
   "wx.now": "Today's weather",

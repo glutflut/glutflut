@@ -498,7 +498,7 @@ pub(super) fn pos(
         if let Some(near) = f
             .near(p, r, &running, now)
             .into_iter()
-            .find(|x| !known.contains(&x.id))
+            .find(|x| r > 0.0 && !known.contains(&x.id))
         {
             let m = ((near.p.distance(p) / 10.0).round() as u32) * 10;
             let last = game.hinted.get(&conn).copied();

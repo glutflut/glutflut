@@ -613,6 +613,7 @@ export const fr: Dict = {
   "wx.sunny.text": "Le soleil aide le Feu. Qui marque le premier ses points ?",
   "wx.grey.title": "Jour gris",
   "wx.grey.text": "Beaucoup se cache dans le gris. Qui découvre le premier ses trouvailles ?",
+  "wx.grey.claims": "Tout est gris : mettez de la couleur en ville ! Quel camp conquiert le premier assez de carrefours ?",
   "wx.mild.title": "Jour tempéré",
   "wx.mild.text": "Aucun camp n’a l’avantage : qui gagne le premier sur le front ?",
   "wx.now": "Météo du jour",

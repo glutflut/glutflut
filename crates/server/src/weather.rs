@@ -259,6 +259,20 @@ pub fn plan(d: &Day) -> Plan {
     }
 }
 
+/// [`plan`], but a race for claims where it would be for finds
+/// (`ELEMENTS_STEER_OFF`: finds are at fixed places).
+pub fn plan_without_finds(d: &Day) -> Plan {
+    let p = plan(d);
+    if p.goal == "finds" {
+        return Plan {
+            goal: "claims",
+            total: 80,
+            ..p
+        };
+    }
+    p
+}
+
 /// Targets (fire, water): `total` split by fire's share of the last weeks
 /// (claims or points; one side often has more to claim), so a
 /// usual day is even and the weather rule tips it. Even without enough data;
@@ -294,6 +308,16 @@ mod tests {
         assert_eq!(plan(&day(18.0, 9.0, 0.0, 9.0, 17.0)).kind, "weather:sunny");
         assert_eq!(plan(&day(12.0, 8.0, 0.5, 0.2, 12.0)).kind, "weather:grey");
         assert_eq!(plan(&day(14.0, 7.0, 0.0, 4.0, 14.0)).kind, "weather:mild");
+    }
+
+    #[test]
+    fn grey_days_without_finds() {
+        let grey = day(12.0, 8.0, 0.5, 0.2, 12.0);
+        assert_eq!(plan(&grey).goal, "finds");
+        let p = plan_without_finds(&grey);
+        assert_eq!((p.kind, p.goal, p.total), ("weather:grey", "claims", 80));
+        let mild = day(14.0, 7.0, 0.0, 4.0, 14.0);
+        assert_eq!(plan_without_finds(&mild), plan(&mild));
     }
 
     #[test]

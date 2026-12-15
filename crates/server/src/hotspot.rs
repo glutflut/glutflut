@@ -140,6 +140,13 @@ pub fn auto_off(slug: &str) -> bool {
     std::env::var("ELEMENTS_HOTSPOT_OFF").is_ok_and(|v| off_in(&v, slug))
 }
 
+/// Regions in `ELEMENTS_STEER_OFF` (comma-separated slugs): nothing points to
+/// fixed places, so movement is measured with little steering. No hints to
+/// finds (they are still found), no "Entdecken", no race for finds on grey days.
+pub fn steer_off(slug: &str) -> bool {
+    std::env::var("ELEMENTS_STEER_OFF").is_ok_and(|v| off_in(&v, slug))
+}
+
 fn off_in(list: &str, slug: &str) -> bool {
     list.split(',').any(|s| s.trim() == slug)
 }

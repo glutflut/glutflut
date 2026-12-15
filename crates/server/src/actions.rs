@@ -67,6 +67,13 @@ pub fn load_rules(set: Option<&str>) -> Rules {
     r
 }
 
+/// `ELEMENTS_STEER_OFF`: the rules part (the race: `weather::plan_without_finds`).
+pub fn no_steering(r: &mut Rules) {
+    r.finds.hint_m = 0.0;
+    r.finds.first_hint_m = 0.0;
+    r.progression.discover = false;
+}
+
 /// What the claiming player brings (levels): the
 /// strength factor of their level, Rückenwind on their first day, and the reach
 /// (longer with Weitblick).

@@ -504,7 +504,11 @@ pub fn region_span(slug: &str) -> tracing::Span {
 /// Read what the region needs (loader thread).
 pub fn prepare(start: regions::RegionStart) -> Prepared {
     let _span = region_span(&start.slug).entered();
-    let rules = actions::load_rules(start.rules.as_deref());
+    let mut rules = actions::load_rules(start.rules.as_deref());
+    if hotspot::steer_off(&start.slug) {
+        actions::no_steering(&mut rules);
+        info!("steering off: no find hints, no Entdecken, no finds race");
+    }
     let analytics = analytics::spawn_writer(start.db.clone(), start.slug.clone());
     let weeks = analytics::take_weeks(start.db.as_deref(), &start.slug);
     let keeps = keep::Keeps::new(start.db.clone(), start.slug.clone(), rules.keep.enabled);

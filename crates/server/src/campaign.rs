@@ -643,7 +643,11 @@ fn weather_day(
             stored(c)?.unwrap_or(d)
         }
     };
-    let plan = crate::weather::plan(&day);
+    let plan = if crate::hotspot::steer_off(region) {
+        crate::weather::plan_without_finds(&day)
+    } else {
+        crate::weather::plan(&day)
+    };
     // Fire's share of the last two weeks (claims or points), if enough.
     let (col, min) = match plan.goal {
         "claims" => ("claims", 100i64),

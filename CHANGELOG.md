@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- `ELEMENTS_STEER_OFF` (region slugs): no hints to finds, no "Entdecken"
+  challenge and no race for finds there, so movement can be measured with
+  little steering.
 - Carrying and building are off in the default rules: sites and loads steer
   where people walk. `[carry] enabled = true` brings them back.
 - Room for a rush of visitors: 500 open sockets per IPv4 address or IPv6 /64

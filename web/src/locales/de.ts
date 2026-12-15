@@ -612,6 +612,7 @@ export const de = {
   "wx.sunny.text": "Die Sonne hilft dem Feuer. Wer holt zuerst seine Punkte?",
   "wx.grey.title": "Grauer Tag",
   "wx.grey.text": "Im Grau verbirgt sich einiges. Wer deckt zuerst seine Fundstücke auf?",
+  "wx.grey.claims": "Alles grau in grau: Bringt Farbe in die Stadt! Welche Seite erobert zuerst genug Kreuzungen?",
   "wx.mild.title": "Milder Tag",
   "wx.mild.text": "Keine Seite im Vorteil: Wer gewinnt zuerst an der Front?",
   "wx.now": "Wetter heute",

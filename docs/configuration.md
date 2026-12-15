@@ -64,6 +64,7 @@ The experiment measures both halves per slot. Pull (`analytics.site_visits`): of
 | `ELEMENTS_HOTSPOT_SLOT` | server | `600` | Slot length (s). |
 | `ELEMENTS_HOTSPOT_ACTIVE` | server | `2` | Hotspots active per slot. |
 | `ELEMENTS_HOTSPOT_OFF` | server | none | Regions without automatic hotspots, comma-separated slugs (they steer players; only during an experiment). Planned and manual hotspots still work. |
+| `ELEMENTS_STEER_OFF` | server | none | Regions where nothing points to fixed places (while movement is measured), comma-separated slugs: no hints to finds (they are still found), no "Entdecken" challenge, claims instead of finds in the race of a grey day. Hotspots: `ELEMENTS_HOTSPOT_OFF`. |
 
 ### Database and shards
 
@@ -275,6 +276,7 @@ Off unless `enabled`.
 | `bonus_max` | 0.15 | – | Cap of that bonus. |
 | `abilities` | true | – | Abilities (unlocked at levels 2–5: Weitblick, Nähren, Verstärken, Funkenflug/Welle). |
 | `challenges` | true | – | Challenges on/off. |
+| `discover` | true | – | The "Entdecken" challenge (names the nearest zone not claimed in today). |
 | `newcomer_ttl_factor` | 1.5 | – | Rückenwind on a player's first day: longer lifetime. |
 | `newcomer_takeover_below` | 0.333… (1/3) | 0.333 | Rückenwind: enemies take over only below this fraction (instead of `takeover_below`). |
 | `reach_m` | 110 | 160 | Weitblick: one claim with this reach (m). |

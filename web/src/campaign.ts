@@ -29,7 +29,7 @@ const WEATHER_ICON: Record<string, string> = {
 /** Title and text: a weather day's from the locales, a campaign's from the server. */
 function texts(m: ChapterMsg): { title: string; text: string } {
   const w = m.kind?.startsWith("weather:") ? m.kind.slice(8) : null;
-  if (w) return { title: `${WEATHER_ICON[w] ?? ""} ${t(`wx.${w}.title` as Key)}`.trim(), text: t(`wx.${w}.text` as Key) };
+  if (w) return { title: `${WEATHER_ICON[w] ?? ""} ${t(`wx.${w}.title` as Key)}`.trim(), text: t((w === "grey" && m.goal === "claims" ? "wx.grey.claims" : `wx.${w}.text`) as Key) };
   return m.names[lang] ?? m.names.de ?? m.names.en ?? Object.values(m.names)[0] ?? { title: m.key, text: "" };
 }
 

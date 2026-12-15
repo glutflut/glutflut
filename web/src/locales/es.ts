@@ -614,6 +614,7 @@ export const es: Dict = {
   "wx.sunny.text": "El sol ayuda al Fuego. ¿Quién consigue primero sus puntos?",
   "wx.grey.title": "Día gris",
   "wx.grey.text": "En lo gris se esconde mucho. ¿Quién descubre primero sus hallazgos?",
+  "wx.grey.claims": "Todo está gris: ¡den color a la ciudad! ¿Qué bando conquista primero suficientes cruces?",
   "wx.mild.title": "Día templado",
   "wx.mild.text": "Ningún bando tiene ventaja: ¿quién gana primero en el frente?",
   "wx.now": "El clima de hoy",

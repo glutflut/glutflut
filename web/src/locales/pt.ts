@@ -613,6 +613,7 @@ export const pt: Dict = {
   "wx.sunny.text": "O sol ajuda o fogo. Quem faz os seus pontos primeiro?",
   "wx.grey.title": "Dia nublado",
   "wx.grey.text": "No cinza muita coisa se esconde. Quem descobre os seus achados primeiro?",
+  "wx.grey.claims": "Tudo cinza: levem cor à cidade! Que time conquista primeiro cruzamentos suficientes?",
   "wx.mild.title": "Dia ameno",
   "wx.mild.text": "Nenhum time em vantagem: quem vence primeiro no front?",
   "wx.now": "Tempo de hoje",

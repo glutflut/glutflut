@@ -169,7 +169,10 @@ impl Challenges {
             .filter(|c| {
                 *c != Challenge::Team || p.has(level, elements_shared::progression::Ability::Boost)
             })
-            .filter(|c| *c != Challenge::Discover || self.zones.len() as u32 > visited.count_ones())
+            .filter(|c| {
+                *c != Challenge::Discover
+                    || p.discover && self.zones.len() as u32 > visited.count_ones()
+            })
             .collect();
         let kind = if first {
             Challenge::Claim3
@@ -485,6 +488,18 @@ mod tests {
             .on_claim(1, slot, claim(false), t0 + 9000.0, &p, &mut scores)
             .iter()
             .all(|e| !matches!(e, Event::Update(_))));
+    }
+
+    #[test]
+    fn discover_can_be_off() {
+        let (mut ch, _, slot, mut p) = setup();
+        // Level 2: no fixed first challenge.
+        let seen = |ch: &mut Challenges, p: &Progression| {
+            (0..300).any(|_| ch.start(1, slot, 2, Vec3::ZERO, 1e6, p).kind == Challenge::Discover)
+        };
+        assert!(seen(&mut ch, &p));
+        p.discover = false;
+        assert!(!seen(&mut ch, &p));
     }
 
     #[test]
