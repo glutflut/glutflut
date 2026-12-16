@@ -8,6 +8,16 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Dashboard map by time slice: whole period, week, day, hour and (streets)
+  quarter hour, hours also of a single week or day. Solid is what is known at
+  the slice or finer, pale what is only known for something coarser, with the
+  day or week in the tooltip. Coloured by dwell time, which adds up over all
+  spans; persons don't. `GET /api/slices`; the map fields left `/api/analytics`
+  (`hexes`, `hourly_edges`, `day_only_edges`, `perception_hourly`).
+- `elements-server demo --weeks … --write`: simulated weeks into a test database.
+- Fix: "last 7 days" showed a pooled week on Mondays only; now every week that
+  ended in the period counts, also in the exports. Pooled days and weeks at a
+  clock change end at local midnight.
 - `ELEMENTS_STEER_OFF` (region slugs): no hints to finds, no "Entdecken"
   challenge and no race for finds there, so movement can be measured with
   little steering.
@@ -23,8 +33,6 @@ All notable changes to Glut & Flut. Versions follow
   the open week buckets are saved in `analytics.pending_week` (app role only)
   and taken back, deleted, at the next start. A single-day view only takes
   rows that lie inside the day.
-- Dashboard, hour view: segments and hexagons known only as a day or week
-  total show grey, in hours where something was held back.
 - Steering experiment, push half: zones can be marked "often crowded" in the
   editor (migration V39). Per crowded zone and hotspot slot the server counts
   who was inside and left, and who was just outside and came in, with or

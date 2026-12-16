@@ -68,10 +68,19 @@
           </div>
         </div>
         <p class="caption" id="map-caption"></p>
-        <div class="controls" id="ctl-dwell">
-          <button id="play" class="play" data-i18n-aria="dash.play" aria-label="Tagesverlauf abspielen">▶</button>
-          <input id="hour" type="range" min="-1" max="23" value="-1" data-i18n-aria="dash.hour" aria-label="Stunde" />
-          <span id="hour-label" data-i18n="dash.hour.all">ganzer Tag</span>
+        <div class="controls chips" id="ctl-slice" role="group" data-i18n-aria="dash.slice" aria-label="Zeitscheibe">
+          <span data-i18n="dash.slice">Zeitscheibe</span>
+          <button data-by="period" class="on" data-i18n="dash.slice.period">ganzer Zeitraum</button>
+          <button data-by="week" data-i18n="dash.slice.week">Woche</button>
+          <button data-by="day" data-i18n="dash.slice.day">Tag</button>
+          <button data-by="hour" data-i18n="dash.slice.hour">Stunde</button>
+          <button data-by="quarter" data-i18n="dash.slice.quarter">Viertelstunde</button>
+        </div>
+        <div class="controls slots" id="ctl-slot" hidden>
+          <button id="play" class="play" data-i18n-aria="dash.play" aria-label="Abspielen">▶</button>
+          <input id="slot" type="range" min="0" max="23" value="0" data-i18n-aria="dash.slice" aria-label="Zeitscheibe" />
+          <output id="slot-label" for="slot"></output>
+          <label id="scope-label"><span data-i18n="dash.scope">aus</span> <select id="scope"></select></label>
         </div>
         <div class="controls chips" id="ctl-hex" hidden>
           <button data-res="8" data-i18n="dash.res.8">grob</button>
@@ -100,7 +109,7 @@
       <div class="grid2">
         <section class="card">
           <h2 data-i18n="dash.hourly.title">Aufenthalt nach Tageszeit</h2>
-          <p class="caption" data-i18n="dash.hourly.caption">Personen-Viertelstunden je Stunde (Ortszeit)</p>
+          <p class="caption" data-i18n="dash.hourly.caption">Personenstunden je Tagesstunde (Ortszeit), summiert über den Zeitraum; ohne das, was nur je Tag oder Woche bekannt ist</p>
           <div id="hourly" class="chart"></div>
         </section>
         <section class="card">

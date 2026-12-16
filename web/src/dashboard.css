@@ -141,6 +141,14 @@ summary { cursor: pointer; font-weight: 600; }
 .downloads button small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 .downloads button:hover { border-color: var(--seq); }
 .controls[hidden] { display: none; }
+.chips button:disabled { opacity: 0.45; cursor: not-allowed; }
+.slots { flex-wrap: wrap; }
+.slots output { min-width: 9em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.slots input[type=range] { min-width: 140px; }
+.slots select {
+  font: inherit; padding: 4px 8px; border-radius: 8px; max-width: 100%;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+}
 .mini-tiles { grid-template-columns: repeat(2, 1fr); }
 
 /* Map tooltips follow the theme (MapLibre's default is white). */

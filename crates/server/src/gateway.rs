@@ -587,6 +587,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/shard/recover", post(shard_recover_handler))
                     .route("/ws", get(ws_handler))
                     .route("/api/analytics", get(analytics_handler))
+                    .route("/api/slices", get(slices_handler))
                     .route("/api/report", get(report::report))
                     .route("/api/areas", get(areas::areas))
                     .route("/api/export/{name}", get(export_handler))
@@ -2759,6 +2760,70 @@ async fn analytics_handler(
     match res {
         Ok(Ok(mut v)) => {
             v["demo_day"] = demo_day.into();
+            if demo {
+                demo_store(&key, "application/json", &v.to_string());
+            }
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SliceQuery {
+    by: String,
+    layer: String,
+    /// Seven days from this one (`YYYY-MM-DD`); overrides `day` and `days`.
+    week: Option<String>,
+}
+
+/// `GET /api/slices?by=period|week|day|hour|quarter&layer=streets|8|9|10|11|ratings`:
+/// the map of the dashboard, period and data as for `/api/analytics`.
+async fn slices_handler(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Extension(c): Extension<Client>,
+    Query(q): Query<AnalyticsQuery>,
+    Query(sq): Query<SliceQuery>,
+) -> Response {
+    use crate::slices::{By, Layer, Range};
+    let bad = |what: &'static str| (StatusCode::BAD_REQUEST, what).into_response();
+    // Open only for the demo day itself, not for a week asked for beside it.
+    let demo = q.is_demo() && sq.week.is_none();
+    let region = match s.slug(q.region.as_deref()) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    if !demo && !access(&s, c, &headers).await.allows(&region) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let (Some(by), Some(layer)) = (By::parse(&sq.by), Layer::parse(&sq.layer)) else {
+        return bad("unknown by or layer");
+    };
+    let key = format!("{region}|slices|{by:?}|{layer:?}");
+    if demo {
+        if let Some((ctype, body)) = demo_cached(&key) {
+            return ([(header::CONTENT_TYPE, ctype)], body).into_response();
+        }
+    }
+    let Some(db) = s.read_db().map(String::from) else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "no database").into_response();
+    };
+    let range = match (&sq.week, q.period(&instance(&s, &region).demo_day)) {
+        (Some(w), _) if crate::db::Period::day(w).is_some() => Range::From(w.clone(), 7),
+        (None, Some(crate::db::Period::Day(d))) => Range::From(d, 1),
+        (None, Some(crate::db::Period::Days(n))) => Range::Last(n),
+        _ => return bad("day and week must be YYYY-MM-DD"),
+    };
+    let synthetic = q.synthetic();
+    let res = tokio::task::spawn_blocking(move || {
+        crate::slices::slices(&db, &region, &range, &synthetic, by, layer)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
             if demo {
                 demo_store(&key, "application/json", &v.to_string());
             }

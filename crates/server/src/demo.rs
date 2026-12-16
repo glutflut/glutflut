@@ -63,6 +63,11 @@ pub struct DemoArgs {
     /// week with what the aggregation would publish. Nothing to the database.
     #[arg(long)]
     pub weeks: Option<PathBuf>,
+    /// With `--weeks`: also write the rows (simulated data), `runs` consecutive
+    /// weeks from the one of `--day`. For trying the dashboard; needs a
+    /// database without real players.
+    #[arg(long)]
+    pub write: bool,
     /// With `--weeks`: people who play in a week, as a multiple of sessions per day.
     #[arg(long, default_value_t = 3.5)]
     pub pool: f64,
@@ -502,11 +507,16 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
     let tz: Option<String> = c
         .query_one("SELECT timezone FROM geo.regions WHERE slug = $1", &[&slug])?
         .get(0);
-    let simulate_week = |a: &DemoArgs| -> Result<serde_json::Value, Box<dyn Error>> {
+    // Local Monday 00:00, `n` weeks after the one `day` is in.
+    let monday = |n: i64| -> i64 {
         let clock = crate::clock::Clock::new(tz.as_deref());
         let d = clock.day((day_start + 43_200) as f64);
-        let start = clock.day_start(d - (d + 3).rem_euclid(7)) as i64;
-        let end = clock.day_start(d - (d + 3).rem_euclid(7) + 7) as i64;
+        clock.day_start(d - (d + 3).rem_euclid(7) + 7 * n) as i64
+    };
+    type Week = (serde_json::Value, Vec<crate::analytics::Row>);
+    let simulate_week = |a: &DemoArgs, nth: i64| -> Result<Week, Box<dyn Error>> {
+        let clock = crate::clock::Clock::new(tz.as_deref());
+        let (start, end) = (monday(nth), monday(nth + 1));
         let (tx, got) = crate::analytics::spawn_row_collector();
         let mut agg = Aggregator::new(Snapper::new(&snap_lines), zones.clone(), tx.clone())
             .with_hexes(region.centroid_lat, region.centroid_lon);
@@ -575,7 +585,7 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
             return Err("collector did not finish in time".into());
         }
         let rows = std::mem::take(&mut *got.lock().unwrap());
-        Ok(week_stats(&rows, sessions, seen.len()))
+        Ok((week_stats(&rows, sessions, seen.len()), rows))
     };
     if let Some(path) = &a.weeks {
         use std::io::Write;
@@ -590,13 +600,45 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
                 .collect::<Result<_, _>>()?,
             None => vec![a.players],
         };
+        let weeks = a.runs as i64;
+        let writer = if a.write {
+            if players.len() != 1 {
+                return Err("--write takes one player count".into());
+            }
+            let (from, to) = (monday(0) as f64, monday(weeks) as f64);
+            let real: i64 = c
+                .query_one(
+                    "SELECT (SELECT count(*) FROM analytics.daily WHERE region = $1 AND NOT synthetic \
+                       AND day >= to_timestamp($2)::date AND day <= to_timestamp($3)::date) \
+                     + (SELECT count(*) FROM analytics.suppressed WHERE region = $1 AND NOT synthetic \
+                       AND window_start >= to_timestamp($2) AND window_start < to_timestamp($3))",
+                    &[&slug, &from, &to],
+                )?
+                .get(0);
+            if real > 0 {
+                return Err(format!("{real} real rows in these weeks; use a test database").into());
+            }
+            for d in 0..weeks * 7 {
+                let t = from + d as f64 * 86_400.0;
+                clear_day(&mut c, slug, t, t + 86_400.0)?;
+            }
+            Some(spawn_writer(Some(db.to_string()), slug.to_string()))
+        } else {
+            None
+        };
         for &p in &players {
             for run in 0..a.runs {
                 let mut b = a.clone();
                 b.players = p;
                 b.seed = a.seed + run;
                 let t = Instant::now();
-                let mut v = simulate_week(&b)?;
+                let (mut v, rows) = simulate_week(&b, if a.write { run as i64 } else { 0 })?;
+                if let Some(w) = &writer {
+                    w.send(rows);
+                    if !w.barrier(Duration::from_secs(900)) {
+                        return Err("writer did not finish in time".into());
+                    }
+                }
                 v["region"] = slug.into();
                 v["players"] = p.into();
                 v["pool"] = a.pool.into();

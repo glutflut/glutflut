@@ -113,7 +113,7 @@ pub fn period(
                   FILTER (WHERE edge_id IN (SELECT id FROM e)), \
                 (SELECT count(*) FROM e) \
          FROM analytics.dwell, w WHERE region = $1 AND synthetic = ANY($5) \
-           AND window_start >= w.t0 AND window_start + make_interval(secs => span_s) <= w.t1",
+           AND window_start >= w.t0 AND window_start AT TIME ZONE w.tz + make_interval(days => span_s / 86400, secs => span_s % 86400) <= w.t1 AT TIME ZONE w.tz",
     )?[0];
     // No count of visits: persons per street and window would count one
     // walk through many streets many times.
@@ -205,7 +205,7 @@ pub fn period(
             "SELECT CASE WHEN span_s = 3600 THEN extract(hour FROM start AT TIME ZONE w.tz)::int ELSE -1 END, \
                sum(greatest(0, {pn}))::float8, sum(dwell_s)::float8, count(*) FILTER (WHERE span_s > 3600) \
              FROM analytics.place_visits, w WHERE region = $1 AND zone_id = $2 AND synthetic = ANY($5) \
-               AND start >= w.t0 AND start + make_interval(secs => span_s) <= w.t1 GROUP BY 1"
+               AND start >= w.t0 AND start AT TIME ZONE w.tz + make_interval(days => span_s / 86400, secs => span_s % 86400) <= w.t1 AT TIME ZONE w.tz GROUP BY 1"
         ),
     )? {
         let (h, n, s, days): (i32, f64, f64, i64) = (row.get(0), row.get(1), row.get(2), row.get(3));

@@ -64,6 +64,7 @@ mod score;
 mod shards;
 mod siege;
 mod sim;
+mod slices;
 #[cfg(test)]
 mod testkit;
 mod tide;

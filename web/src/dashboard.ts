@@ -25,17 +25,13 @@ interface Summary {
   k: number;
   /** [edge, person-quarter-hours, dwell s, of which near an active hotspot s] */
   dwell: [number, number, number, number][];
-  hourly: [number, number][];
+  /** [local hour, persons per row summed, dwell s]; without what is only known per day or week. */
+  hourly: [number, number, number][];
   perception: [number, string, number][];
-  /** [node, category, local hour, n]; only place-hours with >= min_ratings */
-  perception_hourly: [number, string, number, number][];
   /** [local hour, category, n] over all places; only hours with >= min_ratings */
   perception_by_hour: [number, string, number][];
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
-  hourly_edges: [number, number, number][];
-  /** [edge, persons]: day leftovers (below k in every hour), in the totals only. */
-  day_only_edges?: [number, number][];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
   flows: [string, string, number][];
   /** day, players who count, newcomers who left before counting, flagged (implausible tracks), new identities, of those claimed within five minutes */
@@ -44,10 +40,7 @@ interface Summary {
   profiles: { age: [string, number | null][]; local: [string, number | null][] };
   /** Places need this many ratings to be published. */
   min_ratings: number;
-  /** hours: local hours in which a segment fell below k. */
-  suppressed: { kept: number; dropped: number; hours?: number[] };
-  /** Per H3 resolution ("8", "9", "10"). */
-  hexes: Record<string, HexRes>;
+  suppressed: { kept: number; dropped: number };
   /** Rated places: node id -> [lon, lat]. */
   places: Record<string, [number, number]>;
   /** Extent of the segments with dwell data [w, s, e, n], if any. */
@@ -69,30 +62,48 @@ const EMPTY: Summary = {
   dwell: [],
   hourly: [],
   perception: [],
-  perception_hourly: [],
   perception_by_hour: [],
   experiment: [],
   crowd: [],
-  hourly_edges: [],
   zones: [],
   flows: [],
   daily: [],
   profiles: { age: [], local: [] },
   min_ratings: 3,
   suppressed: { kept: 0, dropped: 0 },
-  hexes: {},
   places: {},
   dwell_bounds: null,
 };
 
-interface HexRes {
-  cells: GeoJSON.FeatureCollection<GeoJSON.Polygon, { cell: string; persons: number; dwell_s: number; hotspot_dwell_s: number; day_only?: number }>;
-  /** [feature index, local hour, persons] */
-  hourly: [number, number, number][];
+/** `/api/slices` (server `slices.rs`): the map per time slice. */
+type By = "period" | "week" | "day" | "hour" | "quarter";
+interface Slices {
+  /** Local days [from, to). */
+  from: string;
+  to: string;
+  k: number;
+  /** Streets, hexagons: [index into ids, slot, dwell s, of which at hotspots s]. */
+  values: [number, number, number, number][];
+  /** Only known coarser than the slice: [index, hour or -1, span s, first day (offset from `from`), rows, dwell s]. */
+  coarse: Coarse[];
+  /** First days of weeks that began before the period but count in it (offsets). */
+  early: number[];
+  /** Slots (for quarters: hours) in which something stayed below k. */
+  dropped: number[];
   kept: number;
-  dropped: number;
-  /** Local hours in which a cell fell below k: day leftovers can only lie there. */
-  dropped_hours?: number[];
+  missed: number;
+  ids: (number | string)[];
+  rings: [number, number][][];
+}
+type Coarse = [number, number, number, number, number, number];
+/** The same for ratings: [node, slot, category, n], and [node, category, n] over all days asked for. */
+interface RatingSlices {
+  from: string;
+  to: string;
+  values: [number, number, string, number][];
+  coarse: [number, string, number][];
+  places: Record<string, [number, number]>;
+  min_ratings: number;
 }
 
 interface LiveLage {
@@ -106,11 +117,20 @@ interface LiveLage {
 const AGES = ["u30", "30_59", "60p"];
 const ageLabel = (a: string) => t(`dash.age.${a}` as Key);
 
-/** "Verweildauer x min", plus the hotspot part if any. */
-const dwellText = (d: number, hot: number) => {
-  const min = fmt.format(Math.round(d / 60));
-  return hot > 0 ? t("dash.dwell.time.hot", { min, hot: fmt.format(Math.round(hot / 60)) }) : t("dash.dwell.time", { min });
-};
+/** Dwell seconds as minutes, from two hours on as hours. */
+const dur = (sec: number) => (sec < 7200 ? t("dash.min", { n: fmt.format(Math.max(1, Math.round(sec / 60))) }) : t("dash.tile.dwell.value", { h: hours1(sec / 3600) }));
+
+const DAY_MS = 86_400_000;
+/** Local days as UTC noon-free dates: only ever formatted in UTC. */
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+/** "7.–13. Dez."; `last` included. */
+const daysLabel = (first: string, last: string) =>
+  new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: "UTC" }).formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`));
+/** A date may end in a full stop ("15. Dez."): no second one behind it. */
+const oneStop = (text: string) => text.replace(/\.\.(?=\s|$)/g, ".");
+const hhmm = (q: number) => `${String(Math.floor(q / 4) % 24).padStart(2, "0")}:${String((q % 4) * 15).padStart(2, "0")}`;
 
 /** H3 edge length in m per resolution. */
 const HEX_M: Record<string, number> = { "8": 460, "9": 170, "10": 65, "11": 25 };
@@ -971,7 +991,9 @@ async function main() {
     $("notice").hidden = false;
   });
   // Places come with the summary; the streets load by tiles (a city is too big at once).
-  const nodePos = { get: (n: number): [number, number] | undefined => s?.places?.[n] };
+  /** Positions of places only a slice (a week that began earlier) has. */
+  let morePlaces: Record<string, [number, number]> = {};
+  const nodePos = { get: (n: number): [number, number] | undefined => s?.places?.[n] ?? morePlaces[n] };
   const map = new maplibregl.Map({ container: "map", style: await basemapStyle("grayscale"), bounds: meta.region.bounds, fitBoundsOptions: { padding: 10 },
     transformRequest: (url) => (url.includes("/api/ops/layers/") ? { url, headers: authHeaders(tokenInput.value.trim()) } : { url }) });
   await new Promise<void>((r) => map.on("load", () => r()));
@@ -1193,12 +1215,20 @@ async function main() {
   let liveDenied = false;
   let liveSeq = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
-  let hour = -1;
+  let by: By = "period";
+  /** Which days hours and quarters are taken from: "" = the period, else "week:…" or "day:…". */
+  let scope = "";
+  /** Slice on screen; -1 = pick one once the data is there. */
+  let slot = -1;
+  /** The chosen period, local days [from, to). */
+  let range: { from: string; to: string } | null = null;
   let cat = "voll";
   let hexRes = "10";
   let timer: number | undefined;
   const shown = new Set<number>();
-  const edgeVal = new Map<number, [number, number, number]>();
+  /** On screen per segment id or hexagon index: dwell in the slice, and what is only known coarser. */
+  type Cell = { d: number; hot: number; solid: boolean; coarse: Coarse[] };
+  let cellOf = new Map<number, Cell>();
 
   // Hover popups per layer.
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
@@ -1210,25 +1240,25 @@ async function main() {
   };
   map.on("mousemove", "edges", (e) => {
     if (mode !== "dwell") return;
-    const d = edgeVal.get(e.features?.[0]?.id as number);
-    if (!d) return void popup.remove();
-    if (d[1] === -2) return pop(e, [t("dash.dayonly.persons", { n: fmt.format(d[0]), count: d[0] }), t("dash.dayonly.note", { k: s?.k ?? 5 })]);
-    pop(e, [t("dash.pq", { n: fmt.format(d[0]), count: d[0] }), d[1] >= 0 ? dwellText(d[1], d[2]) : hourText(hour)]);
+    const c = cellOf.get(e.features?.[0]?.id as number);
+    if (!c) return void popup.remove();
+    pop(e, cellLines(c));
   });
   map.on("mousemove", "hexes", (e) => {
-    const p = e.features?.[0]?.properties;
-    if (p?.day) pop(e, [t("dash.dayonly.persons", { n: fmt.format(p.v), count: p.v }), t("dash.dayonly.note", { k: s?.k ?? 5 })]);
-    else if (p) pop(e, [t("dash.ph", { n: fmt.format(p.v), count: p.v }), hour < 0 ? dwellText(p.d, p.h) : hourText(hour)]);
+    const c = cellOf.get(e.features?.[0]?.properties?.i as number);
+    if (c) pop(e, cellLines(c));
   });
   map.on("mousemove", "ratings", (e) => {
     const node = e.features?.[0]?.properties?.node as number | undefined;
-    const r = node !== undefined ? placeOf.get(node) : undefined;
+    const solid = node !== undefined ? placeOf.get(node) : undefined;
+    const r = solid ?? (node !== undefined ? placesAll.get(node) : undefined);
     if (!r) return void popup.remove();
     const mix = [...r.by].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${catLabel(c)} ${pct.format(n / r.total)}`);
     pop(e, [
       t("dash.map.ratings.popup", { pct: pct.format((r.by.get(cat) ?? 0) / r.total), cat: catLabel(cat), k: fmt.format(r.by.get(cat) ?? 0), n: fmt.format(r.total) }),
       mix.join(" · "),
       ...(r.zone ? [t("dash.near", { zone: r.zone })] : []),
+      ...(solid ? [] : [t("dash.only.ratings", { when: scopeText() })]),
     ]);
   });
   map.on("mousemove", "flows", (e) => {
@@ -1247,98 +1277,246 @@ async function main() {
   });
   for (const l of ["edges", "hexes", "ratings", "flows", "areas", "live"]) map.on("mouseleave", l, () => popup.remove());
 
-  const hourText = (h: number) => (h < 0 ? t("dash.hour.all") : hourRange(h));
+  // --- time slices ---
 
-  /** Day-only: counted for the whole day, below k in every single hour. */
-  const DAY_ONLY = "#8a877d";
-  function legendRamp(max: number, what: string, dayOnly = false) {
+  const SLOTS: Record<By, number> = { period: 1, week: 7, day: 1, hour: 24, quarter: 96 };
+  const slotCount = (r: { from: string; to: string }) =>
+    by === "week" || by === "day" ? Math.max(1, Math.ceil(daysBetween(r.from, r.to) / SLOTS[by])) : SLOTS[by];
+  const weekText = (first: string) => daysLabel(first, addDays(first, 6));
+  const scopeDay = () => scope.slice(scope.indexOf(":") + 1);
+  /** The days hours and quarters come from, or the whole period. */
+  const scopeText = () =>
+    scope.startsWith("day:") ? dayLabel(scopeDay()) : scope.startsWith("week:") ? t("dash.when.week", { range: weekText(scopeDay()) }) : range ? periodLabel(range) : "";
+  const periodLabel = (r: { from: string; to: string }) => {
+    const last = addDays(r.to, -1);
+    return last <= r.from ? dayLabel(r.from) : daysLabel(r.from, last);
+  };
+  /** Name of a slice, e.g. "Wed, 9 Dec" or "17:15–17:30". */
+  function slotText(r: { from: string; to: string }, i: number) {
+    if (by === "period") return periodLabel(r);
+    if (by === "day") return dayLabel(addDays(r.from, i));
+    if (by === "hour") return hourRange(i);
+    if (by === "quarter") return `${hhmm(i)}–${hhmm(i + 1)}`;
+    const first = addDays(r.from, 7 * i);
+    return weekText(first) + (addDays(first, 7) > r.to ? ` (${t("dash.slice.running")})` : "");
+  }
+  /** The slice in a sentence: hours name the days they are summed over. */
+  const whenText = (r: { from: string; to: string }) =>
+    by === "period"
+      ? t("dash.when.sum", { range: periodLabel(r) })
+      : by === "week"
+        ? t("dash.when.week", { range: slotText(r, slot) })
+        : by === "day"
+          ? slotText(r, slot)
+          : `${slotText(r, slot)}, ${scope.startsWith("day:") ? scopeText() : t("dash.when.sum", { range: scope ? weekText(scopeDay()) : periodLabel(r) })}`;
+
+  /** Answers for the loaded period, region, data and token. */
+  const slicesOf = new Map<string, Promise<Slices | RatingSlices | null>>();
+  let sliceSeq = 0;
+  function fetchSlices(b: By, layer: string, of: string) {
+    const [kind, day] = of.split(":");
+    const q = new URLSearchParams(query());
+    if (kind) {
+      q.delete("days");
+      q.set(kind, day);
+    }
+    q.set("by", b);
+    q.set("layer", layer);
+    const key = q.toString();
+    let p = slicesOf.get(key);
+    if (!p) {
+      p = fetch(`/api/slices?${key}`, { headers: authHeaders(tokenInput.value.trim()) })
+        .then((res) => (res.ok ? (res.json() as Promise<Slices | RatingSlices>) : null))
+        .catch(() => null);
+      slicesOf.set(key, p);
+      // A failed answer is asked for again next time.
+      void p.then((v) => v ?? slicesOf.delete(key));
+    }
+    return p;
+  }
+
+  /** Fetch (or take from the cache) the slices on screen, then draw. */
+  async function drawSliced() {
+    const seq = ++sliceSeq;
+    const layer = mode === "hexes" ? hexRes : mode === "dwell" ? "streets" : "ratings";
+    const of = by === "hour" || by === "quarter" ? scope : "";
+    const el = $("map");
+    const wait = setTimeout(() => (el.style.opacity = "0.6"), 150);
+    const r = s === EMPTY ? null : await fetchSlices(by, layer, of);
+    clearTimeout(wait);
+    // Only the latest choice draws, and only while its tab is open.
+    if (seq !== sliceSeq) return;
+    el.style.opacity = "";
+    if (!s) return;
+    const none = { from: "2000-01-01", to: "2000-01-02" };
+    if (mode === "ratings") drawRatings((r as RatingSlices) ?? { ...none, values: [], coarse: [], places: {}, min_ratings: s.min_ratings });
+    else if (mode === "hexes" || mode === "dwell")
+      drawCells((r as Slices) ?? { ...none, k: s.k, values: [], coarse: [], early: [], dropped: [], kept: 0, missed: 0, ids: [], rings: [] });
+  }
+
+  /** Slider, label and the choice of days, for the answer `r`. */
+  function showSlots(r: { from: string; to: string; values: [number, number, ...unknown[]][] }, weight: (v: never) => number) {
+    const n = slotCount(r);
+    if (slot < 0 || slot >= n) {
+      // Weeks and days: the latest with data. Hours: the busiest.
+      const sum = new Map<number, number>();
+      for (const v of r.values) sum.set(v[1], (sum.get(v[1]) ?? 0) + weight(v as never));
+      const all = [...sum];
+      const dated = by === "week" || by === "day";
+      const inWeek = all.filter(([i]) => by === "day" && wantWeek && addDays(r.from, i) >= wantWeek && addDays(r.from, i) < addDays(wantWeek, 7));
+      const best = (inWeek.length ? inWeek : all).sort((a, b) => (dated ? b[0] - a[0] : b[1] - a[1]))[0];
+      slot = best?.[0] ?? (dated ? n - 1 : 12 * (by === "quarter" ? 4 : 1));
+    }
+    const input = $<HTMLInputElement>("slot");
+    input.max = String(n - 1);
+    input.value = String(slot);
+    input.setAttribute("aria-valuetext", slotText(r, slot));
+    $("slot-label").textContent = slotText(r, slot);
+    $<HTMLButtonElement>("play").disabled = n < 2 || !r.values.length;
+    showScope();
+  }
+  /** Week just looked at: days open in it. */
+  let wantWeek = "";
+
+  function showScope() {
+    $("ctl-slot").hidden = by === "period";
+    const hours = by === "hour" || by === "quarter";
+    const pick = $<HTMLSelectElement>("scope");
+    $("scope-label").hidden = !hours || shownData === "demo";
+    if (!hours || !range) return;
+    const group = (label: string, options: HTMLOptionElement[]) => {
+      const g = Object.assign(document.createElement("optgroup"), { label });
+      g.append(...options);
+      return g;
+    };
+    const days = Array.from({ length: daysBetween(range.from, range.to) }, (_, i) => addDays(range!.from, i)).reverse();
+    const monday = (d: string) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+    const weeks = [...new Set(days.map(monday))];
+    pick.replaceChildren(
+      new Option(t("dash.scope.period", { range: periodLabel(range) }), ""),
+      group(t("dash.scope.weeks"), weeks.map((d) => new Option(weekText(d), `week:${d}`))),
+      group(t("dash.scope.days"), days.map((d) => new Option(dayLabel(d), `day:${d}`))),
+    );
+    pick.value = scope;
+  }
+
+  function setBy(next: By, r?: { from: string; to: string }) {
+    if (next === by) return;
+    stop();
+    const hours = (b: By) => b === "hour" || b === "quarter";
+    const at = r && slot >= 0 ? (by === "week" ? addDays(r.from, 7 * slot) : by === "day" ? addDays(r.from, slot) : "") : "";
+    if (by === "week") wantWeek = at;
+    if (hours(next) && !hours(by)) scope = at ? `${by}:${at}` : "";
+    // Hours and quarters keep their place, the rest starts anew.
+    if (hours(next) && hours(by)) slot = slot < 0 ? -1 : next === "quarter" ? slot * 4 : Math.floor(slot / 4);
+    else slot = -1;
+    by = next;
+    showBy();
+    redraw();
+  }
+  function showBy() {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-slice button")) {
+      b.classList.toggle("on", b.dataset.by === by);
+      b.setAttribute("aria-pressed", String(b.dataset.by === by));
+      const off = (b.dataset.by === "quarter" && mode !== "dwell") || (shownData === "demo" && (b.dataset.by === "week" || b.dataset.by === "day"));
+      b.disabled = off;
+      b.title = off ? t(b.dataset.by === "quarter" ? "dash.slice.streets" : "dash.slice.demo") : "";
+    }
+    $("ctl-slot").hidden = by === "period" || !sliced();
+  }
+  const sliced = () => mode === "dwell" || mode === "hexes" || mode === "ratings";
+
+  /** Only known for something coarser than the slice. */
+  const TINT = "#ecd3a4";
+  function legendRamp(max: string, tint: boolean) {
     const legend = $("map-legend");
+    const sw = (c: string, gap = false) => Object.assign(document.createElement("span"), { className: "sw", style: `background:${c}${gap ? ";margin-left:12px" : ""}` });
     legend.replaceChildren();
-    if (max) {
-      legend.append(t("dash.legend.low"));
-      for (const c of RAMP) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${c}` }));
-      legend.append(t("dash.legend.high", { max: fmt.format(max) + (what ? ` ${what}` : "") }));
-    }
-    const grey = Object.assign(document.createElement("span"), { className: "sw", style: `background:#c3c2b7${max ? ";margin-left:12px" : ""}` });
-    legend.append(grey, t("dash.legend.below", { k: s!.k }));
-    if (dayOnly) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${DAY_ONLY};margin-left:12px` }), t("dash.legend.dayonly"));
+    if (max) legend.append(t("dash.legend.low"), ...RAMP.map((c) => sw(c)), t("dash.legend.high", { max }));
+    if (tint) legend.append(sw(TINT, !!max), t("dash.legend.coarser"));
+    legend.append(sw("#c3c2b7", !!max || tint), t("dash.legend.below", { k: s!.k }));
   }
 
-  function drawDwell() {
-    for (const id of shown) map.removeFeatureState({ source: "edges", id });
-    shown.clear();
-    edgeVal.clear();
-    if (!s) return;
-    // Whole day: totals. One hour: same scale for all hours so the replay compares.
-    const rows: [number, number, number, number][] = hour < 0 ? s.dwell : s.hourly_edges.filter((r) => r[1] === hour).map(([e, , p]) => [e, p, -1, 0]);
-    const { breaks, max } = quantileBreaks(hour < 0 ? s.dwell.map((d) => d[1]) : s.hourly_edges.map((d) => d[2]));
-    for (const [edge, persons, dwell, hot] of rows) {
-      edgeVal.set(edge, [persons, dwell, hot]);
-      shown.add(edge);
-      map.setFeatureState({ source: "edges", id: edge }, { color: RAMP[breaks.filter((b) => persons > b).length] });
+  /** Tooltip of a segment or hexagon: the slice, then what is only known coarser.
+   * Hexagons carry up to 10 min of noise per row (`HEX_DWELL_NOISE_S`), also where no hotspot was. */
+  function cellLines(c: Cell) {
+    const r = { from: cellsFrom };
+    const lines = c.solid ? [t("dash.dwell.time", { v: dur(c.d) }) + (c.hot >= (mode === "hexes" ? 1200 : 30) ? ` · ${t("dash.dwell.hot", { v: dur(c.hot) })}` : "")] : [t("dash.only.head")];
+    for (const [, h, span, first, n, d] of [...c.coarse].sort((a, b) => a[2] - b[2])) {
+      const start = addDays(r.from, first);
+      const when =
+        span < 86_400
+          ? hourRange(h)
+          : span < 7 * 86_400
+            ? n === 1 ? dayLabel(start) : t("dash.only.days", { n, count: n })
+            : n === 1 ? weekText(start) : t("dash.only.weeks", { n, count: n });
+      lines.push(`${c.solid ? "+ " : ""}${t(span < 86_400 ? "dash.only.hour" : span < 7 * 86_400 ? "dash.only.day" : "dash.only.week", { v: dur(d), when })}`);
     }
-    // One hour: segments known only as a day total may have had people now too.
-    let dayOnly = 0;
-    if (hour >= 0 && (s.suppressed.hours ?? []).includes(hour))
-      for (const [edge, persons] of s.day_only_edges ?? []) {
-        if (shown.has(edge)) continue;
-        dayOnly++;
-        edgeVal.set(edge, [persons, -2, 0]);
-        shown.add(edge);
-        map.setFeatureState({ source: "edges", id: edge }, { color: DAY_ONLY });
-      }
-    $("hour-label").textContent = hourText(hour);
-    $<HTMLInputElement>("hour").value = String(hour);
-    $("map-title").textContent = t("dash.map.dwell.title");
-    $("map-caption").textContent =
-      (hour < 0 ? t("dash.map.dwell.day") : t("dash.map.dwell.hour", { h: hour, h2: hour + 1 })) +
-      " " +
-      t("dash.map.dwell.rule", { k: s.k }) +
-      (dayOnly ? " " + t("dash.map.dayonly", { n: fmt.format(dayOnly), count: dayOnly, k: s.k }) : "");
-    if (max || dayOnly) legendRamp(max, "", dayOnly > 0);
-    else $("map-legend").replaceChildren(t("dash.empty"));
+    return lines;
   }
+  let cellsFrom = "2000-01-01";
 
-  function drawHexes() {
+  /** Streets and hexagons: solid what is known in the slice, pale what is only known coarser. */
+  function drawCells(r: Slices) {
     if (!s) return;
-    const h = s.hexes?.[hexRes];
-    const cells = h?.cells.features ?? [];
-    // Whole day: totals. One hour: same scale for all hours so the replay compares.
-    const perHour = new Map<number, number>();
-    if (hour >= 0) for (const [i, hr, p] of h?.hourly ?? []) if (hr === hour) perHour.set(i, p);
-    const { breaks, max } = quantileBreaks(hour < 0 ? cells.map((f) => f.properties.persons) : (h?.hourly ?? []).map((r) => r[2]));
-    let dayOnly = 0;
-    const dropHour = hour >= 0 && (h?.dropped_hours ?? []).includes(hour);
-    const features = cells.flatMap((f, i) => {
-      const v = hour < 0 ? f.properties.persons : perHour.get(i);
-      const day = f.properties.day_only ?? 0;
-      if (!v && dropHour && day > 0) {
-        dayOnly++;
-        return [{ ...f, properties: { v: day, d: 0, h: 0, c: DAY_ONLY, day: true } }];
+    showSlots(r, (v: [number, number, number, number]) => v[2]);
+    cellsFrom = r.from;
+    const at = (i: number) => (mode === "dwell" ? (r.ids[i] as number) : i);
+    cellOf = new Map();
+    for (const [i, sl, d, hot] of r.values) if (sl === slot) cellOf.set(at(i), { d, hot, solid: true, coarse: [] });
+    // Leftovers of a day or week can only lie where something fell below k.
+    const hour = by === "quarter" ? Math.floor(slot / 4) : slot;
+    const fell = by === "period" ? r.dropped.length > 0 : r.dropped.includes(hour);
+    let pale = 0;
+    for (const c of r.coarse) {
+      const [i, h, span, first] = c;
+      if (h >= 0 ? h !== hour : !fell) continue;
+      if (by === "day" && (slot < first || slot >= first + span / 86_400)) continue;
+      const cell = cellOf.get(at(i));
+      if (cell) {
+        cell.coarse.push(c);
+        continue;
       }
-      if (!v) return [];
-      const c = RAMP[breaks.filter((b) => v > b).length];
-      return [{ ...f, properties: { v, d: f.properties.dwell_s, h: f.properties.hotspot_dwell_s ?? 0, c } }];
-    });
-    (map.getSource("hexes") as maplibregl.GeoJSONSource).setData({ type: "FeatureCollection", features });
-    $("hour-label").textContent = hourText(hour);
-    $<HTMLInputElement>("hour").value = String(hour);
-    $("map-title").textContent = t("dash.map.hexes.title");
-    const share = h && h.kept + h.dropped > 0 ? pct.format(h.kept / (h.kept + h.dropped)) : "–";
+      pale++;
+      cellOf.set(at(i), { d: 0, hot: 0, solid: false, coarse: [c] });
+    }
+    // One scale for all slices, so stepping through them compares.
+    const { breaks, max } = quantileBreaks(r.values.map((v) => v[2]));
+    const color = (c: Cell) => (c.solid ? RAMP[breaks.filter((b) => c.d > b).length] : TINT);
+    if (mode === "dwell") {
+      for (const id of shown) map.removeFeatureState({ source: "edges", id });
+      shown.clear();
+      for (const [id, c] of cellOf) {
+        shown.add(id);
+        map.setFeatureState({ source: "edges", id }, { color: color(c) });
+      }
+    } else
+      (map.getSource("hexes") as maplibregl.GeoJSONSource).setData({
+        type: "FeatureCollection",
+        features: [...cellOf].map(([i, c]) => ({ type: "Feature", properties: { i, c: color(c) }, geometry: { type: "Polygon", coordinates: [r.rings[i]] } })),
+      });
     const size = hexSize(hexRes);
-    $("map-caption").textContent =
-      (hour < 0 ? t("dash.map.hexes.day", { size }) : t("dash.map.hexes.hour", { h: hour, h2: hour + 1, size })) +
-      " " +
-      t("dash.map.hexes.rule", { k: s.k, share }) +
-      (dayOnly ? " " + t("dash.map.dayonly", { n: fmt.format(dayOnly), count: dayOnly, k: s.k }) : "");
-    if (max || dayOnly) legendRamp(max, "", dayOnly > 0);
+    const share = r.kept + r.missed > 0 ? pct.format(r.kept / (r.kept + r.missed)) : "–";
+    const when = whenText(r);
+    $("map-title").textContent = t(mode === "dwell" ? "dash.map.dwell.title" : "dash.map.hexes.title");
+    $("map-caption").textContent = [
+      mode === "dwell" ? t("dash.map.dwell.what", { when }) : t("dash.map.hexes.what", { when, size }),
+      ...r.early.map((d) => t("dash.map.early", { range: weekText(addDays(r.from, d)) })),
+      pale ? t("dash.map.coarser", { n: fmt.format(pale), count: pale, k: r.k }) : "",
+      mode === "dwell" ? t("dash.map.dwell.rule", { k: r.k }) : t("dash.map.hexes.rule", { k: r.k, share }),
+    ]
+      .filter(Boolean)
+      .map(oneStop)
+      .join(" ");
+    if (r.values.length || pale) legendRamp(r.values.length ? dur(max) : "", pale > 0);
     else $("map-legend").replaceChildren(t("dash.empty"));
   }
 
   // Ratings per place: total and per category, plus the nearest zone as a name.
   type Place = { node: number; total: number; by: Map<string, number>; zone: string | null };
-  // Map: places of the chosen hour (or the whole day); list and table: whole day.
+  // Map: places of the chosen slice, and of all days asked for; list and table: the period.
   let placeOf = new Map<number, Place>();
+  let placesAll = new Map<number, Place>();
   let placesDay = new Map<number, Place>();
   function places(rows: [number, string, number][]) {
     const out = new Map<number, Place>();
@@ -1364,7 +1542,7 @@ async function main() {
   }
   // Same count, same size in every period (area ~ ratings; capped so one busy place stays readable).
   const ratingRadius = (n: number) => Math.min(24, Math.max(5, 2.5 * Math.sqrt(n)));
-  // Frame the rated places (whole day); none: the segments with data.
+  // Frame the rated places (whole period); none: the segments with data.
   function fitRated() {
     const pts = [...placesDay.keys()].map((n) => nodePos.get(n)).filter((p): p is [number, number] => !!p);
     if (!pts.length) {
@@ -1377,26 +1555,32 @@ async function main() {
   }
   const shareColor = (share: number) => RAMP[SHARE_BREAKS.filter((b) => share > b).length];
 
-  function drawRatings() {
+  function drawRatings(r: RatingSlices) {
     if (!s) return;
-    placeOf = hour < 0 ? placesDay : places(s.perception_hourly.filter((r) => r[2] === hour).map(([n, c, , k]) => [n, c, k]));
-    const features = [...placeOf.values()].flatMap((p) => {
+    showSlots(r, (v: [number, number, string, number]) => v[3]);
+    morePlaces = r.places;
+    placeOf = places(r.values.filter((v) => v[1] === slot).map(([n, , c, k]) => [n, c, k]));
+    placesAll = places(r.coarse);
+    // Pale: enough ratings over all days asked for, too few in this slice.
+    const pale = [...placesAll.values()].filter((p) => !placeOf.has(p.node));
+    const features = [...pale, ...placeOf.values()].flatMap((p) => {
       const pos = nodePos.get(p.node);
       if (!pos) return [];
-      const share = (p.by.get(cat) ?? 0) / p.total;
-      const c = shareColor(share);
-      return [{ type: "Feature" as const, properties: { node: p.node, c, r: ratingRadius(p.total) }, geometry: { type: "Point" as const, coordinates: pos } }];
+      const solid = placeOf.has(p.node);
+      const c = solid ? shareColor((p.by.get(cat) ?? 0) / p.total) : TINT;
+      return [{ type: "Feature" as const, properties: { node: p.node, c, r: solid ? ratingRadius(p.total) : 5 }, geometry: { type: "Point" as const, coordinates: pos } }];
     });
     (map.getSource("ratings") as maplibregl.GeoJSONSource).setData({ type: "FeatureCollection", features });
     $("map-title").textContent = t("dash.map.ratings.title");
-    $("hour-label").textContent = hourText(hour);
-    $<HTMLInputElement>("hour").value = String(hour);
-    const vars = { cat: catLabel(cat), min: s.min_ratings, n: fmt.format(placeOf.size), h: hour, h2: hour + 1 };
-    $("map-caption").textContent = hour < 0 ? t("dash.map.ratings.day", vars) : t("dash.map.ratings.hour", vars);
+    $("map-caption").textContent = oneStop(
+      t("dash.map.ratings.what", { cat: catLabel(cat), when: whenText(r), min: r.min_ratings, n: fmt.format(placeOf.size) }) +
+      (pale.length ? " " + t("dash.map.ratings.coarser", { n: fmt.format(pale.length), count: pale.length, when: scopeText() }) : ""),
+    );
     const legend = $("map-legend");
     legend.replaceChildren(pct.format(0));
     for (const c of RAMP) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${c}` }));
     legend.append(pct.format(1));
+    if (pale.length) legend.append(Object.assign(document.createElement("span"), { className: "sw", style: `background:${TINT};margin-left:12px` }), t("dash.legend.coarser"));
     drawPlaces();
     drawRatingHours();
   }
@@ -1582,7 +1766,12 @@ async function main() {
       b.classList.toggle("on", b.dataset.mode === m);
       b.setAttribute("aria-selected", String(b.dataset.mode === m));
     }
-    $("ctl-dwell").hidden = m === "flows" || m === "areas" || m === "live";
+    $("ctl-slice").hidden = !sliced();
+    if (m !== "dwell" && by === "quarter") {
+      slot = slot < 0 ? -1 : Math.floor(slot / 4);
+      by = "hour";
+    }
+    showBy();
     map.setLayoutProperty("areas", "visibility", m === "areas" ? "visible" : "none");
     showPlaces();
     $("ctl-hex").hidden = m !== "hexes";
@@ -1597,9 +1786,9 @@ async function main() {
     redraw();
   }
   const redraw = () =>
-    mode === "dwell" ? drawDwell() : mode === "hexes" ? drawHexes() : mode === "ratings" ? drawRatings() : mode === "areas" ? drawAreas() : mode === "live" ? drawLive() : drawFlows();
+    sliced() ? void drawSliced() : mode === "areas" ? drawAreas() : mode === "live" ? drawLive() : drawFlows();
 
-  // Replay: step through all 24 hours; empty hours show an empty map.
+  // Replay: step through the slices; empty ones show an empty map.
   function stop() {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
@@ -1608,9 +1797,8 @@ async function main() {
   }
   $("play").addEventListener("click", () => {
     if (timer !== undefined) return stop();
-    if (!s?.hourly_edges.length) return;
     const step = () => {
-      hour = (hour + 1) % 24;
+      slot = (slot + 1) % (Number($<HTMLInputElement>("slot").max) + 1);
       redraw();
     };
     step();
@@ -1618,23 +1806,34 @@ async function main() {
     $("play").textContent = "❚❚";
     $("play").setAttribute("aria-label", t("dash.pause"));
   });
-  $("hour").addEventListener("input", () => {
+  $("slot").addEventListener("input", () => {
     stop();
-    hour = Number($<HTMLInputElement>("hour").value);
+    slot = Number($<HTMLInputElement>("slot").value);
     redraw();
   });
+  $("scope").addEventListener("change", () => {
+    stop();
+    scope = $<HTMLSelectElement>("scope").value;
+    redraw();
+  });
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-slice button"))
+    b.addEventListener("click", async () => {
+      const layer = mode === "hexes" ? hexRes : mode === "dwell" ? "streets" : "ratings";
+      const dated = by === "week" || by === "day";
+      setBy(b.dataset.by as By, (dated && (await fetchSlices(by, layer, ""))) || undefined);
+    });
   for (const b of document.querySelectorAll<HTMLButtonElement>(".tabs button")) b.addEventListener("click", () => setMode(b.dataset.mode as Mode));
   for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-hex button"))
     b.addEventListener("click", () => {
       hexRes = b.dataset.res!;
       for (const o of document.querySelectorAll<HTMLButtonElement>("#ctl-hex button")) o.classList.toggle("on", o === b);
-      drawHexes();
+      redraw();
     });
   for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-ratings button"))
     b.addEventListener("click", () => {
       cat = b.dataset.cat!;
       for (const o of document.querySelectorAll<HTMLButtonElement>("#ctl-ratings button")) o.classList.toggle("on", o === b);
-      drawRatings();
+      redraw();
     });
 
   // Demo: the synthetic rows of the server's demo day instead of a period.
@@ -1678,9 +1877,12 @@ async function main() {
     const notice = $("notice");
     $<HTMLSelectElement>("days").disabled = data === "demo";
     document.body.style.opacity = "0.6";
-    const [res, ares] = await Promise.all([
+    slicesOf.clear();
+    sliceSeq++;
+    const [res, ares, days] = await Promise.all([
       fetch(`/api/analytics?${query()}`, { headers: authHeaders(token) }),
       fetch(`/api/areas?${query()}`, { headers: authHeaders(token) }).catch(() => null),
+      fetchSlices("period", "streets", ""),
     ]);
     const body = res.ok ? await res.json() : null;
     const areas: Areas = ares?.ok ? await ares.json().catch(() => NO_AREAS) : NO_AREAS;
@@ -1693,7 +1895,6 @@ async function main() {
       s = EMPTY;
       ar = NO_AREAS;
       shownData = data;
-      $<HTMLButtonElement>("play").disabled = true;
       render();
       notice.textContent = res.status === 401 ? t("dash.load.denied") : t("dash.load.failed");
       notice.hidden = false;
@@ -1702,7 +1903,14 @@ async function main() {
     stop();
     s = body as Summary;
     shownData = data;
-    $<HTMLButtonElement>("play").disabled = !s.hourly_edges.length;
+    range = days && { from: days.from, to: days.to };
+    // The demo is one day; days outside a new period are let go.
+    if (data === "demo" && (by === "week" || by === "day")) by = "period";
+    const at = scopeDay();
+    if (scope && (data === "demo" || !range || at >= range.to || (scope.startsWith("week:") ? addDays(at, 7) : addDays(at, 1)) <= range.from)) scope = "";
+    if (by === "week" || by === "day") slot = -1;
+    wantWeek = "";
+    showBy();
     render();
     // Frame what has data (once per load): rated places in the ratings view, else the segments.
     if (mode === "ratings") fitRated();
@@ -1734,14 +1942,13 @@ async function main() {
             : t("dash.notice.all") + released;
 
     // Tiles
-    const personQ = d.dwell.reduce((a, x) => a + x[1], 0);
     const dwellH = d.dwell.reduce((a, x) => a + x[2], 0) / 3600;
     const hotH = d.dwell.reduce((a, x) => a + (x[3] ?? 0), 0) / 3600;
     const act = d.experiment.find((e) => e.active);
     const ctl = d.experiment.find((e) => !e.active);
     const rate = (e?: { nearby: number; reached_nearby: number }) => (e && e.nearby ? e.reached_nearby / e.nearby : 0);
     $("tiles").replaceChildren(
-      tile(t("dash.tile.pq"), fmt.format(personQ), t("dash.tile.pq.note", { n: fmt.format(d.dwell.length) })),
+      tile(t("dash.tile.segments"), fmt.format(d.dwell.length), t("dash.tile.segments.note", { k: d.k })),
       tile(
         t("dash.tile.dwell"),
         t("dash.tile.dwell.value", { h: fmt.format(Math.round(dwellH)) }),
@@ -1765,13 +1972,13 @@ async function main() {
     drawReport();
 
     // Hourly
-    const byHour = new Map(d.hourly);
+    const byHour = new Map(d.hourly.map(([h, , sec]) => [h, sec / 3600]));
     columns(
       $("hourly"),
       Array.from({ length: 24 }, (_, h) => ({
         label: `${h}`,
         value: byHour.get(h) ?? 0,
-        tip: t("dash.pq", { n: fmt.format(byHour.get(h) ?? 0), count: byHour.get(h) ?? 0 }),
+        tip: t("dash.tile.dwell.value", { h: hours1(byHour.get(h) ?? 0) }),
         tipLabel: hourRange(h),
       })),
       { every: 3 },
@@ -1917,7 +2124,7 @@ async function main() {
 
     // Tables
     $("tables").replaceChildren(
-      table(t("dash.t.hourly"), [t("dash.hour"), t("dash.tile.pq")], Array.from({ length: 24 }, (_, h) => [hourRange(h), byHour.get(h) ?? 0])),
+      table(t("dash.t.hourly"), [t("dash.hour"), t("dash.t.hours")], Array.from({ length: 24 }, (_, h) => [hourRange(h), hours1(byHour.get(h) ?? 0)])),
       table(
         t("dash.t.places"),
         [t("dash.t.place"), t("dash.t.ratings"), ...CATS.map(catLabel)],

@@ -573,7 +573,7 @@ pub(crate) fn noisy(col: &str, key: &str) -> String {
 }
 
 /// `col` (seconds of `persons`) scaled like the noisy person count.
-fn scaled(col: &str, persons: &str, noisy_persons: &str) -> String {
+pub(crate) fn scaled(col: &str, persons: &str, noisy_persons: &str) -> String {
     format!("round({col}::numeric * {noisy_persons} / {persons})")
 }
 
@@ -596,7 +596,7 @@ pub(crate) fn hex_seconds(col: &str) -> String {
 
 /// Row keys for [`noisy`]; `t` is a table alias prefix like `"d."` or `""`.
 /// Pooled leftovers add their span, so window rows keep their noise.
-fn dwell_key(t: &str) -> String {
+pub(crate) fn dwell_key(t: &str) -> String {
     format!(
         "'d|' || {t}region || '|' || {t}synthetic || '|' || {t}edge_id || '|' || \
          extract(epoch FROM {t}window_start)::bigint || \
@@ -705,13 +705,19 @@ const TODAY_DATE: &str = "(now() AT TIME ZONE current_setting('TimeZone'))::date
 
 /// The session's time zone = the region's (`geo.regions.timezone`), so local
 /// hours and days follow the region.
-fn set_region_tz(c: &mut Client, region: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) fn set_region_tz(c: &mut Client, region: &str) -> Result<(), Box<dyn Error>> {
     c.execute(
         "SELECT set_config('TimeZone', coalesce( \
            (SELECT timezone FROM geo.regions WHERE slug = $1), 'Europe/Berlin'), false)",
         &[&region],
     )?;
     Ok(())
+}
+
+/// End of a row of `span` seconds from `col`: pooled days and weeks are local
+/// ones, 23 or 25 hours around a clock change.
+pub(crate) fn row_end(col: &str, span: &str) -> String {
+    format!("({col} + make_interval(days => {span} / 86400, secs => {span} % 86400))")
 }
 
 impl Period {
@@ -759,16 +765,32 @@ impl Period {
         }
     }
 
-    /// [`Period::ts`] for rows that span `span` seconds (dwell, hexes, places):
-    /// a single day takes only rows that lie inside it, so a pooled week (it
-    /// starts on Monday) doesn't show as that day.
+    /// [`Period::ts`] for rows that span `span` seconds (dwell, hexes, places).
+    /// A single day takes only rows that lie inside it. The last n days also
+    /// take a pooled week that began before them and ended in them (else the
+    /// "last 7 days" would show a week on Mondays only), but nothing longer
+    /// than the period.
     fn rows(&self, col: &str, span: &str, released: bool) -> String {
+        let end = row_end(col, span);
         match self {
             Period::Day(_) => format!(
-                "{} AND {col} + make_interval(secs => {span}) <= ($2::text::date + 1)::timestamptz",
+                "{} AND {end} <= ($2::text::date + 1)::timestamptz",
                 self.ts(col, released)
             ),
-            Period::Days(_) => self.ts(col, released),
+            Period::Days(_) => {
+                let (from, to) = if released {
+                    (
+                        format!("({TODAY_DATE} - $2::text::int)::timestamptz"),
+                        format!(" AND {col} < {TODAY}"),
+                    )
+                } else {
+                    (
+                        "now() - make_interval(days => $2::text::int)".into(),
+                        String::new(),
+                    )
+                };
+                format!("{end} > {from}{to} AND {span} <= $2::text::int * 86400")
+            }
         }
     }
 
@@ -836,14 +858,15 @@ pub fn analytics_summary(
     let hourly: Vec<_> = c
         .query(
             &format!(
-                "SELECT extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int, sum({persons})::bigint \
+                "SELECT extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int, sum({persons})::bigint, sum({})::bigint \
                  FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s < 86400 \
-                 GROUP BY 1 ORDER BY 1"
+                 GROUP BY 1 ORDER BY 1",
+                scaled("dwell_s", "persons", &persons)
             ),
             &[&region, &p, &synthetic],
         )?
         .iter()
-        .map(|r| json!([r.get::<_, i32>(0), r.get::<_, i64>(1)]))
+        .map(|r| json!([r.get::<_, i32>(0), r.get::<_, i64>(1), r.get::<_, i64>(2)]))
         .collect();
     let perception: Vec<_> = c
         .query(
@@ -872,29 +895,6 @@ pub fn analytics_summary(
     const LOCAL_HOUR: &str =
         "extract(hour FROM ((day + make_interval(hours => hour)) AT TIME ZONE 'UTC') \
          AT TIME ZONE current_setting('TimeZone'))::int";
-    let perception_hourly: Vec<_> = c
-        .query(
-            &format!(
-                "SELECT node_id, category, h, n FROM ( \
-                   SELECT node_id, category, {LOCAL_HOUR} h, sum(count)::bigint n, \
-                          sum(sum(count)) OVER (PARTITION BY node_id, {LOCAL_HOUR}) total \
-                   FROM analytics.perception \
-                   WHERE region = $1 AND {} AND synthetic = ANY($3) AND category !~ '^[#q]' AND hour >= 0 \
-                   GROUP BY node_id, category, h) t WHERE total >= {MIN_RATINGS}",
-                period.date("day", rel)
-            ),
-            &[&region, &p, &synthetic],
-        )?
-        .iter()
-        .map(|r| {
-            json!([
-                r.get::<_, i64>(0),
-                r.get::<_, String>(1),
-                r.get::<_, i32>(2),
-                r.get::<_, i64>(3)
-            ])
-        })
-        .collect();
     let perception_by_hour: Vec<_> = c
         .query(
             &format!(
@@ -953,29 +953,6 @@ pub fn analytics_summary(
                    "inside": r.get::<_, i64>(2), "left": r.get::<_, i64>(3),
                    "nearby": r.get::<_, i64>(4), "entered": r.get::<_, i64>(5)})
         })
-        .collect();
-    let hourly_edges: Vec<_> = c
-        .query(
-            &format!(
-                "SELECT edge_id, extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int, sum({persons})::bigint \
-                 FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s < 86400 GROUP BY 1, 2"
-            ),
-            &[&region, &p, &synthetic],
-        )?
-        .iter()
-        .map(|r| json!([r.get::<_, i64>(0), r.get::<_, i32>(1), r.get::<_, i64>(2)]))
-        .collect();
-    // Pooled day leftovers: in the totals, in no hour.
-    let day_only_edges: Vec<_> = c
-        .query(
-            &format!(
-                "SELECT edge_id, sum({persons})::bigint \
-                 FROM analytics.dwell WHERE region = $1 AND {dwin} AND synthetic = ANY($3) AND span_s >= 86400 GROUP BY 1"
-            ),
-            &[&region, &p, &synthetic],
-        )?
-        .iter()
-        .map(|r| json!([r.get::<_, i64>(0), r.get::<_, i64>(1)]))
         .collect();
     let zones: Vec<_> = c
         .query("SELECT id, name, lat, lon, focus, coalesce(radius_m, 400)::float8 FROM geo.zones WHERE region = $1 ORDER BY id", &[&region])?
@@ -1051,19 +1028,6 @@ pub fn analytics_summary(
         ),
         &[&region, &p, &synthetic],
     )?;
-    // Local hours in which segments fell below k: only there can day leftovers lie.
-    let dropped_hours: Vec<i32> = c
-        .query(
-            &format!(
-                "SELECT DISTINCT extract(hour FROM window_start AT TIME ZONE current_setting('TimeZone'))::int \
-                 FROM analytics.suppressed WHERE region = $1 AND {win} AND synthetic = ANY($3) AND dropped > 0 ORDER BY 1"
-            ),
-            &[&region, &p, &synthetic],
-        )?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-    let hexes = hex_summary(&mut c, region, period, synthetic)?;
     // Positions of rated places and the extent of segments with data, so the
     // dashboard needs no whole graph (a city loads by tiles).
     let ids = |rows: &[serde_json::Value]| -> Vec<i64> {
@@ -1149,13 +1113,13 @@ pub fn analytics_summary(
     };
     Ok(
         json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "dwell": dwell, "hourly": hourly,
-               "perception": perception, "perception_hourly": perception_hourly,
+               "perception": perception,
                "perception_by_hour": perception_by_hour,
                "experiment": experiment, "crowd": crowd, "min_ratings": MIN_RATINGS,
-               "hourly_edges": hourly_edges, "day_only_edges": day_only_edges, "zones": zones, "flows": flows, "daily": daily,
+               "zones": zones, "flows": flows, "daily": daily,
                "profiles": profiles,
-               "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1), "hours": dropped_hours},
-               "hexes": hexes, "places": places, "dwell_bounds": dwell_bounds }),
+               "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},
+               "places": places, "dwell_bounds": dwell_bounds }),
     )
 }
 
@@ -1298,104 +1262,6 @@ pub fn export(
     }
 }
 
-/// Per H3 resolution: cells as GeoJSON (boundary from the index; id = hex
-/// string, JS can't hold 64-bit ints), totals, persons per local hour, and
-/// kept/dropped cell-hours.
-fn hex_summary(
-    c: &mut Client,
-    region: &str,
-    period: &Period,
-    synthetic: &[bool],
-) -> Result<serde_json::Value, Box<dyn Error>> {
-    // Real data (not only synthetic) is released the day after.
-    let rel = synthetic.contains(&false);
-    use serde_json::json;
-    let p = period.param();
-    let hr = period.ts("hour_start", rel);
-    let hrw = period.rows("hour_start", "span_s", rel);
-    let hp = noisy("persons", HEX_KEY);
-    let mut out = serde_json::Map::new();
-    for res in crate::analytics::HEX_RES {
-        let r = res as i16;
-        let mut index = std::collections::HashMap::new();
-        let mut features = Vec::new();
-        for row in c.query(
-            &format!(
-                "SELECT cell, sum({hp})::bigint, greatest(0, round(sum({})))::bigint, greatest(0, round(sum({})))::bigint, \
-                 coalesce(sum({hp}) FILTER (WHERE span_s >= 86400), 0)::bigint \
-                 FROM analytics.hex_dwell \
-                 WHERE region = $1 AND {hrw} AND synthetic = ANY($3) AND res = $4 GROUP BY cell",
-                hex_seconds("dwell_s"),
-                hex_seconds("hotspot_dwell_s"),
-            ),
-            &[&region, &p, &synthetic, &r],
-        )? {
-            let cell: i64 = row.get(0);
-            let Ok(ci) = h3o::CellIndex::try_from(cell as u64) else {
-                continue;
-            };
-            let mut ring: Vec<[f64; 2]> = ci
-                .boundary()
-                .iter()
-                .map(|ll| [ll.lng(), ll.lat()])
-                .collect();
-            ring.push(ring[0]);
-            index.insert(cell, features.len());
-            features.push(json!({
-                "type": "Feature",
-                "id": features.len(),
-                "properties": {"cell": ci.to_string(), "persons": row.get::<_, i64>(1),
-                               "dwell_s": row.get::<_, i64>(2), "hotspot_dwell_s": row.get::<_, i64>(3),
-                               "day_only": row.get::<_, i64>(4)},
-                "geometry": {"type": "Polygon", "coordinates": [ring]}
-            }));
-        }
-        let hourly: Vec<_> = c
-            .query(
-                &format!(
-                    "SELECT cell, extract(hour FROM hour_start AT TIME ZONE current_setting('TimeZone'))::int, \
-                     sum({hp})::bigint FROM analytics.hex_dwell \
-                     WHERE region = $1 AND {hrw} AND synthetic = ANY($3) AND res = $4 AND span_s < 86400 GROUP BY 1, 2"
-                ),
-                &[&region, &p, &synthetic, &r],
-            )?
-            .iter()
-            .filter_map(|row| {
-                let i = index.get(&row.get::<_, i64>(0))?;
-                Some(json!([i, row.get::<_, i32>(1), row.get::<_, i64>(2)]))
-            })
-            .collect();
-        let sup = c.query_one(
-            &format!(
-                "SELECT coalesce(sum(kept), 0)::bigint, coalesce(sum(dropped), 0)::bigint \
-                 FROM analytics.hex_suppressed \
-                 WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4"
-            ),
-            &[&region, &p, &synthetic, &r],
-        )?;
-        let dropped_hours: Vec<i32> = c
-            .query(
-                &format!(
-                    "SELECT DISTINCT extract(hour FROM hour_start AT TIME ZONE current_setting('TimeZone'))::int \
-                     FROM analytics.hex_suppressed \
-                     WHERE region = $1 AND {hr} AND synthetic = ANY($3) AND res = $4 AND dropped > 0 ORDER BY 1"
-                ),
-                &[&region, &p, &synthetic, &r],
-            )?
-            .iter()
-            .map(|r| r.get(0))
-            .collect();
-        out.insert(
-            res.to_string(),
-            json!({"cells": {"type": "FeatureCollection", "features": features},
-                   "hourly": hourly,
-                   "kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1),
-                   "dropped_hours": dropped_hours}),
-        );
-    }
-    Ok(serde_json::Value::Object(out))
-}
-
 #[cfg(test)]
 mod tests {
     use super::Period;
@@ -1406,6 +1272,16 @@ mod tests {
         assert!(Period::day("2025-12-6").is_none());
         assert!(Period::day("2025/12/06").is_none());
         assert!(Period::day("x025-12-06").is_none());
+    }
+
+    #[test]
+    fn a_week_counts_in_the_days_it_ended_in() {
+        let w = Period::Days(7).rows("t", "span_s", true);
+        assert!(
+            w.starts_with("(t + make_interval("),
+            "overlap, not start: {w}"
+        );
+        assert!(w.contains("span_s <= $2::text::int * 86400"));
     }
 
     #[test]
