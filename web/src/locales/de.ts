@@ -781,7 +781,7 @@ export const de = {
   "dash.map.early": "Enthält Wochenwerte der Woche {range}, die vor dem Zeitraum begann.",
   "dash.map.dwell.what": "Verweildauer aller Spielenden zusammen je Straßenabschnitt, {when}.",
   "dash.map.hexes.what": "Verweildauer aller Spielenden zusammen je Sechseck (H3, Kantenlänge {size}), {when}.",
-  "dash.map.ratings.what": "Anteil der Bewertungen an einem Ort, die „{cat}“ sagen, {when}. Kreisfläche = Zahl der Bewertungen dort. Nur Fokusorte, an denen mindestens {min} Personen in dieser Zeitscheibe bewertet haben ({n} Orte).",
+  "dash.map.ratings.what": "Anteil der Bewertungen an einem Ort, die „{cat}“ sagen, {when}. Kreisfläche = Zahl der Bewertungen dort. Nur Orte, an denen mindestens {min} Personen in dieser Zeitscheibe bewertet haben ({n} Orte).",
   "dash.map.ratings.coarser": "[one]Blass: {n} Ort mit genug Bewertungen nur über {when}.[other]Blass: {n} Orte mit genug Bewertungen nur über {when}.",
   "dash.tile.segments": "Straßenabschnitte mit Daten",
   "dash.tile.segments.note": "mit mindestens k = {k} Personen je Zeitscheibe",

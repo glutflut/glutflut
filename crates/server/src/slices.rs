@@ -312,7 +312,7 @@ fn ring(cell: i64) -> Value {
     json!(r)
 }
 
-/// Ratings per focus place, persons per category: `values` `[place, slot,
+/// Ratings per zone, persons per category: `values` `[place, slot,
 /// category, n]`, `coarse` `[place, hour or -1, span s, first day as offset,
 /// rows, category, n]`. Every row has `MIN_RATERS` persons.
 fn ratings(

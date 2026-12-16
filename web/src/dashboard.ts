@@ -27,7 +27,7 @@ interface Summary {
   dwell: [number, number, number, number][];
   /** [local hour, persons per row summed, dwell s]; without what is only known per day or week. */
   hourly: [number, number, number][];
-  /** [focus place, category, persons]; a place counts from min_ratings persons on. */
+  /** [zone, category, persons]; a place counts from min_ratings persons on. */
   perception: [string, string, number][];
   /** [local hour, category, n] over the places known by the hour. */
   perception_by_hour: [number, string, number][];
@@ -94,7 +94,7 @@ interface Slices {
   rings: [number, number][][];
 }
 type Coarse = [number, number, number, number, number, number];
-/** The same for ratings: [focus place, slot, category, n]; coarse: [place, -1, span s, first day, rows, category, n]. */
+/** The same for ratings: [zone, slot, category, n]; coarse: [place, -1, span s, first day, rows, category, n]. */
 interface RatingSlices {
   from: string;
   to: string;
@@ -1523,7 +1523,7 @@ async function main() {
     else $("map-legend").replaceChildren(t("dash.empty"));
   }
 
-  // Ratings per focus place: total and per category.
+  // Ratings per zone: total and per category.
   type Place = { id: string; name: string; total: number; by: Map<string, number> };
   // Map: places of the chosen slice, and those only known coarser; list and table: the period.
   let placeOf = new Map<string, Place>();

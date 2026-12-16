@@ -783,7 +783,7 @@ export const es: Dict = {
   "dash.map.early": "Incluye los valores semanales de la semana {range}, que empezó antes del período.",
   "dash.map.dwell.what": "Tiempo de permanencia de todos los jugadores juntos por tramo de calle, {when}.",
   "dash.map.hexes.what": "Tiempo de permanencia de todos los jugadores juntos por hexágono (H3, longitud de arista {size}), {when}.",
-  "dash.map.ratings.what": "Proporción de las valoraciones de un lugar que dicen “{cat}”, {when}. Área del círculo = número de valoraciones allí. Solo lugares observados que valoraron al menos {min} personas en esta franja ({n} lugares).",
+  "dash.map.ratings.what": "Proporción de las valoraciones de un lugar que dicen “{cat}”, {when}. Área del círculo = número de valoraciones allí. Solo lugares que valoraron al menos {min} personas en esta franja ({n} lugares).",
   "dash.map.ratings.coarser": "[one]Pálido: {n} lugar con suficientes valoraciones solo en {when}.[other]Pálido: {n} lugares con suficientes valoraciones solo en {when}.",
   "dash.tile.segments": "Tramos de calle con datos",
   "dash.tile.segments.note": "con al menos k = {k} personas por franja de tiempo",

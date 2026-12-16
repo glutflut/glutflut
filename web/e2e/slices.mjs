@@ -1,7 +1,7 @@
 // Dashboard map by time slice: every slice draws, solid and pale add up, the
 // choice of days carries over. Needs simulated weeks in a test database:
 //   elements-server demo --weeks /tmp/w.jsonl --write --runs 3 --players 80 --day <a Monday>
-// and focus places (geo.zones, focus) for the ratings.
+// and zones (geo.zones) for the ratings.
 //   node e2e/slices.mjs [base] [token] [data] [shots-dir]
 import { chromium } from "playwright";
 import { REGION } from "./where.mjs";
@@ -70,7 +70,7 @@ for (const [name, viewport] of [["wide", { width: 1200, height: 1100 }], ["phone
   check(await p.locator("#ctl-slice [data-by=hour].on").isVisible(), `${name}: ratings fall back to hours`);
   await shot("ratings-hour");
   await by("period");
-  check(/mindestens 3 Personen/.test(await caption()), `${name}: ratings per focus place: ${(await caption()).slice(-110)}`);
+  check(/mindestens 3 Personen/.test(await caption()), `${name}: ratings per place: ${(await caption()).slice(-110)}`);
   const top = (await p.locator("#places text").allTextContents()).join(" ");
   check(/^1\. \D/.test(top) && !/Knoten/.test(top), `${name}: places by name: ${top.slice(0, 60)}`);
   await shot("ratings-period");

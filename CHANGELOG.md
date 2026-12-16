@@ -8,11 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
-- Ratings are stored per focus place (the nearest one around the junction),
+- Ratings are stored per zone (the nearest one around the junction, as for flows),
   not per junction: persons per category, from three different persons on,
   leftovers pooled hour, day, week (`analytics.rating`, migration V42). Before,
   one person's card with three answers passed the threshold. Ratings outside
-  every focus place only feed the mood map, which has its own counters per
+  every zone only feed the mood map, which has its own counters per
   170 m cell now (`analytics.mood_day`, deleted after 8 days; they also hold
   the city's questions). `analytics.perception` is no longer written.
 - Streets: a value in which one person makes up more than half of the time is

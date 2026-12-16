@@ -865,7 +865,7 @@ pub fn analytics_summary(
         .iter()
         .map(|r| json!([r.get::<_, i32>(0), r.get::<_, i64>(1), r.get::<_, i64>(2)]))
         .collect();
-    // Per focus place; every row has `MIN_RATERS` persons already.
+    // Per zone; every row has `MIN_RATERS` persons already.
     let rwin = period.rows("start", "span_s", rel);
     let perception: Vec<_> = c
         .query(
@@ -1196,7 +1196,7 @@ pub fn export(
             Ok(("text/csv; charset=utf-8", out))
         }
         "perception.geojson" => {
-            // Per focus place and span (an hour, or a pooled day or week).
+            // Per zone and span (an hour, or a pooled day or week).
             let row = c.query_one(
                 &format!(
                     "SELECT json_build_object('type', 'FeatureCollection', 'features', coalesce(json_agg(json_build_object( \

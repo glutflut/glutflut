@@ -782,7 +782,7 @@ export const pl: Dict = {
   "dash.map.early": "Zawiera wartości tygodniowe z tygodnia {range}, który zaczął się przed okresem.",
   "dash.map.dwell.what": "Łączny czas przebywania wszystkich graczy na odcinek ulicy, {when}.",
   "dash.map.hexes.what": "Łączny czas przebywania wszystkich graczy na sześciokąt (H3, długość krawędzi {size}), {when}.",
-  "dash.map.ratings.what": "Udział ocen w danym miejscu, które mówią „{cat}”, {when}. Powierzchnia koła = liczba ocen w tym miejscu. Tylko obserwowane miejsca, które w tym przedziale oceniło co najmniej {min} osób ({n}).",
+  "dash.map.ratings.what": "Udział ocen w danym miejscu, które mówią „{cat}”, {when}. Powierzchnia koła = liczba ocen w tym miejscu. Tylko miejsca, które w tym przedziale oceniło co najmniej {min} osób ({n}).",
   "dash.map.ratings.coarser": "[one]Blade: {n} miejsce z wystarczającą liczbą ocen tylko za {when}.[few]Blade: {n} miejsca z wystarczającą liczbą ocen tylko za {when}.[many]Blade: {n} miejsc z wystarczającą liczbą ocen tylko za {when}.[other]Blade: {n} miejsca z wystarczającą liczbą ocen tylko za {when}.",
   "dash.tile.segments": "Odcinki ulic z danymi",
   "dash.tile.segments.note": "z co najmniej k = {k} osobami na przedział czasu",

@@ -782,7 +782,7 @@ export const en: Dict = {
   "dash.map.early": "Includes weekly values of the week of {range}, which began before the period.",
   "dash.map.dwell.what": "Dwell time of all players together per street segment, {when}.",
   "dash.map.hexes.what": "Dwell time of all players together per hexagon (H3, edge length {size}), {when}.",
-  "dash.map.ratings.what": "Share of ratings at a place that say “{cat}”, {when}. Circle area = number of ratings there. Only focus places that at least {min} people rated in this slice ({n} places).",
+  "dash.map.ratings.what": "Share of ratings at a place that say “{cat}”, {when}. Circle area = number of ratings there. Only places that at least {min} people rated in this slice ({n} places).",
   "dash.map.ratings.coarser": "[one]Pale: {n} place with enough ratings only over {when}.[other]Pale: {n} places with enough ratings only over {when}.",
   "dash.tile.segments": "Street segments with data",
   "dash.tile.segments.note": "with at least k = {k} persons per time slice",

@@ -108,7 +108,7 @@ pub enum Row {
         dwell_s: i32,
         hotspot_dwell_s: i32,
     },
-    /// Ratings of a focus place in an hour, or a day or week of leftovers:
+    /// Ratings of a zone in an hour, or a day or week of leftovers:
     /// persons who rated, and persons per category.
     Rating {
         place: String,
@@ -1120,7 +1120,7 @@ enum Spot {
     Edge(i64),
     Hex(u8, u64),
     Place(String),
-    /// Ratings of a focus place.
+    /// Ratings of a zone.
     Rate(String),
 }
 
@@ -1190,7 +1190,7 @@ fn monday(day: i64) -> i64 {
     day - (day + 3).rem_euclid(7)
 }
 
-/// Ratings of a focus place are kept from this many different persons on.
+/// Ratings of a zone are kept from this many different persons on.
 pub const MIN_RATERS: usize = 3;
 
 /// Who rated a place in a span: person -> categories chosen, as bits in the
@@ -1246,9 +1246,9 @@ pub struct Aggregator {
     dwell: HashMap<(i64, i64, bool), Bucket>,
     /// Persons per segment and hour, for the exports.
     street_hours: HashMap<(i64, i64, bool), HashSet<u64>>,
-    /// Ratings per (focus place, start, span, synthetic): hours, then the day.
+    /// Ratings per (zone, start, span, synthetic): hours, then the day.
     rates: HashMap<(String, i64, i32, bool), Raters>,
-    /// Their day leftovers: (focus place, week start, synthetic) -> persons by
+    /// Their day leftovers: (zone, week start, synthetic) -> persons by
     /// [`spot_hash`]. Saved over a stop like `weeks`.
     rate_weeks: HashMap<(String, i64, bool), Raters>,
     /// (mood cell or 0, UTC day, category, synthetic) -> count to add.
@@ -1602,7 +1602,7 @@ impl Aggregator {
     }
 
     /// One answer of a rating card at the junction `at` (ENU), in mood cell
-    /// `cell`: for the nearest focus place around it, and the mood map.
+    /// `cell`: for the nearest zone around it (as for flows), and the mood map.
     pub fn rate(
         &mut self,
         at: Vec2,
@@ -1640,18 +1640,13 @@ impl Aggregator {
         }
         // One place only, also where places overlap: else one minus the other
         // would give the rest.
-        let place = self
-            .focus
-            .iter()
-            .map(|(id, c, r)| (id, c.distance(at), *r))
-            .filter(|(_, d, r)| d <= r)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let place = self.zone(at).map(|i| self.zones[i].0.clone());
         let bit = crate::web::CATEGORIES.iter().position(|c| *c == category);
-        if let (Some((id, ..)), Some(bit)) = (place, bit) {
+        if let (Some(id), Some(bit)) = (place, bit) {
             let hour = (now as i64).div_euclid(3600) * 3600;
             *self
                 .rates
-                .entry((id.clone(), hour, 3600, synthetic))
+                .entry((id, hour, 3600, synthetic))
                 .or_default()
                 .entry(pseudo)
                 .or_default() |= 1 << bit;
@@ -2835,11 +2830,11 @@ mod tests {
     }
 
     #[test]
-    fn ratings_need_three_persons_at_a_focus_place() {
+    fn ratings_need_three_persons_at_a_zone() {
         let (mut a, rx) = agg(3);
-        a.set_focus(vec![
-            ("wide".into(), Vec2::new(0.0, 0.0), 400.0),
-            ("near".into(), Vec2::new(100.0, 0.0), 50.0),
+        a.set_zones(vec![
+            ("wide".into(), Vec2::new(0.0, 0.0), None),
+            ("near".into(), Vec2::new(100.0, 0.0), Some(50.0)),
         ]);
         let (t, at) = (MON + 36_000.0, Vec2::new(90.0, 0.0));
         // One person, three categories, again and again: not three persons.
@@ -2862,7 +2857,7 @@ mod tests {
     #[test]
     fn ratings_wait_in_the_week_over_a_stop() {
         let (mut a, rx) = agg(3);
-        a.set_focus(vec![("z".into(), Vec2::ZERO, 50.0)]);
+        a.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
         for (i, who) in ["a", "b"].iter().enumerate() {
             let p = a.pseudonym(who, MON + 36_000.0);
             a.rate(Vec2::ZERO, 1, "voll", p, true, MON + 36_000.0 + i as f64);
@@ -2875,7 +2870,7 @@ mod tests {
         // "a" again the next day is no third person; "c" is.
         for who in ["a", "c"] {
             let p = b.pseudonym(who, MON + 100_000.0);
-            b.set_focus(vec![("z".into(), Vec2::ZERO, 50.0)]);
+            b.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
             b.rate(Vec2::ZERO, 1, "voll", p, true, MON + 100_000.0);
         }
         b.flush(MON + 7.0 * 86_400.0, false);
