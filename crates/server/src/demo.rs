@@ -472,7 +472,7 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
                         let n = &graph.nodes[w.node];
                         let cell = crate::analytics::mood_cell(n.lat, n.lon);
                         for cat in cats {
-                            agg.rate(n.id, cell, cat, w.t.pseudo, true, now);
+                            agg.rate(g.pos[w.node], cell, cat, w.t.pseudo, true, now);
                         }
                         w.t.last_rate = now;
                         ratings += 1;
@@ -503,7 +503,7 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
     }
 
     // Minimum size: a whole local week through one aggregator, people from a
-    // fixed pool (so the week can count them once), no hotspots, no ratings.
+    // fixed pool (so the week can count them once), no hotspots; ratings only with `--write`.
     let tz: Option<String> = c
         .query_one("SELECT timezone FROM geo.regions WHERE slug = $1", &[&slug])?
         .get(0);
@@ -523,6 +523,8 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         agg.set_focus(focus.clone());
         agg.clock = clock;
         let mut rng = StdRng::seed_from_u64(a.seed);
+        // Ratings draw from their own dice: the size series stays the same.
+        let mut dice = StdRng::seed_from_u64(a.seed ^ 0x7261_7465);
         let pool: Vec<(String, u128)> = (0..((a.players as f64 * a.pool).round().max(1.0)
             as usize))
             .map(|_| {
@@ -560,7 +562,11 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
                     pause: 0.0,
                     following: false,
                     ends: now + exp(&mut rng, sc.session_min_mean * 60.0).max(120.0),
-                    next_rate: f64::INFINITY,
+                    next_rate: if a.write {
+                        now + exp(&mut dice, a.rate_every)
+                    } else {
+                        f64::INFINITY
+                    },
                 });
                 sessions += 1;
             }
@@ -574,6 +580,17 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
             for w in walkers.iter_mut() {
                 step(w, &g, &sc, a, &[], &near_dest, &att_w, &mut rng);
                 agg.observe(&w.t, Vec3::new(w.pos.x, 0.0, w.pos.y), now, false);
+                if now >= w.next_rate {
+                    w.next_rate = now + exp(&mut dice, a.rate_every).max(RATE_COOLDOWN_S);
+                    let near = attractors
+                        .iter()
+                        .any(|&c| c.distance(w.pos) < NEAR_ATTRACTOR_M);
+                    let n = &graph.nodes[w.node];
+                    let cell = crate::analytics::mood_cell(n.lat, n.lon);
+                    for cat in card(&mut dice, near, hour) {
+                        agg.rate(g.pos[w.node], cell, cat, w.t.pseudo, true, now);
+                    }
+                }
             }
             if s % 900 == 0 {
                 agg.flush(now, false);
@@ -710,6 +727,8 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         ("hex_dwell", "hour_start"),
         ("hex_suppressed", "hour_start"),
         ("place_visits", "start"),
+        ("rating", "start"),
+        ("dwell_persons", "hour_start"),
     ] {
         let n = q(
             &mut c,
@@ -720,7 +739,13 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
         )?;
         println!("  analytics.{table}: {n} rows");
     }
-    for table in ["perception", "daily", "daily_profile", "flow_day"] {
+    for table in [
+        "perception",
+        "mood_day",
+        "daily",
+        "daily_profile",
+        "flow_day",
+    ] {
         let n = q(
             &mut c,
             &format!("SELECT count(*) FROM analytics.{table} WHERE {dt}"),
@@ -851,6 +876,8 @@ fn clear_day(
         ("hex_dwell", "hour_start"),
         ("hex_suppressed", "hour_start"),
         ("place_visits", "start"),
+        ("rating", "start"),
+        ("dwell_persons", "hour_start"),
     ] {
         n += tx.execute(
             &format!(
@@ -860,7 +887,13 @@ fn clear_day(
             &[&slug, &from, &to],
         )?;
     }
-    for table in ["perception", "daily", "daily_profile", "flow_day"] {
+    for table in [
+        "perception",
+        "mood_day",
+        "daily",
+        "daily_profile",
+        "flow_day",
+    ] {
         n += tx.execute(
             &format!(
                 "DELETE FROM analytics.{table} WHERE region = $1 AND synthetic \

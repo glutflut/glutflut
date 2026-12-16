@@ -61,19 +61,15 @@ fn load(
 ) -> Result<Value, postgres::Error> {
     let rows = match &demo {
         Some(day) => db.query(
-            "SELECT p.day::text, ST_Y(n.geom), ST_X(n.geom), p.category, sum(p.count)::int8 \
-             FROM analytics.perception p JOIN geo.nodes n ON n.id = p.node_id \
-             WHERE p.region = $1 AND p.synthetic AND p.day = $2::text::date \
-             GROUP BY 1, 2, 3, 4",
+            "SELECT day::text, cell, category, count::int8 FROM analytics.mood_day \
+             WHERE region = $1 AND synthetic AND day = $2::text::date AND cell <> 0",
             &[&slug, day],
         )?,
         None => db.query(
-            "SELECT p.day::text, ST_Y(n.geom), ST_X(n.geom), p.category, sum(p.count)::int8 \
-             FROM analytics.perception p JOIN geo.nodes n ON n.id = p.node_id \
-             WHERE p.region = $1 AND NOT p.synthetic \
-               AND p.day BETWEEN (now() AT TIME ZONE 'UTC')::date - $2::int \
-                             AND (now() AT TIME ZONE 'UTC')::date - 1 \
-             GROUP BY 1, 2, 3, 4",
+            "SELECT day::text, cell, category, count::int8 FROM analytics.mood_day \
+             WHERE region = $1 AND NOT synthetic AND cell <> 0 \
+               AND day BETWEEN (now() AT TIME ZONE 'UTC')::date - $2::int \
+                           AND (now() AT TIME ZONE 'UTC')::date - 1",
             &[&slug, &DAYS],
         )?,
     };
@@ -81,9 +77,9 @@ fn load(
     type Cell = (i64, HashMap<String, i64>);
     let mut days: HashMap<String, HashMap<u64, Cell>> = HashMap::new();
     for r in &rows {
-        let cell = crate::analytics::mood_cell(r.get(1), r.get(2));
+        let cell = r.get::<_, i64>(1) as u64;
         let e = days.entry(r.get(0)).or_default().entry(cell).or_default();
-        let (cat, n): (String, i64) = (r.get(3), r.get(4));
+        let (cat, n): (String, i64) = (r.get(2), r.get(3));
         if cat == crate::analytics::RATERS {
             e.0 += n;
         } else if !cat.starts_with('#') && !cat.starts_with('q') {

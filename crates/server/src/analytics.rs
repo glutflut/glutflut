@@ -108,14 +108,30 @@ pub enum Row {
         dwell_s: i32,
         hotspot_dwell_s: i32,
     },
-    Perception {
-        node: i64,
+    /// Ratings of a focus place in an hour, or a day or week of leftovers:
+    /// persons who rated, and persons per category.
+    Rating {
+        place: String,
+        start: i64,
+        span: i32,
+        synthetic: bool,
+        persons: i32,
+        counts: Vec<(&'static str, i32)>,
+    },
+    /// Daily counter per mood cell (0: the city's questions), to add.
+    Mood {
+        cell: u64,
         day: i64,
-        /// UTC hour of day.
-        hour: i16,
         category: &'static str,
         synthetic: bool,
         add: i32,
+    },
+    /// Distinct persons on a segment in an hour, >= k.
+    DwellPersons {
+        edge: i64,
+        hour: i64,
+        synthetic: bool,
+        persons: i32,
     },
     Intervention {
         node: i64,
@@ -472,8 +488,11 @@ fn write_rows(
 ) -> Result<(), postgres::Error> {
     let (mut d_edge, mut d_win, mut d_syn, mut d_per, mut d_dw, mut d_hot, mut d_span) =
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
-    let (mut p_node, mut p_day, mut p_hour, mut p_cat, mut p_syn, mut p_add) =
-        (vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut r_place, mut r_at, mut r_span, mut r_syn, mut r_per, mut r_cat, mut r_n) =
+        (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut m_cell, mut m_day, mut m_cat, mut m_syn, mut m_add) =
+        (vec![], vec![], vec![], vec![], vec![]);
+    let (mut n_edge, mut n_hour, mut n_syn, mut n_per) = (vec![], vec![], vec![], vec![]);
     let (mut v_site, mut v_slot, mut v_syn, mut v_act, mut v_near, mut v_reach, mut v_rn) =
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut interventions = vec![];
@@ -516,20 +535,47 @@ fn write_rows(
                 d_dw.push(dwell_s);
                 d_hot.push(hotspot_dwell_s);
             }
-            Row::Perception {
-                node,
+            Row::Rating {
+                place,
+                start,
+                span,
+                synthetic,
+                persons,
+                counts,
+            } => {
+                for (category, n) in counts {
+                    r_place.push(place.clone());
+                    r_at.push(start as f64);
+                    r_span.push(span);
+                    r_syn.push(synthetic);
+                    r_per.push(persons);
+                    r_cat.push(category);
+                    r_n.push(n);
+                }
+            }
+            Row::Mood {
+                cell,
                 day,
-                hour,
                 category,
                 synthetic,
                 add,
             } => {
-                p_node.push(node);
-                p_day.push(day as f64);
-                p_hour.push(hour);
-                p_cat.push(category.to_string());
-                p_syn.push(synthetic);
-                p_add.push(add);
+                m_cell.push(cell as i64);
+                m_day.push(day as f64);
+                m_cat.push(category);
+                m_syn.push(synthetic);
+                m_add.push(add);
+            }
+            Row::DwellPersons {
+                edge,
+                hour,
+                synthetic,
+                persons,
+            } => {
+                n_edge.push(edge);
+                n_hour.push(hour as f64);
+                n_syn.push(synthetic);
+                n_per.push(persons);
             }
             Row::Visit {
                 site,
@@ -616,15 +662,40 @@ fn write_rows(
             &[&region, &d_edge, &d_win, &d_syn, &d_per, &d_dw, &d_hot, &d_span],
         )?;
     }
-    if !p_node.is_empty() {
+    if !r_place.is_empty() {
         tx.execute(
-            "INSERT INTO analytics.perception (region, node_id, day, hour, category, synthetic, count) \
-             SELECT $1, n, (to_timestamp(d) AT TIME ZONE 'UTC')::date, h, c, s, a \
-             FROM unnest($2::bigint[], $3::float8[], $4::int2[], $5::text[], $6::bool[], $7::int[]) \
-                  AS t(n, d, h, c, s, a) \
-             ON CONFLICT (region, node_id, day, hour, category, synthetic) \
-             DO UPDATE SET count = analytics.perception.count + EXCLUDED.count",
-            &[&region, &p_node, &p_day, &p_hour, &p_cat, &p_syn, &p_add],
+            "INSERT INTO analytics.rating (region, place, start, span_s, synthetic, persons, category, count) \
+             SELECT $1, p, to_timestamp(t), sp, s, pe, c, n \
+             FROM unnest($2::text[], $3::float8[], $4::int[], $5::bool[], $6::int[], $7::text[], $8::int[]) \
+                  AS x(p, t, sp, s, pe, c, n) \
+             ON CONFLICT (region, place, start, span_s, synthetic, category) \
+             DO UPDATE SET count = EXCLUDED.count, persons = EXCLUDED.persons",
+            &[&region, &r_place, &r_at, &r_span, &r_syn, &r_per, &r_cat, &r_n],
+        )?;
+    }
+    if !m_cell.is_empty() {
+        tx.execute(
+            "INSERT INTO analytics.mood_day AS m (region, day, cell, category, synthetic, count) \
+             SELECT $1, (to_timestamp(d) AT TIME ZONE 'UTC')::date, e, c, s, sum(a)::int \
+             FROM unnest($2::float8[], $3::bigint[], $4::text[], $5::bool[], $6::int[]) AS t(d, e, c, s, a) \
+             GROUP BY 2, 3, 4, 5 \
+             ON CONFLICT (region, day, cell, category, synthetic) DO UPDATE SET count = m.count + EXCLUDED.count",
+            &[&region, &m_day, &m_cell, &m_cat, &m_syn, &m_add],
+        )?;
+        // The mood map looks back a week; the city's questions (cell 0) stay.
+        tx.execute(
+            "DELETE FROM analytics.mood_day WHERE region = $1 AND cell <> 0 AND NOT synthetic \
+             AND day < (now() AT TIME ZONE 'UTC')::date - 8",
+            &[&region],
+        )?;
+    }
+    if !n_edge.is_empty() {
+        tx.execute(
+            "INSERT INTO analytics.dwell_persons (region, edge_id, hour_start, synthetic, persons) \
+             SELECT $1, e, to_timestamp(h), s, p \
+             FROM unnest($2::bigint[], $3::float8[], $4::bool[], $5::int[]) AS t(e, h, s, p) \
+             ON CONFLICT (region, edge_id, hour_start, synthetic) DO UPDATE SET persons = EXCLUDED.persons",
+            &[&region, &n_edge, &n_hour, &n_syn, &n_per],
         )?;
     }
     if !v_site.is_empty() {
@@ -964,6 +1035,19 @@ impl Bucket {
         }
     }
 
+    /// One person makes up more than half of the time: the sum would be about
+    /// them. (A lone person only gets here with k = 1, a test setting.)
+    fn dominated(&self, counts: impl Fn(u64) -> bool) -> bool {
+        let (n, max, sum) = self
+            .persons
+            .iter()
+            .filter(|(p, _)| counts(**p))
+            .fold((0, 0.0f64, 0.0), |(n, m, s), (_, e)| {
+                (n + 1, m.max(e.0), s + e.0)
+            });
+        n > 1 && max > 0.5 * sum
+    }
+
     /// Persons, dwell and hotspot dwell of those who count.
     fn sum(&self, counts: impl Fn(u64) -> bool) -> (usize, f64, f64) {
         self.persons
@@ -1036,6 +1120,8 @@ enum Spot {
     Edge(i64),
     Hex(u8, u64),
     Place(String),
+    /// Ratings of a focus place.
+    Rate(String),
 }
 
 impl Spot {
@@ -1044,6 +1130,7 @@ impl Spot {
             Spot::Edge(e) => format!("e{e}"),
             Spot::Hex(r, c) => format!("h{r}:{c}"),
             Spot::Place(z) => format!("p{z}"),
+            Spot::Rate(z) => format!("r{z}"),
         }
     }
 }
@@ -1055,6 +1142,9 @@ struct SavedWeek {
     start: i64,
     synthetic: bool,
     persons: Vec<(u64, f64, f64)>,
+    /// [`Spot::Rate`]: person -> categories chosen (bits).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rated: Vec<(u64, u16)>,
 }
 
 /// First 8 bytes of SHA-256 over length-prefixed parts: the same in every
@@ -1100,10 +1190,31 @@ fn monday(day: i64) -> i64 {
     day - (day + 3).rem_euclid(7)
 }
 
-/// Perception category that counts persons, not ratings (left out of the
-/// shares; [`crate::db`] queries skip categories starting with `#` or `q`): once
-/// per pseudonym, [`MOOD_RES`] cell and day, at the first junction rated
-/// there. Summed over a cell's junctions: the persons who rated in it.
+/// Ratings of a focus place are kept from this many different persons on.
+pub const MIN_RATERS: usize = 3;
+
+/// Who rated a place in a span: person -> categories chosen, as bits in the
+/// order of [`crate::web::CATEGORIES`]. Each person counts once per category.
+type Raters = HashMap<u64, u16>;
+
+fn rating_row(place: &str, start: i64, span: i32, synthetic: bool, r: &Raters) -> Row {
+    Row::Rating {
+        place: place.to_string(),
+        start,
+        span,
+        synthetic,
+        persons: r.len() as i32,
+        counts: crate::web::CATEGORIES
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (*c, r.values().filter(|m| **m >> i & 1 == 1).count() as i32))
+            .filter(|(_, n)| *n > 0)
+            .collect(),
+    }
+}
+
+/// Category of `analytics.mood_day` that counts persons, not ratings: once
+/// per pseudonym, [`MOOD_RES`] cell and day.
 pub const RATERS: &str = "#persons";
 /// H3 resolution of the mood map (`/api/mood`), cells of about 170 m.
 pub const MOOD_RES: h3o::Resolution = h3o::Resolution::Nine;
@@ -1133,9 +1244,15 @@ pub struct Aggregator {
     salt: (i64, u64),
     last_seen: HashMap<u64, (f64, Option<i64>)>,
     dwell: HashMap<(i64, i64, bool), Bucket>,
-    /// (node, day, UTC hour, category, synthetic) -> ratings. Category
-    /// [`RATERS`] counts persons: once per pseudonym, junction and day.
-    perception: HashMap<(i64, i64, i16, &'static str, bool), i32>,
+    /// Persons per segment and hour, for the exports.
+    street_hours: HashMap<(i64, i64, bool), HashSet<u64>>,
+    /// Ratings per (focus place, start, span, synthetic): hours, then the day.
+    rates: HashMap<(String, i64, i32, bool), Raters>,
+    /// Their day leftovers: (focus place, week start, synthetic) -> persons by
+    /// [`spot_hash`]. Saved over a stop like `weeks`.
+    rate_weeks: HashMap<(String, i64, bool), Raters>,
+    /// (mood cell or 0, UTC day, category, synthetic) -> count to add.
+    moods: HashMap<(u64, i64, &'static str, bool), i32>,
     /// (UTC day, pseudonym, mood cell) already counted in [`RATERS`] (memory only).
     raters: HashSet<(i64, u64, u64)>,
     /// (UTC day, pseudonym, question id) already counted in `#q<id>`.
@@ -1198,7 +1315,10 @@ impl Aggregator {
             salt: (0, 0),
             last_seen: HashMap::new(),
             dwell: HashMap::new(),
-            perception: HashMap::new(),
+            street_hours: HashMap::new(),
+            rates: HashMap::new(),
+            rate_weeks: HashMap::new(),
+            moods: HashMap::new(),
             raters: HashSet::new(),
             answered: HashSet::new(),
             zones,
@@ -1358,7 +1478,17 @@ impl Aggregator {
                 start: *start,
                 synthetic: *synthetic,
                 persons: b.persons.iter().map(|(&p, &(d, h))| (p, d, h)).collect(),
+                rated: Vec::new(),
             })
+            .chain(self.rate_weeks.iter().filter(|(_, r)| !r.is_empty()).map(
+                |((place, start, synthetic), r)| SavedWeek {
+                    spot: Spot::Rate(place.clone()),
+                    start: *start,
+                    synthetic: *synthetic,
+                    persons: Vec::new(),
+                    rated: r.iter().map(|(&p, &m)| (p, m)).collect(),
+                },
+            ))
             .collect();
         (!saved.is_empty()).then(|| serde_json::to_string(&saved).unwrap_or_default())
     }
@@ -1374,6 +1504,16 @@ impl Aggregator {
         };
         let n = saved.len();
         for w in saved {
+            if let Spot::Rate(place) = w.spot {
+                let r = self
+                    .rate_weeks
+                    .entry((place, w.start, w.synthetic))
+                    .or_default();
+                for (p, m) in w.rated {
+                    *r.entry(p).or_default() |= m;
+                }
+                continue;
+            }
             let b = self
                 .weeks
                 .entry((w.spot, w.start, w.synthetic))
@@ -1447,6 +1587,10 @@ impl Aggregator {
         let prev = self.last_seen.insert(t.pseudo, (now, edge));
         let Some(edge) = edge else { return };
         let window = (now as i64).div_euclid(window_s()) * window_s();
+        self.street_hours
+            .entry((edge, window.div_euclid(3600) * 3600, t.synthetic))
+            .or_default()
+            .insert(t.pseudo);
         let b = self.dwell.entry((edge, window, t.synthetic)).or_default();
         let mut dt = 0.0;
         if let Some((last, Some(prev_edge))) = prev {
@@ -1457,9 +1601,11 @@ impl Aggregator {
         b.add(t.pseudo, dt, hot);
     }
 
+    /// One answer of a rating card at the junction `at` (ENU), in mood cell
+    /// `cell`: for the nearest focus place around it, and the mood map.
     pub fn rate(
         &mut self,
-        node: i64,
+        at: Vec2,
         cell: u64,
         category: &'static str,
         pseudo: u64,
@@ -1467,29 +1613,48 @@ impl Aggregator {
         now: f64,
     ) {
         let day = (now as i64).div_euclid(86_400) * 86_400;
-        let hour = (now as i64).div_euclid(3600).rem_euclid(24) as i16;
-        *self
-            .perception
-            .entry((node, day, hour, category, synthetic))
-            .or_default() += 1;
         // An answer to a city question: its persons too, once a day each.
         if let Some(id) = category
             .strip_prefix('q')
             .and_then(|q| q.split_once('.'))
             .and_then(|(id, _)| id.parse::<i64>().ok())
         {
+            *self.moods.entry((0, day, category, synthetic)).or_default() += 1;
             if self.answered.insert((day, pseudo, id)) {
+                let persons = intern(&format!("#q{id}"));
+                *self.moods.entry((0, day, persons, synthetic)).or_default() += 1;
+            }
+            return;
+        }
+        if cell != 0 {
+            *self
+                .moods
+                .entry((cell, day, category, synthetic))
+                .or_default() += 1;
+            if self.raters.insert((day, pseudo, cell)) {
                 *self
-                    .perception
-                    .entry((node, day, hour, intern(&format!("#q{id}")), synthetic))
+                    .moods
+                    .entry((cell, day, RATERS, synthetic))
                     .or_default() += 1;
             }
         }
-        if self.raters.insert((day, pseudo, cell)) {
+        // One place only, also where places overlap: else one minus the other
+        // would give the rest.
+        let place = self
+            .focus
+            .iter()
+            .map(|(id, c, r)| (id, c.distance(at), *r))
+            .filter(|(_, d, r)| d <= r)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let bit = crate::web::CATEGORIES.iter().position(|c| *c == category);
+        if let (Some((id, ..)), Some(bit)) = (place, bit) {
+            let hour = (now as i64).div_euclid(3600) * 3600;
             *self
-                .perception
-                .entry((node, day, hour, RATERS, synthetic))
-                .or_default() += 1;
+                .rates
+                .entry((id.clone(), hour, 3600, synthetic))
+                .or_default()
+                .entry(pseudo)
+                .or_default() |= 1 << bit;
         }
     }
 
@@ -1532,6 +1697,9 @@ impl Aggregator {
             for ((spot, _, _), b) in self.weeks.iter_mut() {
                 b.persons.remove(&spot_hash(w, spot));
             }
+            for ((place, _, _), r) in self.rate_weeks.iter_mut() {
+                r.remove(&spot_hash(w, &Spot::Rate(place.clone())));
+            }
         }
         for s in self.starts.values_mut() {
             s.remove(&pseudo);
@@ -1547,7 +1715,15 @@ impl Aggregator {
         {
             b.persons.remove(&pseudo);
         }
-        for p in self.flows.values_mut().chain(self.flow_rest.values_mut()) {
+        for r in self.rates.values_mut() {
+            r.remove(&pseudo);
+        }
+        for p in self
+            .flows
+            .values_mut()
+            .chain(self.flow_rest.values_mut())
+            .chain(self.street_hours.values_mut())
+        {
             p.remove(&pseudo);
         }
         for p in self.live.values_mut().flat_map(HashMap::values_mut) {
@@ -1610,7 +1786,7 @@ impl Aggregator {
             let w = per_window.entry((window, synthetic)).or_default();
             w.2.extend(b.persons.keys().filter(|&&p| counts(synthetic, p)));
             let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-            if n >= k {
+            if n >= k && !b.dominated(|p| counts(synthetic, p)) {
                 w.0 += 1;
                 kept += 1;
                 rows.push(Row::Dwell {
@@ -1642,7 +1818,7 @@ impl Aggregator {
                     return true;
                 }
                 let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-                if n >= k {
+                if n >= k && !b.dominated(|p| counts(synthetic, p)) {
                     rows.push(Row::Dwell {
                         edge,
                         window: start,
@@ -1666,7 +1842,7 @@ impl Aggregator {
                     return true;
                 }
                 let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-                if n >= k {
+                if n >= k && !b.dominated(|p| counts(synthetic, p)) {
                     rows.push(Row::Dwell {
                         edge,
                         window: start,
@@ -1869,7 +2045,8 @@ impl Aggregator {
                 return true;
             }
             let (n, dwell_s, hot_s) = b.sum(|_| true);
-            if n >= k {
+            let one = matches!(spot, Spot::Edge(_)) && b.dominated(|_| true);
+            if n >= k && !one {
                 let (synthetic, persons) = (*synthetic, n as i32);
                 let (dwell_s, hotspot_dwell_s) = (dwell_s.round() as i32, hot_s.round() as i32);
                 rows.push(match spot {
@@ -1900,7 +2077,76 @@ impl Aggregator {
                         persons,
                         dwell_s,
                     },
+                    Spot::Rate(_) => return false,
                 });
+            }
+            false
+        });
+        self.street_hours.retain(|&(edge, hour, synthetic), p| {
+            if !closed(hour + 3600) {
+                return true;
+            }
+            let n = p.iter().filter(|&&p| counts(synthetic, p)).count();
+            if n >= k {
+                rows.push(Row::DwellPersons {
+                    edge,
+                    hour,
+                    synthetic,
+                    persons: n as i32,
+                });
+            }
+            false
+        });
+        // Ratings: an hour from three persons on, else the day, else the week.
+        // By the clock alone: at a stop what is open waits in the week.
+        for span in [3600, 86_400] {
+            let mut on: Vec<(String, i64, bool, Raters)> = Vec::new();
+            self.rates.retain(|(place, start, sp, synthetic), r| {
+                let end = if span == 3600 {
+                    start + 3600
+                } else {
+                    day_end(*start)
+                };
+                let over = end as f64 <= now;
+                if *sp != span || !(over || all) {
+                    return true;
+                }
+                if over && r.len() >= MIN_RATERS {
+                    rows.push(rating_row(place, *start, span, *synthetic, r));
+                } else {
+                    on.push((place.clone(), *start, *synthetic, std::mem::take(r)));
+                }
+                false
+            });
+            for (place, at, synthetic, r) in on {
+                if span == 3600 {
+                    let day = self
+                        .rates
+                        .entry((place, day0(at), 86_400, synthetic))
+                        .or_default();
+                    for (p, m) in r {
+                        *day.entry(p).or_default() |= m;
+                    }
+                    continue;
+                }
+                let start = clock.day_start(monday(clock.day(at as f64))) as i64;
+                let spot = Spot::Rate(place.clone());
+                let week = self
+                    .rate_weeks
+                    .entry((place, start, synthetic))
+                    .or_default();
+                for (p, m) in r {
+                    let w = self.week_of.get(&p).map_or(p, |e| e.0);
+                    *week.entry(spot_hash(w, &spot)).or_default() |= m;
+                }
+            }
+        }
+        self.rate_weeks.retain(|(place, start, synthetic), r| {
+            if clock.day_start(clock.day(*start as f64) + 7) > now {
+                return true;
+            }
+            if r.len() >= MIN_RATERS {
+                rows.push(rating_row(place, *start, WEEK_S, *synthetic, r));
             }
             false
         });
@@ -1976,11 +2222,10 @@ impl Aggregator {
         self.raters.retain(|&(day, ..)| day >= utc_day);
         self.answered.retain(|&(day, ..)| day >= utc_day);
         self.starts.retain(|&day, _| day >= today);
-        for ((node, day, hour, category, synthetic), add) in self.perception.drain() {
-            rows.push(Row::Perception {
-                node,
+        for ((cell, day, category, synthetic), add) in self.moods.drain() {
+            rows.push(Row::Mood {
+                cell,
                 day,
-                hour,
                 category,
                 synthetic,
                 add,
@@ -2571,6 +2816,89 @@ mod tests {
             })
             .sum();
         assert_eq!(dropped, HEX_RES.len() as i32, "the lone player's cells");
+    }
+
+    fn ratings(rx: &Receiver<Msg>) -> Vec<(String, i32, i32, Vec<(&'static str, i32)>)> {
+        all_rows(rx)
+            .into_iter()
+            .filter_map(|r| match r {
+                Row::Rating {
+                    place,
+                    span,
+                    persons,
+                    counts,
+                    ..
+                } => Some((place, span, persons, counts)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ratings_need_three_persons_at_a_focus_place() {
+        let (mut a, rx) = agg(3);
+        a.set_focus(vec![
+            ("wide".into(), Vec2::new(0.0, 0.0), 400.0),
+            ("near".into(), Vec2::new(100.0, 0.0), 50.0),
+        ]);
+        let (t, at) = (MON + 36_000.0, Vec2::new(90.0, 0.0));
+        // One person, three categories, again and again: not three persons.
+        for s in 0..5 {
+            for c in ["voll", "laut", "kalt"] {
+                a.rate(at, 1, c, 1, true, t + s as f64);
+            }
+        }
+        a.rate(Vec2::new(900.0, 0.0), 1, "voll", 5, true, t);
+        a.flush(t + 3600.0, false);
+        assert!(ratings(&rx).is_empty());
+        // Two more in a later hour: three in the day, at the nearer place.
+        a.rate(at, 1, "voll", 2, true, t + 7200.0);
+        a.rate(at, 1, "leer", 3, true, t + 7200.0);
+        a.flush(MON + 86_400.0, false);
+        let want = vec![("voll", 2), ("leer", 1), ("laut", 1), ("kalt", 1)];
+        assert_eq!(ratings(&rx), vec![("near".into(), 86_400, 3, want)]);
+    }
+
+    #[test]
+    fn ratings_wait_in_the_week_over_a_stop() {
+        let (mut a, rx) = agg(3);
+        a.set_focus(vec![("z".into(), Vec2::ZERO, 50.0)]);
+        for (i, who) in ["a", "b"].iter().enumerate() {
+            let p = a.pseudonym(who, MON + 36_000.0);
+            a.rate(Vec2::ZERO, 1, "voll", p, true, MON + 36_000.0 + i as f64);
+        }
+        a.flush(MON + 36_100.0, true);
+        assert!(ratings(&rx).is_empty());
+        let state = a.save_weeks().expect("saved");
+        let (mut b, rx) = agg(3);
+        b.restore_weeks(&state);
+        // "a" again the next day is no third person; "c" is.
+        for who in ["a", "c"] {
+            let p = b.pseudonym(who, MON + 100_000.0);
+            b.set_focus(vec![("z".into(), Vec2::ZERO, 50.0)]);
+            b.rate(Vec2::ZERO, 1, "voll", p, true, MON + 100_000.0);
+        }
+        b.flush(MON + 7.0 * 86_400.0, false);
+        assert_eq!(
+            ratings(&rx),
+            vec![("z".into(), WEEK_S, 3, vec![("voll", 3)])]
+        );
+    }
+
+    #[test]
+    fn one_person_never_makes_up_most_of_a_street_value() {
+        let b = |d: &[f64]| Bucket {
+            persons: d
+                .iter()
+                .enumerate()
+                .map(|(i, &x)| (i as u64, (x, 0.0)))
+                .collect(),
+        };
+        assert!(b(&[840.0, 10.0, 10.0, 10.0, 10.0]).dominated(|_| true));
+        assert!(!b(&[100.0, 90.0, 80.0, 10.0, 10.0]).dominated(|_| true));
+        assert!(!b(&[0.0, 0.0, 0.0]).dominated(|_| true));
+        // The one who stays is left out of the count: no one dominates.
+        assert!(!b(&[840.0, 10.0, 10.0, 10.0]).dominated(|p| p != 0));
     }
 
     #[test]

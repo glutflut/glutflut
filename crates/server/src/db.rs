@@ -556,9 +556,6 @@ pub fn region_demo_day(conn_str: &str, slug: &str) -> Option<String> {
     .get(0)
 }
 
-/// Places need this many ratings in the period to be published.
-pub const MIN_RATINGS: i64 = 3;
-
 /// Cell-key noise (as the Australian Bureau of Statistics does it): every
 /// published person count gets a fixed offset in -2..=2, derived from the
 /// row's key and the secret `ELEMENTS_NOISE_KEY`. The same row always gets the
@@ -868,43 +865,31 @@ pub fn analytics_summary(
         .iter()
         .map(|r| json!([r.get::<_, i32>(0), r.get::<_, i64>(1), r.get::<_, i64>(2)]))
         .collect();
+    // Per focus place; every row has `MIN_RATERS` persons already.
+    let rwin = period.rows("start", "span_s", rel);
     let perception: Vec<_> = c
         .query(
             &format!(
-                "SELECT node_id, category, n FROM ( \
-                   SELECT node_id, category, sum(count)::bigint n, \
-                          sum(sum(count)) OVER (PARTITION BY node_id) total \
-                   FROM analytics.perception \
-                   WHERE region = $1 AND {} AND synthetic = ANY($3) AND category !~ '^[#q]' \
-                   GROUP BY node_id, category) t WHERE total >= {MIN_RATINGS}",
-                period.date("day", rel)
+                "SELECT place, category, sum(count)::bigint FROM analytics.rating \
+                 WHERE region = $1 AND {rwin} AND synthetic = ANY($3) GROUP BY 1, 2"
             ),
             &[&region, &p, &synthetic],
         )?
         .iter()
         .map(|r| {
             json!([
-                r.get::<_, i64>(0),
+                r.get::<_, String>(0),
                 r.get::<_, String>(1),
                 r.get::<_, i64>(2)
             ])
         })
         .collect();
-    // By local hour (rows with hour -1, from before hours were kept, are left out); a place
-    // needs MIN_RATINGS in that hour, the city-wide profile per hour too.
-    const LOCAL_HOUR: &str =
-        "extract(hour FROM ((day + make_interval(hours => hour)) AT TIME ZONE 'UTC') \
-         AT TIME ZONE current_setting('TimeZone'))::int";
     let perception_by_hour: Vec<_> = c
         .query(
             &format!(
-                "SELECT h, category, n FROM ( \
-                   SELECT {LOCAL_HOUR} h, category, sum(count)::bigint n, \
-                          sum(sum(count)) OVER (PARTITION BY {LOCAL_HOUR}) total \
-                   FROM analytics.perception \
-                   WHERE region = $1 AND {} AND synthetic = ANY($3) AND category !~ '^[#q]' AND hour >= 0 \
-                   GROUP BY h, category) t WHERE total >= {MIN_RATINGS} ORDER BY 1",
-                period.date("day", rel)
+                "SELECT extract(hour FROM start AT TIME ZONE current_setting('TimeZone'))::int, category, sum(count)::bigint \
+                 FROM analytics.rating \
+                 WHERE region = $1 AND {rwin} AND synthetic = ANY($3) AND span_s = 3600 GROUP BY 1, 2 ORDER BY 1"
             ),
             &[&region, &p, &synthetic],
         )?
@@ -1028,27 +1013,14 @@ pub fn analytics_summary(
         ),
         &[&region, &p, &synthetic],
     )?;
-    // Positions of rated places and the extent of segments with data, so the
-    // dashboard needs no whole graph (a city loads by tiles).
+    // The extent of segments with data, so the dashboard needs no whole graph
+    // (a city loads by tiles).
     let ids = |rows: &[serde_json::Value]| -> Vec<i64> {
         let mut v: Vec<i64> = rows.iter().filter_map(|r| r[0].as_i64()).collect();
         v.sort_unstable();
         v.dedup();
         v
     };
-    let places: serde_json::Map<String, serde_json::Value> = c
-        .query(
-            "SELECT id, lon, lat FROM geo.nodes WHERE id = ANY($1)",
-            &[&ids(&perception)],
-        )?
-        .iter()
-        .map(|r| {
-            (
-                r.get::<_, i64>(0).to_string(),
-                json!([r.get::<_, f64>(1), r.get::<_, f64>(2)]),
-            )
-        })
-        .collect();
     let b = c.query_one(
         "SELECT ST_XMin(x), ST_YMin(x), ST_XMax(x), ST_YMax(x) \
          FROM (SELECT ST_Extent(geom)::geometry x FROM geo.edges WHERE id = ANY($1)) q",
@@ -1115,11 +1087,34 @@ pub fn analytics_summary(
         json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "dwell": dwell, "hourly": hourly,
                "perception": perception,
                "perception_by_hour": perception_by_hour,
-               "experiment": experiment, "crowd": crowd, "min_ratings": MIN_RATINGS,
+               "experiment": experiment, "crowd": crowd, "min_ratings": crate::analytics::MIN_RATERS,
                "zones": zones, "flows": flows, "daily": daily,
                "profiles": profiles,
                "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},
-               "places": places, "dwell_bounds": dwell_bounds }),
+               "dwell_bounds": dwell_bounds }),
+    )
+}
+
+/// Segments by the hour, for the exports: quarter hours summed, pooled days
+/// and weeks as they are. Columns region, edge_id, synthetic, t, span_s, persons
+/// (noisy, distinct over the hour), dwell_s, hot_s. `cond`: on `analytics.dwell`.
+fn street_hours(cond: &str) -> String {
+    let np = noisy("persons", &dwell_key(""));
+    format!(
+        "(SELECT a.region, a.edge_id, a.synthetic, a.t, a.span_s, \
+            coalesce({}, a.persons)::int AS persons, a.dwell_s, a.hot_s \
+          FROM (SELECT region, edge_id, synthetic, greatest(span_s, 3600) AS span_s, \
+                  to_timestamp(floor(extract(epoch FROM window_start) / 3600) * 3600) AS t, \
+                  max({np}) AS persons, sum({})::int AS dwell_s, sum({})::int AS hot_s \
+                FROM analytics.dwell WHERE {cond} GROUP BY 1, 2, 3, 4, 5) a \
+          LEFT JOIN analytics.dwell_persons h ON a.span_s = 3600 AND h.region = a.region AND h.edge_id = a.edge_id \
+            AND h.hour_start = a.t AND h.synthetic = a.synthetic)",
+        noisy(
+            "h.persons",
+            "'dh|' || h.region || '|' || h.synthetic || '|' || h.edge_id || '|' || extract(epoch FROM h.hour_start)::bigint"
+        ),
+        scaled("dwell_s", "persons", &np),
+        scaled("hotspot_dwell_s", "persons", &np),
     )
 }
 
@@ -1146,9 +1141,11 @@ pub fn export(
     let mut c = connect(conn_str)?;
     set_noise_key(&mut c)?;
     set_region_tz(&mut c, region)?;
-    let dk = dwell_key("");
-    let persons = noisy("persons", &dk);
     let p = period.param();
+    let streets = street_hours(&format!(
+        "region = $1 AND {} AND synthetic = ANY($3)",
+        period.rows("window_start", "span_s", rel)
+    ));
     let iso =
         |col: &str| format!("to_char({col} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')");
     match name {
@@ -1157,12 +1154,8 @@ pub fn export(
                 "edge_id,window_start,persons,dwell_s,hotspot_dwell_s,synthetic,span_s\n",
             );
             let q = format!(
-                "SELECT edge_id, {}, {persons}::int, {}::int, synthetic, {}::int, span_s FROM analytics.dwell \
-                 WHERE region = $1 AND {} AND synthetic = ANY($3) ORDER BY window_start, edge_id",
-                iso("window_start"),
-                scaled("dwell_s", "persons", &persons),
-                scaled("hotspot_dwell_s", "persons", &persons),
-                period.rows("window_start", "span_s", rel)
+                "SELECT edge_id, {}, persons, dwell_s, synthetic, hot_s, span_s FROM {streets} d ORDER BY t, edge_id",
+                iso("t")
             );
             for r in c.query(&q, &[&region, &p, &synthetic])? {
                 let _ = writeln!(
@@ -1203,25 +1196,25 @@ pub fn export(
             Ok(("text/csv; charset=utf-8", out))
         }
         "perception.geojson" => {
+            // Per focus place and span (an hour, or a pooled day or week).
             let row = c.query_one(
                 &format!(
                     "SELECT json_build_object('type', 'FeatureCollection', 'features', coalesce(json_agg(json_build_object( \
-                       'type', 'Feature', 'geometry', ST_AsGeoJSON(n.geom, 6)::json, \
-                       'properties', json_build_object('node_id', p.node_id, 'category', p.category, 'count', p.cnt))), '[]'::json))::text \
-                     FROM (SELECT node_id, category, sum(count)::int cnt, \
-                                  sum(sum(count)) OVER (PARTITION BY node_id) total \
-                           FROM analytics.perception \
-                           WHERE region = $1 AND {} AND synthetic = ANY($3) AND category !~ '^[#q]' \
-                           GROUP BY 1, 2) p JOIN geo.nodes n ON n.id = p.node_id \
-                     WHERE p.total >= {MIN_RATINGS}",
-                    period.date("day", rel)
+                       'type', 'Feature', 'geometry', json_build_object('type', 'Point', 'coordinates', json_build_array(z.lon, z.lat)), \
+                       'properties', json_build_object('place', r.place, 'name', z.name, 'radius_m', coalesce(z.radius_m, 400), \
+                         'start', {}, 'span_s', r.span_s, 'category', r.category, 'count', r.count, 'persons', r.persons)) \
+                       ORDER BY r.start, r.place, r.category), '[]'::json))::text \
+                     FROM analytics.rating r JOIN geo.zones z ON z.region = r.region AND z.id = r.place \
+                     WHERE r.region = $1 AND {} AND r.synthetic = ANY($3)",
+                    iso("r.start"),
+                    period.rows("r.start", "r.span_s", rel)
                 ),
                 &[&region, &p, &synthetic],
             )?;
             Ok(("application/geo+json", row.get(0)))
         }
         "crowdflow.json" => {
-            // One entity per segment and 15 min, geometry included: 90 days were
+            // One entity per segment and hour, geometry included: 90 days were
             // 108 MB. At most 7 days; platforms fetch daily (`day=YYYY-MM-DD`).
             let p = match period {
                 Period::Days(n) if *n > CROWDFLOW_MAX_DAYS => CROWDFLOW_MAX_DAYS.to_string(),
@@ -1234,26 +1227,21 @@ pub fn export(
             };
             let q = format!(
                 "SELECT coalesce(json_agg(json_build_object( \
-                   'id', 'urn:ngsi-ld:CrowdFlowObserved:' || $1 || ':' || d.edge_id || ':' || extract(epoch FROM d.window_start)::bigint \
-                     || CASE WHEN d.span_s >= 3600 THEN ':' || d.span_s ELSE '' END, \
+                   'id', 'urn:ngsi-ld:CrowdFlowObserved:' || $1 || ':' || d.edge_id || ':' || extract(epoch FROM d.t)::bigint || ':' || d.span_s, \
                    'type', 'CrowdFlowObserved', \
                    'refRoadSegment', 'urn:ngsi-ld:RoadSegment:' || $1 || ':' || d.edge_id, \
                    'dateObserved', {end}, \
                    'dateObservedFrom', {start}, \
                    'dateObservedTo', {end}, \
-                   'peopleCount', {dp}, \
-                   'occupancy', round(least(1.0, {dd} / d.span_s::numeric), 3), \
+                   'peopleCount', d.persons, \
+                   'occupancy', round(least(1.0, d.dwell_s / d.span_s::numeric), 3), \
                    'location', ST_AsGeoJSON(e.geom, 6)::json, \
                    'dataProvider', 'Glut & Flut (glutflut.com)', \
                    'source', $4::text \
-                 ) ORDER BY d.window_start, d.edge_id), '[]'::json)::text \
-                 FROM analytics.dwell d JOIN geo.edges e ON e.id = d.edge_id \
-                 WHERE d.region = $1 AND {cond} AND d.synthetic = ANY($3)",
-                start = iso("d.window_start"),
-                end = iso("(d.window_start + make_interval(secs => d.span_s))"),
-                cond = period.rows("d.window_start", "d.span_s", rel),
-                dp = noisy("d.persons", &dwell_key("d.")),
-                dd = scaled("d.dwell_s", "d.persons", &noisy("d.persons", &dwell_key("d."))),
+                 ) ORDER BY d.t, d.edge_id), '[]'::json)::text \
+                 FROM {streets} d JOIN geo.edges e ON e.id = d.edge_id",
+                start = iso("d.t"),
+                end = iso(&row_end("d.t", "d.span_s")),
             );
             let row = c.query_one(&q, &[&region, &p, &synthetic, &source])?;
             Ok(("application/json", row.get(0)))

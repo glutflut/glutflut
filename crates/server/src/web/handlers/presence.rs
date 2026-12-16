@@ -217,12 +217,12 @@ pub(super) fn rate(game: &mut Game, c: &Ctx, conn: u64, node: i64, cats: &[Strin
         &game.campaign.questions,
     );
     let mut points = 0;
-    if let Ok((categories, cell)) = &reason {
+    if let Ok((categories, cell, at)) = &reason {
         t.last_rate = now;
         if t.counted {
             for category in categories {
                 game.agg
-                    .rate(node, *cell, category, t.pseudo, t.synthetic, now);
+                    .rate(*at, *cell, category, t.pseudo, t.synthetic, now);
             }
         }
         if let Some(s) = slot {
@@ -285,7 +285,7 @@ fn rate_check(
     nodes: &Query<(&GeoNode, &mut ElementState), Without<Player>>,
     region: &RegionInfo,
     questions: &[crate::campaign::Question],
-) -> Result<(Vec<&'static str>, u64), &'static str> {
+) -> Result<(Vec<&'static str>, u64, Vec2), &'static str> {
     if cats.is_empty() || cats.len() > ANSWERS_MAX {
         return Err("category");
     }
@@ -328,7 +328,11 @@ fn rate_check(
     if p.distance(pos) > RATE_RADIUS_M {
         return Err("range");
     }
-    Ok((out, crate::analytics::mood_cell(g.lat, g.lon)))
+    Ok((
+        out,
+        crate::analytics::mood_cell(g.lat, g.lon),
+        Vec2::new(p.x, p.z),
+    ))
 }
 
 /// Count in the analytics for the city, or not (objection, Art. 21 GDPR).

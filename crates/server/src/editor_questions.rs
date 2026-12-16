@@ -2,7 +2,7 @@
 //! gerade?" with two to four answers, near a hotspot site or anywhere in the
 //! region, for a period. The app asks them in the "Wie ist es hier?" card
 //! (`web/src/rate.ts`); answers are counted like ratings
-//! (`analytics.perception`, `q<id>.<n>`, persons once a day in `#q<id>`).
+//! (`analytics.mood_day`, until 12/2026 `analytics.perception`; `q<id>.<n>`, persons once a day in `#q<id>`).
 //! The editor sees the results only once at least k persons answered. The
 //! region takes changes within 5 minutes (`campaign.rs`). A child module of
 //! the gateway.
@@ -134,7 +134,9 @@ pub(super) async fn list(
             )? {
                 let id: i64 = r.get(0);
                 let counts = db.query(
-                    "SELECT category, sum(count)::int8 FROM analytics.perception \
+                    "SELECT category, sum(count)::int8 FROM ( \
+                       SELECT region, synthetic, category, count FROM analytics.mood_day \
+                       UNION ALL SELECT region, synthetic, category, count FROM analytics.perception) a \
                      WHERE region = $1 AND NOT synthetic AND (category LIKE $2 OR category = $3) \
                      GROUP BY 1",
                     &[&slug, &format!("q{id}.%"), &format!("#q{id}")],

@@ -8,6 +8,17 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Ratings are stored per focus place (the nearest one around the junction),
+  not per junction: persons per category, from three different persons on,
+  leftovers pooled hour, day, week (`analytics.rating`, migration V42). Before,
+  one person's card with three answers passed the threshold. Ratings outside
+  every focus place only feed the mood map, which has its own counters per
+  170 m cell now (`analytics.mood_day`, deleted after 8 days; they also hold
+  the city's questions). `analytics.perception` is no longer written.
+- Streets: a value in which one person makes up more than half of the time is
+  not stored, but pooled like one below k.
+- Exports `dwell.csv` and `crowdflow.json` are by the hour, not the quarter
+  hour, with distinct persons per hour (`analytics.dwell_persons`).
 - Hexagons of the finest level (H3 11, 25 m) are only counted by the local day,
   in the server already: no hour of them is stored or published.
 - Dashboard map by time slice: whole period, week, day, hour and (streets)

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::error::Error;
 
 use crate::analytics::{hex_daily, HEX_RES};
-use crate::db::{self, MIN_RATINGS};
+use crate::db;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
@@ -131,7 +131,7 @@ pub fn slices(
     let r = c.query_one(RANGE, &[&day, &n, &rel, &(by == By::Week)])?;
     let (from, to): (String, String) = (r.get(0), r.get(1));
     let mut out = match layer {
-        Layer::Ratings => ratings(&mut c, region, &from, &to, synthetic, by)?,
+        Layer::Ratings => ratings(&mut c, region, &from, &to, synthetic, by, n.abs())?,
         _ => dwell(&mut c, region, &from, &to, synthetic, by, layer, n.abs())?,
     };
     out["from"] = from.into();
@@ -312,8 +312,9 @@ fn ring(cell: i64) -> Value {
     json!(r)
 }
 
-/// Ratings: `values` `[node, slot, category, n]`, places with `MIN_RATINGS` in
-/// the slot; `coarse` `[node, category, n]`, the same over the whole period.
+/// Ratings per focus place, persons per category: `values` `[place, slot,
+/// category, n]`, `coarse` `[place, hour or -1, span s, first day as offset,
+/// rows, category, n]`. Every row has `MIN_RATERS` persons.
 fn ratings(
     c: &mut postgres::Client,
     region: &str,
@@ -321,65 +322,58 @@ fn ratings(
     to: &str,
     synthetic: &[bool],
     by: By,
+    days: i32,
 ) -> Result<Value, Box<dyn Error>> {
-    // Counted per UTC hour of a day; hour -1: from before hours were kept.
-    let local =
-        format!("((day + make_interval(hours => hour)) AT TIME ZONE 'UTC' AT TIME ZONE {TZ})");
-    let query = |slot: &str, hours: &str| {
-        format!(
-            "SELECT node_id, slot, category, n FROM ( \
-               SELECT node_id, {slot} AS slot, category, sum(count)::bigint AS n, \
-                      sum(sum(count)) OVER (PARTITION BY node_id, {slot}) AS total \
-               FROM analytics.perception WHERE region = $1 AND synthetic = ANY($4) \
-                 AND category !~ '^[#q]' {hours} AND day >= $2::text::date AND day < $3::text::date \
-               GROUP BY 1, 2, 3) t WHERE total >= {MIN_RATINGS}"
-        )
-    };
-    let p: [&(dyn postgres::types::ToSql + Sync); 4] = [&region, &from, &to, &synthetic];
-    let (slot, hours) = match by {
-        By::Hour | By::Quarter => (By::Hour.slot(&local), "AND hour >= 0"),
-        // Days and weeks by the stored day, as everywhere else.
-        _ => (by.slot("day"), ""),
-    };
+    let local = format!("(start AT TIME ZONE {TZ})");
+    let base = format!(
+        "FROM analytics.rating WHERE region = $1 AND synthetic = ANY($4) \
+         AND start < ($3::text::date)::timestamptz AND {} > ($2::text::date)::timestamptz",
+        db::row_end("start", "span_s")
+    );
+    let span = by.span(days);
+    let p: [&(dyn postgres::types::ToSql + Sync); 5] = [&region, &from, &to, &synthetic, &span];
     let values: Vec<Value> = c
-        .query(&query(&slot, hours), &p)?
+        .query(
+            &format!(
+                "SELECT place, {}, category, sum(count)::bigint {base} AND span_s <= $5 GROUP BY 1, 2, 3",
+                by.slot(&local)
+            ),
+            &p,
+        )?
         .iter()
         .map(|r| {
             json!([
-                r.get::<_, i64>(0),
+                r.get::<_, String>(0),
                 r.get::<_, i32>(1),
                 r.get::<_, String>(2),
                 r.get::<_, i64>(3)
             ])
         })
         .collect();
-    let mut nodes: Vec<i64> = Vec::new();
+    let first = format!("{local}::date - $2::text::date");
     let coarse: Vec<Value> = c
-        .query(&query("0", ""), &p)?
-        .iter()
-        .map(|r| {
-            nodes.push(r.get(0));
-            json!([
-                r.get::<_, i64>(0),
-                r.get::<_, String>(2),
-                r.get::<_, i64>(3)
-            ])
-        })
-        .collect();
-    let places: serde_json::Map<String, Value> = c
         .query(
-            "SELECT id, lon, lat FROM geo.nodes WHERE id = ANY($1)",
-            &[&nodes],
+            &format!(
+                "SELECT place, span_s, min({first}), count(DISTINCT start), category, sum(count)::bigint \
+                 {base} AND span_s > $5 GROUP BY 1, 2, 5, {}",
+                if by == By::Day { first.as_str() } else { "()" }
+            ),
+            &p,
         )?
         .iter()
         .map(|r| {
-            (
-                r.get::<_, i64>(0).to_string(),
-                json!([r.get::<_, f64>(1), r.get::<_, f64>(2)]),
-            )
+            json!([
+                r.get::<_, String>(0),
+                -1,
+                r.get::<_, i32>(1),
+                r.get::<_, i32>(2),
+                r.get::<_, i64>(3),
+                r.get::<_, String>(4),
+                r.get::<_, i64>(5)
+            ])
         })
         .collect();
-    Ok(json!({ "values": values, "coarse": coarse, "places": places, "min_ratings": MIN_RATINGS }))
+    Ok(json!({ "values": values, "coarse": coarse, "min_ratings": crate::analytics::MIN_RATERS }))
 }
 
 #[cfg(test)]

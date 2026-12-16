@@ -5,7 +5,7 @@ import { applyStatic, lang, langChosen, langSwitch, loadCity, t, tOr, type Key }
 import "./version";
 import { TileLayer, loadMeta, type Meta } from "./tiles";
 import { listRegions, region, setRegion, withRegion } from "./region";
-import { COLORS, circle, distM } from "./geo";
+import { COLORS, circle } from "./geo";
 import { $ } from "./page";
 import { KEYS, load as loadKey, save as saveKey } from "./store";
 import { authHeaders, getAccess, type Access } from "./opsauth";
@@ -27,8 +27,9 @@ interface Summary {
   dwell: [number, number, number, number][];
   /** [local hour, persons per row summed, dwell s]; without what is only known per day or week. */
   hourly: [number, number, number][];
-  perception: [number, string, number][];
-  /** [local hour, category, n] over all places; only hours with >= min_ratings */
+  /** [focus place, category, persons]; a place counts from min_ratings persons on. */
+  perception: [string, string, number][];
+  /** [local hour, category, n] over the places known by the hour. */
   perception_by_hour: [number, string, number][];
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
@@ -38,11 +39,9 @@ interface Summary {
   daily: [string, number, number, number, number?, number?][];
   /** Person-days per answer, one marginal each; null = hidden (below k). */
   profiles: { age: [string, number | null][]; local: [string, number | null][] };
-  /** Places need this many ratings to be published. */
+  /** Ratings of a place need this many persons. */
   min_ratings: number;
   suppressed: { kept: number; dropped: number };
-  /** Rated places: node id -> [lon, lat]. */
-  places: Record<string, [number, number]>;
   /** Extent of the segments with dwell data [w, s, e, n], if any. */
   dwell_bounds: [number, number, number, number] | null;
   /** [day, seen that day, new that day, played on 2+ days, played in the last 30 days] */
@@ -71,7 +70,6 @@ const EMPTY: Summary = {
   profiles: { age: [], local: [] },
   min_ratings: 3,
   suppressed: { kept: 0, dropped: 0 },
-  places: {},
   dwell_bounds: null,
 };
 
@@ -96,13 +94,12 @@ interface Slices {
   rings: [number, number][][];
 }
 type Coarse = [number, number, number, number, number, number];
-/** The same for ratings: [node, slot, category, n], and [node, category, n] over all days asked for. */
+/** The same for ratings: [focus place, slot, category, n]; coarse: [place, -1, span s, first day, rows, category, n]. */
 interface RatingSlices {
   from: string;
   to: string;
-  values: [number, number, string, number][];
-  coarse: [number, string, number][];
-  places: Record<string, [number, number]>;
+  values: [string, number, string, number][];
+  coarse: [string, number, number, number, number, string, number][];
   min_ratings: number;
 }
 
@@ -992,10 +989,12 @@ async function main() {
     $("notice").textContent = t("region.waking");
     $("notice").hidden = false;
   });
-  // Places come with the summary; the streets load by tiles (a city is too big at once).
-  /** Positions of places only a slice (a week that began earlier) has. */
-  let morePlaces: Record<string, [number, number]> = {};
-  const nodePos = { get: (n: number): [number, number] | undefined => s?.places?.[n] ?? morePlaces[n] };
+  // The streets load by tiles (a city is too big at once).
+  const zoneOf = (id: string) => s?.zones.find((z) => z.id === id);
+  const placePos = (id: string): [number, number] | undefined => {
+    const z = zoneOf(id);
+    return z && [z.lon, z.lat];
+  };
   const map = new maplibregl.Map({ container: "map", style: await basemapStyle("grayscale"), bounds: meta.region.bounds, fitBoundsOptions: { padding: 10 },
     transformRequest: (url) => (url.includes("/api/ops/layers/") ? { url, headers: authHeaders(tokenInput.value.trim()) } : { url }) });
   await new Promise<void>((r) => map.on("load", () => r()));
@@ -1254,15 +1253,15 @@ async function main() {
     if (c) pop(e, cellLines(c));
   });
   map.on("mousemove", "ratings", (e) => {
-    const node = e.features?.[0]?.properties?.node as number | undefined;
+    const node = e.features?.[0]?.properties?.node as string | undefined;
     const solid = node !== undefined ? placeOf.get(node) : undefined;
-    const r = solid ?? (node !== undefined ? placesAll.get(node) : undefined);
+    const r = solid ?? (node !== undefined ? placesCoarse.get(node) : undefined);
     if (!r) return void popup.remove();
     const mix = [...r.by].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${catLabel(c)} ${pct.format(n / r.total)}`);
     pop(e, [
+      r.name,
       t("dash.map.ratings.popup", { pct: pct.format((r.by.get(cat) ?? 0) / r.total), cat: catLabel(cat), k: fmt.format(r.by.get(cat) ?? 0), n: fmt.format(r.total) }),
       mix.join(" · "),
-      ...(r.zone ? [t("dash.near", { zone: r.zone })] : []),
       ...(solid ? [] : [t("dash.only.ratings", { when: scopeText() })]),
     ]);
   });
@@ -1354,13 +1353,13 @@ async function main() {
     el.style.opacity = "";
     if (!s) return;
     const none = { from: "2000-01-01", to: "2000-01-02" };
-    if (mode === "ratings") drawRatings((r as RatingSlices) ?? { ...none, values: [], coarse: [], places: {}, min_ratings: s.min_ratings });
+    if (mode === "ratings") drawRatings((r as RatingSlices) ?? { ...none, values: [], coarse: [], min_ratings: s.min_ratings });
     else if (mode === "hexes" || mode === "dwell")
       drawCells((r as Slices) ?? { ...none, k: s.k, values: [], coarse: [], early: [], dropped: [], kept: 0, missed: 0, ids: [], rings: [] });
   }
 
   /** Slider, label and the choice of days, for the answer `r`. */
-  function showSlots(r: { from: string; to: string; values: [number, number, ...unknown[]][] }, weight: (v: never) => number) {
+  function showSlots(r: { from: string; to: string; values: [number | string, number, ...unknown[]][] }, weight: (v: never) => number) {
     const n = slotCount(r);
     if (slot < 0 || slot >= n) {
       // Weeks and days: the latest with data. Hours: the busiest.
@@ -1524,39 +1523,30 @@ async function main() {
     else $("map-legend").replaceChildren(t("dash.empty"));
   }
 
-  // Ratings per place: total and per category, plus the nearest zone as a name.
-  type Place = { node: number; total: number; by: Map<string, number>; zone: string | null };
-  // Map: places of the chosen slice, and of all days asked for; list and table: the period.
-  let placeOf = new Map<number, Place>();
-  let placesAll = new Map<number, Place>();
-  let placesDay = new Map<number, Place>();
-  function places(rows: [number, string, number][]) {
-    const out = new Map<number, Place>();
-    for (const [node, c, n] of rows) {
-      let p = out.get(node);
+  // Ratings per focus place: total and per category.
+  type Place = { id: string; name: string; total: number; by: Map<string, number> };
+  // Map: places of the chosen slice, and those only known coarser; list and table: the period.
+  let placeOf = new Map<string, Place>();
+  let placesCoarse = new Map<string, Place>();
+  let placesDay = new Map<string, Place>();
+  function places(rows: [string, string, number][]) {
+    const out = new Map<string, Place>();
+    for (const [id, c, n] of rows) {
+      let p = out.get(id);
       if (!p) {
-        const pos = nodePos.get(node);
-        p = { node, total: 0, by: new Map(), zone: pos ? nearestZone(pos) : null };
-        out.set(node, p);
+        p = { id, name: zoneOf(id)?.name ?? id, total: 0, by: new Map() };
+        out.set(id, p);
       }
       p.total += n;
       p.by.set(c, (p.by.get(c) ?? 0) + n);
     }
     return out;
   }
-  function nearestZone([lon, lat]: [number, number]) {
-    let best: [string, number] | null = null;
-    for (const z of s?.zones ?? []) {
-      const d = distM([lon, lat], [z.lon, z.lat]);
-      if (d <= 400 && (!best || d < best[1])) best = [z.name, d];
-    }
-    return best?.[0] ?? null;
-  }
   // Same count, same size in every period (area ~ ratings; capped so one busy place stays readable).
   const ratingRadius = (n: number) => Math.min(24, Math.max(5, 2.5 * Math.sqrt(n)));
   // Frame the rated places (whole period); none: the segments with data.
   function fitRated() {
-    const pts = [...placesDay.keys()].map((n) => nodePos.get(n)).filter((p): p is [number, number] => !!p);
+    const pts = [...placesDay.keys()].map(placePos).filter((p): p is [number, number] => !!p);
     if (!pts.length) {
       if (s?.dwell_bounds) map.fitBounds(s.dwell_bounds, { padding: 40, maxZoom: 16.5, duration: 0 });
       return;
@@ -1569,18 +1559,18 @@ async function main() {
 
   function drawRatings(r: RatingSlices) {
     if (!s) return;
-    showSlots(r, (v: [number, number, string, number]) => v[3]);
-    morePlaces = r.places;
+    showSlots(r, (v: [string, number, string, number]) => v[3]);
     placeOf = places(r.values.filter((v) => v[1] === slot).map(([n, , c, k]) => [n, c, k]));
-    placesAll = places(r.coarse);
-    // Pale: enough ratings over all days asked for, too few in this slice.
-    const pale = [...placesAll.values()].filter((p) => !placeOf.has(p.node));
+    // Pale: enough persons only in the day or week around this slice.
+    const around = r.coarse.filter(([, , span, first]) => by !== "day" || (slot >= first && slot < first + span / 86_400));
+    placesCoarse = places(around.map(([n, , , , , c, k]) => [n, c, k]));
+    const pale = [...placesCoarse.values()].filter((p) => !placeOf.has(p.id));
     const features = [...pale, ...placeOf.values()].flatMap((p) => {
-      const pos = nodePos.get(p.node);
+      const pos = placePos(p.id);
       if (!pos) return [];
-      const solid = placeOf.has(p.node);
+      const solid = placeOf.has(p.id);
       const c = solid ? shareColor((p.by.get(cat) ?? 0) / p.total) : TINT;
-      return [{ type: "Feature" as const, properties: { node: p.node, c, r: solid ? ratingRadius(p.total) : 5 }, geometry: { type: "Point" as const, coordinates: pos } }];
+      return [{ type: "Feature" as const, properties: { node: p.id, c, r: solid ? ratingRadius(p.total) : 5 }, geometry: { type: "Point" as const, coordinates: pos } }];
     });
     (map.getSource("ratings") as maplibregl.GeoJSONSource).setData({ type: "FeatureCollection", features });
     $("map-title").textContent = t("dash.map.ratings.title");
@@ -1637,7 +1627,7 @@ async function main() {
     hbars(
       host,
       top.map(({ p, share }, i) => ({
-        label: `${i + 1}. ${p.zone ?? t("dash.node", { node: p.node })}`,
+        label: `${i + 1}. ${p.name}`,
         value: share,
         valueText: `${pct.format(share)} (${fmt.format(p.total)})`,
         tip: t("dash.places.tip", { k: fmt.format(p.by.get(cat) ?? 0), n: fmt.format(p.total) }),
@@ -1647,7 +1637,7 @@ async function main() {
       bar.style.cursor = "pointer";
       bar.addEventListener("click", () => {
         if (mode !== "ratings") setMode("ratings");
-        const pos = nodePos.get(top[i].p.node);
+        const pos = placePos(top[i].p.id);
         if (pos) map.flyTo({ center: pos, zoom: 17.5 });
         document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "center" });
       });
@@ -1948,6 +1938,7 @@ async function main() {
     const notice = $("notice");
     placesDay = places(d.perception);
     placeOf = placesDay;
+    placesCoarse = new Map();
     notice.hidden = false;
     const released = " " + t("dash.notice.released");
     notice.textContent =
@@ -2154,7 +2145,7 @@ async function main() {
         [...placesDay.values()]
           .sort((a, b) => b.total - a.total)
           .map((p) => [
-            p.zone ? t("dash.near.node", { zone: p.zone, node: p.node }) : t("dash.node", { node: p.node }),
+            p.name,
             p.total,
             ...CATS.map((c) => pct.format((p.by.get(c) ?? 0) / p.total)),
           ]),

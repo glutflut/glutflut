@@ -146,12 +146,8 @@ pub fn period(
 
     let perception: serde_json::Map<String, Value> = q(
         db,
-        "SELECT category, sum(count)::int8 FROM analytics.perception pc \
-           JOIN geo.nodes n ON n.id = pc.node_id, z \
-         WHERE pc.region = $1 AND pc.synthetic = ANY($5) AND pc.day BETWEEN $3::text::date AND $4::text::date \
-           AND pc.category !~ '^[#q]' \
-           AND n.geom && ST_Expand(z.p, z.r / 111000.0 * 2) \
-           AND ST_DWithin(n.geom::geography, z.p::geography, z.r) \
+        "SELECT category, sum(count)::int8 FROM analytics.rating, w WHERE region = $1 AND place = $2 AND synthetic = ANY($5) \
+           AND start >= w.t0 AND start AT TIME ZONE w.tz + make_interval(days => span_s / 86400, secs => span_s % 86400) <= w.t1 AT TIME ZONE w.tz \
          GROUP BY 1 ORDER BY 1",
     )?
     .iter()
