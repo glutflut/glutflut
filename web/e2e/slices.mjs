@@ -74,10 +74,8 @@ for (const [name, viewport] of [["wide", { width: 1200, height: 1100 }], ["phone
   const top = (await p.locator("#places text").allTextContents()).join(" ");
   check(/^1\. \D/.test(top) && !/Knoten/.test(top), `${name}: places by name: ${top.slice(0, 60)}`);
   await shot("ratings-period");
-  // Ratings from before V42 show with real data only.
-  const old = p.locator("#old-ratings-card");
-  check((await old.isVisible()) === (data !== "synthetic" && (await p.locator("#old-ratings li").count()) > 0), `${name}: earlier ratings: ${await p.locator("#old-ratings li").count()} places`);
-  if (S && (await old.isVisible())) await old.screenshot({ path: `${S}/${name}-old-ratings.png` });
+  // Answers from before V42 count in with real data only.
+  check(/ältere Bewertungen/.test(await caption()) === (data === "real"), `${name}: earlier ratings ${data === "real" ? "in" : "out"}`);
   const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check(wide <= 0, `${name}: nothing wider than the screen (${wide})`);
   await p.selectOption("#data", "demo");

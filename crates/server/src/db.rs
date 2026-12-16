@@ -867,7 +867,7 @@ pub fn analytics_summary(
         .collect();
     // Per zone; every row has `MIN_RATERS` persons already.
     let rwin = period.rows("start", "span_s", rel);
-    let perception: Vec<_> = c
+    let mut perception: Vec<_> = c
         .query(
             &format!(
                 "SELECT place, category, sum(count)::bigint FROM analytics.rating \
@@ -884,7 +884,7 @@ pub fn analytics_summary(
             ])
         })
         .collect();
-    let perception_by_hour: Vec<_> = c
+    let mut perception_by_hour: Vec<_> = c
         .query(
             &format!(
                 "SELECT extract(hour FROM start AT TIME ZONE current_setting('TimeZone'))::int, category, sum(count)::bigint \
@@ -902,12 +902,17 @@ pub fn analytics_summary(
             ])
         })
         .collect();
-    // Real players only: the simulated demo day has no past.
-    let perception_old = if rel {
-        old_ratings(&mut c, region)?
-    } else {
-        serde_json::Value::Null
-    };
+    // With those from before V42 (real players only).
+    let mut perception_old = None;
+    if rel {
+        let cond = period.date("day", true);
+        let (rows, until) = old_ratings(&mut c, &cond, "0", &[&region, &p])?;
+        perception_old = until;
+        perception.extend(rows.into_iter().map(|(z, _, cat, n)| json!([z, cat, n])));
+        let hourly = format!("{cond} AND hour >= 0");
+        let (rows, _) = old_ratings(&mut c, &hourly, "hour::int", &[&region, &p])?;
+        perception_by_hour.extend(rows.into_iter().map(|(_, h, cat, n)| json!([h, cat, n])));
+    }
     let slot = period.ts("slot_start", rel);
     let experiment: Vec<_> = c
         .query(
@@ -1102,51 +1107,47 @@ pub fn analytics_summary(
     )
 }
 
-/// Ratings from before V42, stored per junction: one total per zone (the
-/// nearest, as in `Aggregator::zone`), from `MIN_RATERS` answers on. Answers,
-/// not persons, so for the dashboard only, never in an export. `null` if none.
-fn old_ratings(
+/// Zone, slot, category, answers.
+pub type OldRating = (String, i32, String, i64);
+
+/// Ratings from before V42, stored per junction, put to the nearest zone (as in
+/// `Aggregator::zone`) and summed per `slot` (SQL on `day`, `hour` and the local
+/// time `l`), where a zone has `MIN_RATERS` answers in it; and their last day.
+/// Answers, not persons: for the dashboard only, never in an export. `cond`: on
+/// `analytics.perception`; `params`: the region first.
+pub fn old_ratings(
     c: &mut postgres::Client,
-    region: &str,
-) -> Result<serde_json::Value, postgres::Error> {
-    use serde_json::json;
+    cond: &str,
+    slot: &str,
+    params: &[&(dyn postgres::types::ToSql + Sync)],
+) -> Result<(Vec<OldRating>, Option<String>), postgres::Error> {
     let rows = c.query(
-        "WITH old AS ( \
-           SELECT node_id, category, sum(count)::bigint n, min(day) a, max(day) b FROM analytics.perception \
-           WHERE region = $1 AND NOT synthetic AND category !~ '^[#q]' AND day < (now() AT TIME ZONE 'UTC')::date \
-           GROUP BY 1, 2), \
-         z AS (SELECT id, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography g, coalesce(radius_m, $2) r \
-               FROM geo.zones WHERE region = $1), \
-         at AS (SELECT p.node_id, (SELECT z.id FROM z WHERE ST_DWithin(z.g, e.geom::geography, z.r) \
-                                   ORDER BY ST_Distance(z.g, e.geom::geography), z.id LIMIT 1) zone \
-                FROM (SELECT DISTINCT node_id FROM old) p JOIN geo.nodes e ON e.id = p.node_id) \
-         SELECT zone, category, n, a::text, b::text FROM ( \
-           SELECT zone, category, sum(n)::bigint n, min(min(a)) OVER () a, max(max(b)) OVER () b, \
-                  sum(sum(n)) OVER (PARTITION BY zone) total \
-           FROM old JOIN at USING (node_id) WHERE zone IS NOT NULL GROUP BY 1, 2) t \
-         WHERE total >= $3::int ORDER BY total DESC, zone, n DESC, category",
-        &[
-            &region,
-            &crate::analytics::ZONE_R_M,
-            &(crate::analytics::MIN_RATERS as i32),
-        ],
+        &format!(
+            "WITH old AS ( \
+               SELECT node_id, category, day, hour, count, day + make_interval(hours => greatest(hour, 0)::int) AS l \
+               FROM analytics.perception \
+               WHERE region = $1 AND NOT synthetic AND category !~ '^[#q]' AND {cond}), \
+             z AS (SELECT id, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography g, coalesce(radius_m, {r}) r \
+                   FROM geo.zones WHERE region = $1), \
+             near AS (SELECT p.node_id, (SELECT z.id FROM z WHERE ST_DWithin(z.g, e.geom::geography, z.r) \
+                                         ORDER BY ST_Distance(z.g, e.geom::geography), z.id LIMIT 1) zone \
+                      FROM (SELECT DISTINCT node_id FROM old) p JOIN geo.nodes e ON e.id = p.node_id), \
+             s AS (SELECT zone, ({slot})::int AS slot, category, count, day FROM old JOIN near USING (node_id) \
+                   WHERE zone IS NOT NULL), \
+             n AS (SELECT zone, slot, category, sum(count)::bigint n, max(day) d, \
+                          sum(sum(count)) OVER (PARTITION BY zone, slot) total FROM s GROUP BY 1, 2, 3) \
+             SELECT zone, slot, category, n, (max(d) OVER ())::text FROM n WHERE total >= {min}",
+            r = crate::analytics::ZONE_R_M,
+            min = crate::analytics::MIN_RATERS,
+        ),
+        params,
     )?;
-    let Some(first) = rows.first() else {
-        return Ok(serde_json::Value::Null);
-    };
-    let values: Vec<_> = rows
+    let until = rows.first().map(|r| r.get(4));
+    let rows = rows
         .iter()
-        .map(|r| {
-            json!([
-                r.get::<_, String>(0),
-                r.get::<_, String>(1),
-                r.get::<_, i64>(2)
-            ])
-        })
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
         .collect();
-    Ok(
-        json!({ "from": first.get::<_, String>(3), "to": first.get::<_, String>(4), "values": values }),
-    )
+    Ok((rows, until))
 }
 
 /// Segments by the hour, for the exports: quarter hours summed, pooled days

@@ -19,8 +19,9 @@ All notable changes to Glut & Flut. Versions follow
   every zone only feed the mood map, which has its own counters per
   170 m cell now (`analytics.mood_day`, deleted after 8 days; they also hold
   the city's questions). `analytics.perception` is no longer
-  written; its ratings show on the dashboard as one total per zone ("Frühere
-  Bewertungen", `perception_old`), answers instead of persons, not exported.
+  written; the dashboard puts its ratings to the nearest zone and counts them
+  with the new ones (answers instead of persons, said in the caption), from three
+  answers on; not exported.
 - Streets: a value in which one person makes up more than half of the time is
   not stored, but pooled like one below k.
 - Exports `dwell.csv` and `crowdflow.json` are by the hour, not the quarter

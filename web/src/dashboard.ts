@@ -32,7 +32,7 @@ interface Summary {
   /** [local hour, category, n] over the places known by the hour. */
   perception_by_hour: [number, string, number][];
   /** Before ratings counted persons: [zone, category, answers], one total per zone; days incl. */
-  perception_old?: { from: string; to: string; values: [string, string, number][] } | null;
+  perception_old?: string | null;
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
@@ -103,6 +103,8 @@ interface RatingSlices {
   values: [string, number, string, number][];
   coarse: [string, number, number, number, number, string, number][];
   min_ratings: number;
+  /** Last day of the answers from before V42 in it. */
+  old?: string | null;
 }
 
 interface LiveLage {
@@ -1578,7 +1580,8 @@ async function main() {
     $("map-title").textContent = t("dash.map.ratings.title");
     $("map-caption").textContent = oneStop(
       t("dash.map.ratings.what", { cat: catLabel(cat), when: whenText(r), min: r.min_ratings, n: fmt.format(placeOf.size) }) +
-      (pale.length ? " " + t("dash.map.ratings.coarser", { n: fmt.format(pale.length), count: pale.length, when: scopeText() }) : ""),
+      (pale.length ? " " + t("dash.map.ratings.coarser", { n: fmt.format(pale.length), count: pale.length, when: scopeText() }) : "") +
+      oldNote(r.old),
     );
     const legend = $("map-legend");
     legend.replaceChildren(pct.format(0));
@@ -1599,7 +1602,7 @@ async function main() {
       if (c === cat) hit.set(h, (hit.get(h) ?? 0) + n);
     }
     $("rating-hours-title").textContent = t("dash.ratinghours.title", { cat: label });
-    $("rating-hours-caption").textContent = t("dash.ratinghours.caption", { cat: label, min: s.min_ratings });
+    $("rating-hours-caption").textContent = t("dash.ratinghours.caption", { cat: label, min: s.min_ratings }) + oldNote(s.perception_old);
     columns(
       $("rating-hours"),
       Array.from({ length: 24 }, (_, h) => {
@@ -1615,29 +1618,8 @@ async function main() {
     );
   }
 
-  // Ratings from before persons were counted: one total per place, whatever period is chosen.
-  function drawOldRatings() {
-    const old = s?.perception_old;
-    $("old-ratings-card").hidden = !old;
-    if (!old) return;
-    $("old-ratings-caption").textContent = t("dash.old.caption", {
-      from: dayLabel(old.from),
-      to: dayLabel(old.to),
-      min: s!.min_ratings,
-    });
-    $("old-ratings").replaceChildren(
-      ...[...places(old.values).values()].map((p) => {
-        const li = document.createElement("li");
-        const mix = [...p.by].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${catLabel(c)} ${fmt.format(n)}`);
-        li.append(
-          Object.assign(document.createElement("strong"), { textContent: p.name }),
-          Object.assign(document.createElement("span"), { className: "n", textContent: t("dash.old.answers", { n: fmt.format(p.total) }) }),
-          Object.assign(document.createElement("span"), { className: "mix", textContent: mix.join(" · ") }),
-        );
-        return li;
-      }),
-    );
-  }
+  // Ratings from before persons were counted are in the same sums.
+  const oldNote = (until?: string | null) => (until ? " " + t("dash.old.note", { to: dayLabel(until) }) : "");
 
   // Places where the chosen impression is clearest; click flies there.
   function drawPlaces() {
@@ -2027,7 +2009,6 @@ async function main() {
     // Ratings per place (map mode and the list next to the hourly chart)
     drawPlaces();
     drawRatingHours();
-    drawOldRatings();
     const ratings = d.perception.reduce((a, x) => a + x[2], 0);
 
     // Experiment

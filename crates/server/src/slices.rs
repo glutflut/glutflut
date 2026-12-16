@@ -314,7 +314,9 @@ fn ring(cell: i64) -> Value {
 
 /// Ratings per zone, persons per category: `values` `[place, slot,
 /// category, n]`, `coarse` `[place, hour or -1, span s, first day as offset,
-/// rows, category, n]`. Every row has `MIN_RATERS` persons.
+/// rows, category, n]`. Every row has `MIN_RATERS` persons; with real data also
+/// answers from before V42 (`db::old_ratings`, until the day `old`), coarse where
+/// only the whole range has enough.
 fn ratings(
     c: &mut postgres::Client,
     region: &str,
@@ -332,7 +334,7 @@ fn ratings(
     );
     let span = by.span(days);
     let p: [&(dyn postgres::types::ToSql + Sync); 5] = [&region, &from, &to, &synthetic, &span];
-    let values: Vec<Value> = c
+    let mut values: Vec<Value> = c
         .query(
             &format!(
                 "SELECT place, {}, category, sum(count)::bigint {base} AND span_s <= $5 GROUP BY 1, 2, 3",
@@ -351,7 +353,7 @@ fn ratings(
         })
         .collect();
     let first = format!("{local}::date - $2::text::date");
-    let coarse: Vec<Value> = c
+    let mut coarse: Vec<Value> = c
         .query(
             &format!(
                 "SELECT place, span_s, min({first}), count(DISTINCT start), category, sum(count)::bigint \
@@ -373,7 +375,30 @@ fn ratings(
             ])
         })
         .collect();
-    Ok(json!({ "values": values, "coarse": coarse, "min_ratings": crate::analytics::MIN_RATERS }))
+    let mut old = None;
+    if synthetic.contains(&false) {
+        let cond = "day >= $2::text::date AND day < $3::text::date";
+        let p: [&(dyn postgres::types::ToSql + Sync); 3] = [&region, &from, &to];
+        let (all, until) = db::old_ratings(c, cond, "0", &p)?;
+        old = until;
+        if by == By::Period {
+            values.extend(all.into_iter().map(|(z, _, cat, n)| json!([z, 0, cat, n])));
+        } else if old.is_some() {
+            let cond = match by {
+                By::Hour => format!("{cond} AND hour >= 0"),
+                _ => cond.into(),
+            };
+            let (own, _) = db::old_ratings(c, &cond, &by.slot("l"), &p)?;
+            values.extend(own.into_iter().map(|(z, t, cat, n)| json!([z, t, cat, n])));
+            let whole = days.saturating_mul(86_400);
+            coarse.extend(
+                all.into_iter()
+                    .map(|(z, _, cat, n)| json!([z, -1, whole, 0, 1, cat, n])),
+            );
+        }
+    }
+    Ok(json!({ "values": values, "coarse": coarse, "old": old,
+               "min_ratings": crate::analytics::MIN_RATERS }))
 }
 
 #[cfg(test)]

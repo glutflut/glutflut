@@ -222,7 +222,3 @@ summary { cursor: pointer; font-weight: 600; }
 .legend[hidden] { display: none; }
 
 /* Ratings from before persons were counted */
-.old-ratings { list-style: none; margin: 0; padding: 0; columns: 2 320px; column-gap: 32px; font-size: 13px; }
-.old-ratings li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 7px 0; break-inside: avoid; }
-.old-ratings .n { color: var(--text-secondary); }
-.old-ratings .mix { grid-column: 1 / -1; color: var(--text-secondary); }
