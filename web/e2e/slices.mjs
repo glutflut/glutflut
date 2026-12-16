@@ -30,6 +30,7 @@ for (const [name, viewport] of [["wide", { width: 1200, height: 1100 }], ["phone
     await p.locator(`#ctl-slice [data-by=${k}]`).click();
     await p.waitForTimeout(700);
   };
+  check(await p.locator("#ctl-slice [data-by=period].on").isVisible(), `${name}: from the demo day back to the whole period`);
   check(/Summe/.test(await caption()) && (await p.locator("#ctl-slot").isHidden()), `${name}: whole period: ${(await caption()).slice(0, 120)}`);
   check(await p.locator("#ctl-slice [data-by=quarter]").isDisabled(), `${name}: no quarter hours for hexagons`);
   await shot("hex-period");
@@ -48,6 +49,12 @@ for (const [name, viewport] of [["wide", { width: 1200, height: 1100 }], ["phone
   await p.waitForTimeout(700);
   check(/Blass/.test(await caption()), `${name}: pale cells in the hour view`);
   await shot("hex-hour");
+  check(await p.locator("#ctl-hex [data-res='11']").isDisabled(), `${name}: no hours for 25 m hexagons`);
+  await by("day");
+  await p.locator("#ctl-hex [data-res='11']").click();
+  await p.waitForTimeout(700);
+  check((await p.locator("#ctl-slice [data-by=hour]").isDisabled()) && (await p.locator("#map-legend .sw").count()) > 1, `${name}: 25 m hexagons by the day`);
+  await shot("hex-25m-day");
   await p.locator(".tabs [data-mode=dwell]").click();
   await by("quarter");
   check(/^\d\d:\d\d–\d\d:\d\d$/.test(await label()), `${name}: quarter hour ${await label()}`);
@@ -65,7 +72,8 @@ for (const [name, viewport] of [["wide", { width: 1200, height: 1100 }], ["phone
   check(wide <= 0, `${name}: nothing wider than the screen (${wide})`);
   await p.selectOption("#data", "demo");
   await p.waitForTimeout(2500);
-  check(await p.locator("#ctl-slice [data-by=week]").isDisabled(), `${name}: the demo day has no weeks; ${(await caption()).slice(0, 90)}`);
+  const shows = (k) => p.locator(`#ctl-slice [data-by=${k}]`).isVisible();
+  check(!(await shows("period")) && !(await shows("week")) && (await shows("day")) && (await shows("hour")), `${name}: the demo is one day, with hours; ${(await caption()).slice(0, 90)}`);
   await shot("demo-hour");
 }
 await b.close();

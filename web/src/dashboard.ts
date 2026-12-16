@@ -134,6 +134,8 @@ const hhmm = (q: number) => `${String(Math.floor(q / 4) % 24).padStart(2, "0")}:
 
 /** H3 edge length in m per resolution. */
 const HEX_M: Record<string, number> = { "8": 460, "9": 170, "10": 65, "11": 25 };
+/** Hexagons of this level are only counted by the day (server `hex_daily`). */
+const DAILY_RES = "11";
 const hexSize = (res: string) => t("dash.hex.size", { m: fmt.format(HEX_M[res]) });
 /** "17–18 Uhr" */
 const hourRange = (h: number) => t("dash.hour.range", { h, h2: h + 1 });
@@ -1220,6 +1222,9 @@ async function main() {
   let scope = "";
   /** Slice on screen; -1 = pick one once the data is there. */
   let slot = -1;
+  /** On "day" only because the period is a single one: back to the whole period with the next. */
+  let onlyDay = false;
+  const oneDay = () => !!range && daysBetween(range.from, range.to) <= 1;
   /** The chosen period, local days [from, to). */
   let range: { from: string; to: string } | null = null;
   let cat = "voll";
@@ -1308,7 +1313,7 @@ async function main() {
         ? t("dash.when.week", { range: slotText(r, slot) })
         : by === "day"
           ? slotText(r, slot)
-          : `${slotText(r, slot)}, ${scope.startsWith("day:") ? scopeText() : t("dash.when.sum", { range: scope ? weekText(scopeDay()) : periodLabel(r) })}`;
+          : `${slotText(r, slot)}, ${scope.startsWith("day:") || oneDay() ? scopeText() : t("dash.when.sum", { range: scope ? weekText(scopeDay()) : periodLabel(r) })}`;
 
   /** Answers for the loaded period, region, data and token. */
   const slicesOf = new Map<string, Promise<Slices | RatingSlices | null>>();
@@ -1379,10 +1384,10 @@ async function main() {
   let wantWeek = "";
 
   function showScope() {
-    $("ctl-slot").hidden = by === "period";
+    $("ctl-slot").hidden = by === "period" || (by === "day" && oneDay());
     const hours = by === "hour" || by === "quarter";
     const pick = $<HTMLSelectElement>("scope");
-    $("scope-label").hidden = !hours || shownData === "demo";
+    $("scope-label").hidden = !hours || oneDay();
     if (!hours || !range) return;
     const group = (label: string, options: HTMLOptionElement[]) => {
       const g = Object.assign(document.createElement("optgroup"), { label });
@@ -1411,6 +1416,7 @@ async function main() {
     if (hours(next) && hours(by)) slot = slot < 0 ? -1 : next === "quarter" ? slot * 4 : Math.floor(slot / 4);
     else slot = -1;
     by = next;
+    onlyDay = false;
     showBy();
     redraw();
   }
@@ -1418,11 +1424,17 @@ async function main() {
     for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-slice button")) {
       b.classList.toggle("on", b.dataset.by === by);
       b.setAttribute("aria-pressed", String(b.dataset.by === by));
-      const off = (b.dataset.by === "quarter" && mode !== "dwell") || (shownData === "demo" && (b.dataset.by === "week" || b.dataset.by === "day"));
-      b.disabled = off;
-      b.title = off ? t(b.dataset.by === "quarter" ? "dash.slice.streets" : "dash.slice.demo") : "";
+      // A period of one day is that day: neither a whole period nor a week beside it.
+      b.hidden = oneDay() && (b.dataset.by === "period" || b.dataset.by === "week");
+      const streetsOnly = b.dataset.by === "quarter" && mode !== "dwell";
+      const tooFine = b.dataset.by === "hour" && mode === "hexes" && hexRes === DAILY_RES;
+      b.disabled = streetsOnly || tooFine;
+      b.title = streetsOnly ? t("dash.slice.streets") : tooFine ? t("dash.res.daily") : "";
     }
-    $("ctl-slot").hidden = by === "period" || !sliced();
+    const daily = document.querySelector<HTMLButtonElement>(`#ctl-hex [data-res="${DAILY_RES}"]`)!;
+    daily.disabled = by === "hour";
+    daily.title = daily.disabled ? t("dash.res.daily") : "";
+    $("ctl-slot").hidden = by === "period" || !sliced() || (by === "day" && oneDay());
   }
   const sliced = () => mode === "dwell" || mode === "hexes" || mode === "ratings";
 
@@ -1503,7 +1515,7 @@ async function main() {
       mode === "dwell" ? t("dash.map.dwell.what", { when }) : t("dash.map.hexes.what", { when, size }),
       ...r.early.map((d) => t("dash.map.early", { range: weekText(addDays(r.from, d)) })),
       pale ? t("dash.map.coarser", { n: fmt.format(pale), count: pale, k: r.k }) : "",
-      mode === "dwell" ? t("dash.map.dwell.rule", { k: r.k }) : t("dash.map.hexes.rule", { k: r.k, share }),
+      mode === "dwell" ? t("dash.map.dwell.rule", { k: r.k }) : t(hexRes === DAILY_RES ? "dash.map.hexes.rule.day" : "dash.map.hexes.rule", { k: r.k, share }),
     ]
       .filter(Boolean)
       .map(oneStop)
@@ -1771,6 +1783,10 @@ async function main() {
       slot = slot < 0 ? -1 : Math.floor(slot / 4);
       by = "hour";
     }
+    if (m === "hexes" && by === "hour" && hexRes === DAILY_RES) {
+      hexRes = "10";
+      for (const o of document.querySelectorAll<HTMLButtonElement>("#ctl-hex button")) o.classList.toggle("on", o.dataset.res === hexRes);
+    }
     showBy();
     map.setLayoutProperty("areas", "visibility", m === "areas" ? "visible" : "none");
     showPlaces();
@@ -1827,6 +1843,7 @@ async function main() {
     b.addEventListener("click", () => {
       hexRes = b.dataset.res!;
       for (const o of document.querySelectorAll<HTMLButtonElement>("#ctl-hex button")) o.classList.toggle("on", o === b);
+      showBy();
       redraw();
     });
   for (const b of document.querySelectorAll<HTMLButtonElement>("#ctl-ratings button"))
@@ -1904,10 +1921,16 @@ async function main() {
     s = body as Summary;
     shownData = data;
     range = days && { from: days.from, to: days.to };
-    // The demo is one day; days outside a new period are let go.
-    if (data === "demo" && (by === "week" || by === "day")) by = "period";
+    if (oneDay() && (by === "period" || by === "week")) {
+      by = "day";
+      onlyDay = true;
+    } else if (!oneDay() && onlyDay) {
+      by = "period";
+      onlyDay = false;
+    }
+    // Days outside a new period are let go.
     const at = scopeDay();
-    if (scope && (data === "demo" || !range || at >= range.to || (scope.startsWith("week:") ? addDays(at, 7) : addDays(at, 1)) <= range.from)) scope = "";
+    if (scope && (oneDay() || !range || at >= range.to || (scope.startsWith("week:") ? addDays(at, 7) : addDays(at, 1)) <= range.from)) scope = "";
     if (by === "week" || by === "day") slot = -1;
     wantWeek = "";
     showBy();

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::error::Error;
 
-use crate::analytics::HEX_RES;
+use crate::analytics::{hex_daily, HEX_RES};
 use crate::db::{self, MIN_RATINGS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +77,16 @@ impl Layer {
                 .filter(|r| HEX_RES.contains(r))
                 .map(Self::Hex),
         }
+    }
+}
+
+/// Whether `layer` goes as fine as `by`: hexagons to the hour, the finest ones
+/// to the day.
+pub fn allowed(by: By, layer: Layer) -> bool {
+    match layer {
+        Layer::Streets => true,
+        Layer::Hex(r) if hex_daily(r) => !matches!(by, By::Hour | By::Quarter),
+        Layer::Hex(_) | Layer::Ratings => by != By::Quarter,
     }
 }
 
@@ -384,6 +394,15 @@ mod tests {
         assert!(By::Period.span(7) >= crate::analytics::WEEK_S);
         assert!(By::Period.span(1) < crate::analytics::WEEK_S);
         assert!(By::Period.span(365) > 0);
+    }
+
+    #[test]
+    fn finest_hexagons_have_no_hours() {
+        assert!(!allowed(By::Hour, Layer::Hex(11)));
+        assert!(allowed(By::Day, Layer::Hex(11)));
+        assert!(allowed(By::Hour, Layer::Hex(10)));
+        assert!(!allowed(By::Quarter, Layer::Hex(10)));
+        assert!(allowed(By::Quarter, Layer::Streets));
     }
 
     #[test]

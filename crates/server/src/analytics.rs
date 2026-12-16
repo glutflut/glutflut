@@ -237,6 +237,12 @@ pub enum Row {
 /// The finest level is for the dashboard only, never exported.
 pub const HEX_RES: [u8; 4] = [8, 9, 10, 11];
 
+/// The finest level (~25 m, a doorway) is only counted by the local day: no
+/// hour of it is ever stored or published.
+pub const fn hex_daily(res: u8) -> bool {
+    res >= 11
+}
+
 enum Msg {
     Rows(Vec<Row>),
     /// Reply once everything before it is written.
@@ -1238,11 +1244,17 @@ impl Aggregator {
         let cells = HEX_RES
             .map(|r| h3o::Resolution::try_from(r).map_or(0, |res| u64::from(ll.to_cell(res))));
         let hour = (now as i64).div_euclid(3600) * 3600;
+        let day = self.day0(now);
         let prev = self.last_hex.insert(t.pseudo, (now, cells));
         for (i, &cell) in cells.iter().enumerate() {
             let b = self
                 .hexes
-                .entry((HEX_RES[i], cell, hour, t.synthetic))
+                .entry((
+                    HEX_RES[i],
+                    cell,
+                    if hex_daily(HEX_RES[i]) { day } else { hour },
+                    t.synthetic,
+                ))
                 .or_default();
             let mut dt = 0.0;
             if let Some((last, pc)) = prev {
@@ -1719,12 +1731,20 @@ impl Aggregator {
                 }
                 false
             });
-        // Hexes: closed hours, >= k persons; kept/dropped per resolution.
+        // Hexes: closed hours (finest level: days), >= k persons; kept/dropped per resolution.
         let mut hex_sup: HashMap<(u8, i64, bool), (i32, i32)> = HashMap::new();
         let hex_rest = &mut self.hex_rest;
         self.hexes.retain(|&(res, cell, hour, synthetic), b| {
-            if !closed(hour + 3600) {
+            let daily = hex_daily(res);
+            let end = if daily { day_end(hour) } else { hour + 3600 };
+            if !closed(end) {
                 return true;
+            }
+            // A stop in the middle of a day: a part of it is no day value (the
+            // rest would overwrite it), its week takes it.
+            if daily && end as f64 > now {
+                to_week.push((Spot::Hex(res, cell), hour, synthetic, std::mem::take(b)));
+                return false;
             }
             let s = hex_sup.entry((res, hour, synthetic)).or_default();
             let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
@@ -1734,7 +1754,7 @@ impl Aggregator {
                     res,
                     cell,
                     hour,
-                    span: 3600,
+                    span: if daily { 86_400 } else { 3600 },
                     synthetic,
                     persons: n as i32,
                     dwell_s: dwell_s.round() as i32,
@@ -1742,6 +1762,12 @@ impl Aggregator {
                 });
             } else {
                 s.1 += 1;
+                if daily {
+                    if n > 0 {
+                        to_week.push((Spot::Hex(res, cell), hour, synthetic, std::mem::take(b)));
+                    }
+                    return false;
+                }
                 let day = day0(hour);
                 b.pool(
                     hex_rest.entry((res, cell, day, synthetic)).or_default(),
@@ -2512,13 +2538,17 @@ mod tests {
         }
         a.observe(&tracked(9), Vec3::new(3000.0, 0.0, 3000.0), t0, false);
         a.flush(t0 + 7200.0, false);
-        let rows: Vec<Row> = rx
-            .try_iter()
-            .flat_map(|m| match m {
-                Msg::Rows(r) => r,
-                Msg::Barrier(_) => vec![],
-            })
-            .collect();
+        let mut rows: Vec<Row> = all_rows(&rx);
+        assert!(
+            !rows.iter().any(|r| matches!(
+                r,
+                Row::HexDwell { res: 11, .. } | Row::HexSuppressed { res: 11, .. }
+            )),
+            "no hour of the finest level"
+        );
+        a.flush(t0 + 2.0 * 86_400.0, false);
+        rows.extend(all_rows(&rx));
+        assert!(rows.iter().all(|r| !matches!(r, Row::HexDwell { res, span, .. } if hex_daily(*res) != (*span == 86_400))));
         let kept: Vec<(u8, i32, i32)> = rows
             .iter()
             .filter_map(|r| match r {
@@ -2541,6 +2571,28 @@ mod tests {
             })
             .sum();
         assert_eq!(dropped, HEX_RES.len() as i32, "the lone player's cells");
+    }
+
+    #[test]
+    fn finest_hexes_of_a_stopped_day_wait_in_the_week() {
+        let (a, rx) = agg(3);
+        let mut a = a.with_hexes(47.6603, 9.1764);
+        for p in 0..3 {
+            a.observe(
+                &tracked(p),
+                Vec3::new(20.0, 0.0, 5.0),
+                MON + 36_000.0,
+                false,
+            );
+        }
+        a.flush(MON + 36_100.0, true);
+        assert!(!all_rows(&rx)
+            .iter()
+            .any(|r| matches!(r, Row::HexDwell { res: 11, .. })));
+        assert!(a
+            .weeks
+            .keys()
+            .any(|(s, _, _)| matches!(s, Spot::Hex(11, _))));
     }
 
     #[test]

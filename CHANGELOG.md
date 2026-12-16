@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Hexagons of the finest level (H3 11, 25 m) are only counted by the local day,
+  in the server already: no hour of them is stored or published.
 - Dashboard map by time slice: whole period, week, day, hour and (streets)
   quarter hour, hours also of a single week or day. Solid is what is known at
   the slice or finer, pale what is only known for something coarser, with the

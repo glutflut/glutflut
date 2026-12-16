@@ -141,6 +141,7 @@ summary { cursor: pointer; font-weight: 600; }
 .downloads button small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 .downloads button:hover { border-color: var(--seq); }
 .controls[hidden] { display: none; }
+.chips button[hidden] { display: none; }
 .chips button:disabled { opacity: 0.45; cursor: not-allowed; }
 .slots { flex-wrap: wrap; }
 .slots output { min-width: 9em; color: var(--text-primary); font-variant-numeric: tabular-nums; }

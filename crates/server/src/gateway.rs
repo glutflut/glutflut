@@ -2801,6 +2801,9 @@ async fn slices_handler(
     let (Some(by), Some(layer)) = (By::parse(&sq.by), Layer::parse(&sq.layer)) else {
         return bad("unknown by or layer");
     };
+    if !crate::slices::allowed(by, layer) {
+        return bad("no slices this fine on this layer");
+    }
     let key = format!("{region}|slices|{by:?}|{layer:?}");
     if demo {
         if let Some((ctype, body)) = demo_cached(&key) {
