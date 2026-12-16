@@ -108,6 +108,7 @@ fn refused(out: &crate::gateway::Outbox, reason: &'static str, wait: f32) {
             near: None,
             streets: None,
             from: None,
+            place: false,
         },
     );
 }
@@ -642,6 +643,7 @@ pub(super) fn answer(game: &mut Game, c: &Ctx, ans: Answer) {
             near: Some(ans.near),
             streets: Some(ans.streets),
             from: ans.from,
+            place: false,
         },
     );
 }

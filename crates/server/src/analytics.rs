@@ -1386,6 +1386,11 @@ impl Aggregator {
         }
     }
 
+    /// A rating here would count for a zone.
+    pub fn near_zone(&self, p: Vec2) -> bool {
+        self.zone(p).is_some()
+    }
+
     fn zone(&self, p: Vec2) -> Option<usize> {
         self.zones
             .iter()

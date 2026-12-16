@@ -309,6 +309,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
                 near: None,
                 streets: None,
                 from: None,
+                place: false,
             },
         );
         return;
@@ -343,6 +344,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
                 near: None,
                 streets: None,
                 from: None,
+                place: false,
             },
         );
     };
@@ -786,6 +788,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
             near: None,
             streets: None,
             from,
+            place: res.is_ok() && game.agg.near_zone(Vec2::new(pos.0.x, pos.0.z)),
         },
     );
     if let (true, Some(b)) = (res.is_ok(), link_b) {

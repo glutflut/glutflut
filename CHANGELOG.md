@@ -8,13 +8,19 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- "Wie ist es hier?" asks by itself only near a zone (`place` in the claim
+  reply), elsewhere only a city question set for that spot. There a little more
+  often: every 5th claim, 15 min apart, 4 a visit (was 6th, 20 min, 3). The
+  button works everywhere.
 - Ratings are stored per zone (the nearest one around the junction, as for flows),
   not per junction: persons per category, from three different persons on,
   leftovers pooled hour, day, week (`analytics.rating`, migration V42). Before,
   one person's card with three answers passed the threshold. Ratings outside
   every zone only feed the mood map, which has its own counters per
   170 m cell now (`analytics.mood_day`, deleted after 8 days; they also hold
-  the city's questions). `analytics.perception` is no longer written.
+  the city's questions). `analytics.perception` is no longer
+  written; its ratings show on the dashboard as one total per zone ("Frühere
+  Bewertungen", `perception_old`), answers instead of persons, not exported.
 - Streets: a value in which one person makes up more than half of the time is
   not stored, but pooled like one below k.
 - Exports `dwell.csv` and `crowdflow.json` are by the hour, not the quarter

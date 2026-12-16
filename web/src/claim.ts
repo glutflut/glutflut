@@ -70,7 +70,7 @@ export function setupClaim(d: {
   /** The junction's note (or a block's chord) for a claim (melody.ts). */
   notes: (node: number, f: Faction) => number[];
   /** "Wie ist es hier?" asks now and then after a claim (rate.ts). */
-  rate: { onClaimed(at: [number, number] | null): void };
+  rate: { onClaimed(at: [number, number] | null, place: boolean): void };
 }) {
   const { net, sound, nodePos, state } = d;
   const claimBtn = $("claim") as HTMLButtonElement;
@@ -393,7 +393,7 @@ export function setupClaim(d: {
       const via = !m.far && d.tunnel.onClaim(m.node, m.ok);
       if (m.ok && faction) {
         d.claimed();
-        if (!m.far) d.rate.onClaimed(nodePos.get(m.node) ?? null);
+        if (!m.far) d.rate.onClaimed(nodePos.get(m.node) ?? null, !!m.place);
         if (m.doused) sound.steam();
         else {
           sound.claim(faction);

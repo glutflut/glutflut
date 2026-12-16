@@ -351,8 +351,8 @@ async function main() {
     },
     notes: (node, f) => claimNotes(tiles, state, node, f),
     rate: {
-      onClaimed(at: [number, number] | null) {
-        rate.onClaimed(at);
+      onClaimed(at: [number, number] | null, place: boolean) {
+        rate.onClaimed(at, place);
         profileClaimed();
       },
     },

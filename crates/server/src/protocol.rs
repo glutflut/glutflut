@@ -185,6 +185,10 @@ pub enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         from: Option<[f64; 2]>,
+        /// The player stands near a named place: "Wie ist es hier?" may ask.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        place: bool,
     },
     Rate {
         ok: bool,

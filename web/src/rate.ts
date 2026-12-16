@@ -2,8 +2,8 @@
 // unangenehm/einladend), what stands out, and a question of the city
 // (editor, `questions`) on top where one runs. One tap per row; the card
 // sends all of it as one rating when done, closed or timed out. The button
-// opens it; after claims the app also asks by itself now and then (in the
-// area of a city question at the next claim). What is asked where lives only
+// opens it; after claims near a named place (zone) the app also asks by itself
+// now and then (in the area of a city question at the next claim). What is asked where lives only
 // in memory (this visit).
 import { lang, t } from "./i18n";
 import type { Net, ServerMsg } from "./net";
@@ -14,15 +14,15 @@ import { $, plus, toast } from "./page";
 import { onYield, whenFree } from "./cards";
 
 const TOO_FAST = t("too.fast");
-/** Ask after the third claim of a visit, then after every sixth. */
-const ASK_EVERY = 6;
+/** Ask after the third claim of a visit, then after every fifth. */
+const ASK_EVERY = 5;
 /** Asked cards at least this far apart; doubles after each one closed unanswered. */
-const ASK_MIN_MS = 20 * 60_000;
+const ASK_MIN_MS = 15 * 60_000;
 /** Not again near a place asked about (or rated) within the hour. */
 const ASK_GAP_M = 150;
 const ASK_GAP_MS = 60 * 60_000;
 /** At most this many cards per visit (ratings pay points up to 5 a day). */
-const ASK_MAX = 3;
+const ASK_MAX = 4;
 /** The card comes after the claim's own show, and goes away on its own. */
 const ASK_DELAY_MS = 1500;
 const ASK_SHOW_MS = 15_000;
@@ -141,11 +141,13 @@ export function setupRate(d: { net: Net; nodePos: Map<number, [number, number]>;
 
   return {
     /** A claim of this player took at `at`: maybe ask how it is. Not after
-     *  claims over there (links, tunnels): the map shows another place then. */
-    onClaimed(at: [number, number] | null) {
+     *  claims over there (links, tunnels): the map shows another place then.
+     *  `place`: near a zone; elsewhere only a question the city set there. */
+    onClaimed(at: [number, number] | null, place: boolean) {
       const me = d.me();
       if (!at || !me || distM(me, at) > 2 * CLAIM_RADIUS_M) return;
       claims++;
+      if (!place && !questions.some((q) => q.at && !answered.has(q.id) && distM(me, q.at) <= q.radius_m)) return;
       // In the area of a city question: ask at once (once per visit).
       const due = claims >= ASK_EVERY || !!cityQuestion(me);
       // Not indoors (the button is hidden there too).
