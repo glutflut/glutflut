@@ -31,6 +31,8 @@ interface Summary {
   perception: [string, string, number][];
   /** [local hour, category, n] over the places known by the hour. */
   perception_by_hour: [number, string, number][];
+  /** Before ratings counted persons: [zone, category, answers], one total per zone; days incl. */
+  perception_old?: { from: string; to: string; values: [string, string, number][] } | null;
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
@@ -1613,6 +1615,30 @@ async function main() {
     );
   }
 
+  // Ratings from before persons were counted: one total per place, whatever period is chosen.
+  function drawOldRatings() {
+    const old = s?.perception_old;
+    $("old-ratings-card").hidden = !old;
+    if (!old) return;
+    $("old-ratings-caption").textContent = t("dash.old.caption", {
+      from: dayLabel(old.from),
+      to: dayLabel(old.to),
+      min: s!.min_ratings,
+    });
+    $("old-ratings").replaceChildren(
+      ...[...places(old.values).values()].map((p) => {
+        const li = document.createElement("li");
+        const mix = [...p.by].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${catLabel(c)} ${fmt.format(n)}`);
+        li.append(
+          Object.assign(document.createElement("strong"), { textContent: p.name }),
+          Object.assign(document.createElement("span"), { className: "n", textContent: t("dash.old.answers", { n: fmt.format(p.total) }) }),
+          Object.assign(document.createElement("span"), { className: "mix", textContent: mix.join(" · ") }),
+        );
+        return li;
+      }),
+    );
+  }
+
   // Places where the chosen impression is clearest; click flies there.
   function drawPlaces() {
     const label = catLabel(cat);
@@ -2001,6 +2027,7 @@ async function main() {
     // Ratings per place (map mode and the list next to the hourly chart)
     drawPlaces();
     drawRatingHours();
+    drawOldRatings();
     const ratings = d.perception.reduce((a, x) => a + x[2], 0);
 
     // Experiment

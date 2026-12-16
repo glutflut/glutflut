@@ -902,6 +902,12 @@ pub fn analytics_summary(
             ])
         })
         .collect();
+    // Real players only: the simulated demo day has no past.
+    let perception_old = if rel {
+        old_ratings(&mut c, region)?
+    } else {
+        serde_json::Value::Null
+    };
     let slot = period.ts("slot_start", rel);
     let experiment: Vec<_> = c
         .query(
@@ -1087,11 +1093,59 @@ pub fn analytics_summary(
         json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "dwell": dwell, "hourly": hourly,
                "perception": perception,
                "perception_by_hour": perception_by_hour,
+               "perception_old": perception_old,
                "experiment": experiment, "crowd": crowd, "min_ratings": crate::analytics::MIN_RATERS,
                "zones": zones, "flows": flows, "daily": daily,
                "profiles": profiles,
                "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},
                "dwell_bounds": dwell_bounds }),
+    )
+}
+
+/// Ratings from before V42, stored per junction: one total per zone (the
+/// nearest, as in `Aggregator::zone`), from `MIN_RATERS` answers on. Answers,
+/// not persons, so for the dashboard only, never in an export. `null` if none.
+fn old_ratings(
+    c: &mut postgres::Client,
+    region: &str,
+) -> Result<serde_json::Value, postgres::Error> {
+    use serde_json::json;
+    let rows = c.query(
+        "WITH old AS ( \
+           SELECT node_id, category, sum(count)::bigint n, min(day) a, max(day) b FROM analytics.perception \
+           WHERE region = $1 AND NOT synthetic AND category !~ '^[#q]' AND day < (now() AT TIME ZONE 'UTC')::date \
+           GROUP BY 1, 2), \
+         z AS (SELECT id, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography g, coalesce(radius_m, $2) r \
+               FROM geo.zones WHERE region = $1), \
+         at AS (SELECT p.node_id, (SELECT z.id FROM z WHERE ST_DWithin(z.g, e.geom::geography, z.r) \
+                                   ORDER BY ST_Distance(z.g, e.geom::geography), z.id LIMIT 1) zone \
+                FROM (SELECT DISTINCT node_id FROM old) p JOIN geo.nodes e ON e.id = p.node_id) \
+         SELECT zone, category, n, a::text, b::text FROM ( \
+           SELECT zone, category, sum(n)::bigint n, min(min(a)) OVER () a, max(max(b)) OVER () b, \
+                  sum(sum(n)) OVER (PARTITION BY zone) total \
+           FROM old JOIN at USING (node_id) WHERE zone IS NOT NULL GROUP BY 1, 2) t \
+         WHERE total >= $3::int ORDER BY total DESC, zone, n DESC, category",
+        &[
+            &region,
+            &crate::analytics::ZONE_R_M,
+            &(crate::analytics::MIN_RATERS as i32),
+        ],
+    )?;
+    let Some(first) = rows.first() else {
+        return Ok(serde_json::Value::Null);
+    };
+    let values: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            json!([
+                r.get::<_, String>(0),
+                r.get::<_, String>(1),
+                r.get::<_, i64>(2)
+            ])
+        })
+        .collect();
+    Ok(
+        json!({ "from": first.get::<_, String>(3), "to": first.get::<_, String>(4), "values": values }),
     )
 }
 
