@@ -39,7 +39,7 @@ docker run -d --name elements --restart unless-stopped --stop-timeout 30 \
 - `--stop-timeout 30`: time to write open analytics windows on a redeploy.
 - `--memory`: regions load on request; over the cap the container restarts, not the host. A town takes tens of MB, a city of 700k junctions ~630 MB.
 - The rest hardens it: no writes outside `/tmp`, no capabilities, bounded processes, capped logs (the server logs no IP addresses).
-- To update: build, `docker rm -f elements`, run again.
+- To update: build, `docker stop elements && docker rm elements`, run again. Never `docker rm -f` a running server: that kills it, and the open day and week of the analytics are lost.
 
 AGPL: if you run a modified version for others, offer them its source. Set `ELEMENTS_SOURCE_URL` to your repository; the app links to it next to the version.
 
@@ -196,7 +196,7 @@ Each shard can publish its regions as H3 cells with 72 h of history (`marble.rs`
 
 ## Secrets and rotation
 
-All secrets live in the containers' `.env` on the host (`deploy/.env.example`), never in the repo. A change needs a new container (`docker rm -f`, `docker run`).
+All secrets live in the containers' `.env` on the host (`deploy/.env.example`), never in the repo. A change needs a new container (`docker stop`, `docker rm`, `docker run`).
 
 | Secret | Rotate how | Effect |
 | --- | --- | --- |
