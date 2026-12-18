@@ -29,7 +29,7 @@ interface Summary {
   dwell: [number, number, number, number][];
   /** [local hour, persons per row summed, dwell s]; without what is only known per day or week. */
   hourly: [number, number, number][];
-  /** [zone, category, persons]; a place counts from min_ratings persons on. */
+  /** [zone, category, ratings] (a person once an hour); a place counts from min_ratings persons on. */
   perception: [string, string, number][];
   /** [local hour, category, n] over the places known by the hour. */
   perception_by_hour: [number, string, number][];

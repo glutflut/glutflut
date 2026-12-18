@@ -112,7 +112,7 @@ pub enum Row {
         hotspot_dwell_s: i32,
     },
     /// Ratings of a zone in an hour, or a day or week of leftovers:
-    /// persons who rated, and persons per category.
+    /// persons who rated, and ratings per category (a person once an hour).
     Rating {
         place: String,
         start: i64,
@@ -1209,6 +1209,10 @@ struct SavedWeek {
     /// [`Spot::Rate`]: person -> categories chosen (bits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rated: Vec<(u64, u16)>,
+    /// (person, category, hours beyond the first). Apart from `rated`, so a
+    /// version without it can still read the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    again: Vec<(u64, u8, u16)>,
     /// A day still open at the stop; `start` is its midnight.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     day: bool,
@@ -1287,9 +1291,17 @@ fn monday(day: i64) -> i64 {
 /// Ratings of a zone are kept from this many different persons on.
 pub const MIN_RATERS: usize = 3;
 
-/// Who rated a place in a span: person -> categories chosen, as bits in the
-/// order of [`crate::web::CATEGORIES`]. Each person counts once per category.
-type Raters = HashMap<u64, u16>;
+/// Who rated a place in a span: person -> in how many hours they chose each
+/// of [`crate::web::CATEGORIES`] (in an hour: 0 or 1).
+type Raters = HashMap<u64, Picks>;
+type Picks = [u16; crate::web::CATEGORIES.len()];
+
+/// Pool: hours add up.
+fn add_picks(into: &mut Picks, from: &Picks) {
+    for (a, b) in into.iter_mut().zip(from) {
+        *a = a.saturating_add(*b);
+    }
+}
 
 fn rating_row(place: &str, start: i64, span: i32, synthetic: bool, r: &Raters) -> Row {
     Row::Rating {
@@ -1301,7 +1313,7 @@ fn rating_row(place: &str, start: i64, span: i32, synthetic: bool, r: &Raters) -
         counts: crate::web::CATEGORIES
             .iter()
             .enumerate()
-            .map(|(i, c)| (*c, r.values().filter(|m| **m >> i & 1 == 1).count() as i32))
+            .map(|(i, c)| (*c, r.values().map(|m| i32::from(m[i])).sum()))
             .filter(|(_, n)| *n > 0)
             .collect(),
     }
@@ -1638,7 +1650,7 @@ impl Aggregator {
                 .entry((place.clone(), self.day0(*at as f64), *synthetic))
                 .or_default();
             for (&p, &m) in r {
-                *day.entry(hashed(&self.week_of, p, &spot)).or_default() |= m;
+                add_picks(day.entry(hashed(&self.week_of, p, &spot)).or_default(), &m);
             }
         }
         (days, rates)
@@ -1663,6 +1675,7 @@ impl Aggregator {
                     synthetic: *synthetic,
                     persons: b.persons.iter().map(|(&p, &(d, h))| (p, d, h)).collect(),
                     rated: Vec::new(),
+                    again: Vec::new(),
                     day,
                     starts: (0, 0),
                 });
@@ -1675,7 +1688,21 @@ impl Aggregator {
                     start: *start,
                     synthetic: *synthetic,
                     persons: Vec::new(),
-                    rated: r.iter().map(|(&p, &m)| (p, m)).collect(),
+                    rated: r
+                        .iter()
+                        .map(|(&p, m)| {
+                            let bits = (0..m.len()).filter(|&i| m[i] > 0);
+                            (p, bits.fold(0, |b, i| b | 1 << i))
+                        })
+                        .collect(),
+                    again: r
+                        .iter()
+                        .flat_map(|(&p, m)| {
+                            (0..m.len())
+                                .filter(|&i| m[i] > 1)
+                                .map(move |i| (p, i as u8, m[i] - 1))
+                        })
+                        .collect(),
                     day,
                     starts: (0, 0),
                 });
@@ -1706,6 +1733,7 @@ impl Aggregator {
                 synthetic: false,
                 persons: players.into_iter().map(|p| (p, 0.0, 0.0)).collect(),
                 rated: Vec::new(),
+                again: Vec::new(),
                 day: true,
                 starts,
             });
@@ -1760,8 +1788,14 @@ impl Aggregator {
                     &mut self.rate_weeks
                 };
                 let r = into.entry((place, w.start, w.synthetic)).or_default();
-                for (p, m) in w.rated {
-                    *r.entry(p).or_default() |= m;
+                for (p, bits) in w.rated {
+                    let m: Picks = std::array::from_fn(|i| bits >> i & 1);
+                    add_picks(r.entry(p).or_default(), &m);
+                }
+                for (p, i, n) in w.again {
+                    if let Some(c) = r.entry(p).or_default().get_mut(i as usize) {
+                        *c = c.saturating_add(n);
+                    }
                 }
                 continue;
             }
@@ -1899,12 +1933,11 @@ impl Aggregator {
         self.unsaved = true;
         if let (Some(id), Some(bit)) = (place, bit) {
             let hour = (now as i64).div_euclid(3600) * 3600;
-            *self
-                .rates
+            self.rates
                 .entry((id, hour, 3600, synthetic))
                 .or_default()
                 .entry(pseudo)
-                .or_default() |= 1 << bit;
+                .or_default()[bit] = 1;
         }
     }
 
@@ -2377,14 +2410,14 @@ impl Aggregator {
                         .entry((place, day0(at), 86_400, synthetic))
                         .or_default();
                     for (p, m) in r {
-                        *day.entry(p).or_default() |= m;
+                        add_picks(day.entry(p).or_default(), &m);
                     }
                     continue;
                 }
                 let spot = Spot::Rate(place.clone());
                 let day = self.rate_days.entry((place, at, synthetic)).or_default();
                 for (p, m) in r {
-                    *day.entry(hashed(&self.week_of, p, &spot)).or_default() |= m;
+                    add_picks(day.entry(hashed(&self.week_of, p, &spot)).or_default(), &m);
                 }
             }
         }
@@ -2401,8 +2434,8 @@ impl Aggregator {
             let week = rate_weeks
                 .entry((place.clone(), start, *synthetic))
                 .or_default();
-            for (&p, &m) in r.iter() {
-                *week.entry(p).or_default() |= m;
+            for (&p, m) in r.iter() {
+                add_picks(week.entry(p).or_default(), m);
             }
             false
         });
@@ -3195,8 +3228,52 @@ mod tests {
         b.flush(MON + 7.0 * 86_400.0, false);
         assert_eq!(
             ratings(&rx),
-            vec![("z".into(), WEEK_S, 3, vec![("voll", 3)])]
+            vec![("z".into(), WEEK_S, 3, vec![("voll", 4)])],
+            "a on two days"
         );
+    }
+
+    /// The same answer in another hour counts again, pooled or not and over a
+    /// restart; within the hour it does not.
+    #[test]
+    fn ratings_of_other_hours_add_up() {
+        let run = |stop: Option<f64>| {
+            let (mut a, mut rx) = agg(3);
+            for (who, at) in [
+                ("a", 36_000.0),
+                ("a", 36_060.0),
+                ("a", 40_000.0),
+                ("b", 40_000.0),
+                ("a", 58_000.0),
+                ("c", 58_000.0),
+            ] {
+                if stop.is_some_and(|s| s < at) && a.rate_days.is_empty() {
+                    a.flush(MON + stop.unwrap(), true);
+                    let state = a.save_weeks().expect("saved");
+                    (a, rx) = agg(3);
+                    a.restore_weeks(&state);
+                }
+                a.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
+                let p = a.pseudonym(who, MON + at);
+                a.rate(Vec2::ZERO, 1, "voll", p, true, MON + at);
+            }
+            a.flush(MON + 86_401.0, false);
+            ratings(&rx)
+        };
+        let want = vec![("z".into(), 86_400, 3, vec![("voll", 5)])];
+        assert_eq!(run(None), want);
+        assert_eq!(run(Some(50_000.0)), want);
+    }
+
+    /// Saved by the version that counted each person once.
+    #[test]
+    fn saved_ratings_of_the_version_before_still_load() {
+        let (mut a, _rx) = agg(3);
+        let old =
+            r#"[{"spot":{"Rate":"z"},"start":1,"synthetic":false,"persons":[],"rated":[[5,3]]}]"#;
+        assert_eq!(a.restore_weeks(old), 1);
+        let m = a.rate_weeks.values().next().unwrap()[&5];
+        assert_eq!((m[0], m[1], m[2]), (1, 1, 0));
     }
 
     #[test]

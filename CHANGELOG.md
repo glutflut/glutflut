@@ -10,6 +10,10 @@ All notable changes to Glut & Flut. Versions follow
 
 - Dashboard: the tile for short visits names the playing time set with
   `ELEMENTS_ESTABLISH_S` instead of a fixed 10 minutes.
+- Ratings of the same person in different hours count each time, also where
+  hours are pooled into the day or week (there they counted once). Still only
+  from three different persons on. `analytics.rating.count` is now ratings, not
+  persons; no migration.
 - The open day and week counters are saved every 5 minutes and in the same
   transaction as every result, not only at a clean stop: a crash costs at most
   the last minutes and counts nobody twice. The saved row stays in

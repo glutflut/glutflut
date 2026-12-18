@@ -821,7 +821,7 @@ export const en: Dict = {
   "dash.ratinghours.title": "“{cat}” by time of day",
   "dash.ratinghours.caption": "Share of ratings across all places that say “{cat}”, per hour (local time). Empty: no place with {min} people in that hour.",
   "dash.ratinghours.few": "too few ratings",
-  "dash.old.note": "Includes earlier ratings (until {to}): those count answers, not people. They are not in the exports.",
+  "dash.old.note": "Includes earlier ratings (until {to}): for those, that many answers are enough, even from the same person. They are not in the exports.",
   "dash.exp.title": "Steering experiment",
   "dash.exp.caption": "Of the players who were within 250 m at the start of a time window: share who went there by its end, with and without a hotspot. Hotspots are placed at random.",
   "dash.exp.with": "with hotspot",

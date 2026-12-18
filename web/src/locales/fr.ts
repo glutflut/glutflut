@@ -821,7 +821,7 @@ export const fr: Dict = {
   "dash.ratinghours.title": "« {cat} » selon l’heure de la journée",
   "dash.ratinghours.caption": "Part des avis de tous les lieux qui disent « {cat} », par heure (heure locale). Vide : aucun lieu avec {min} personnes dans l’heure.",
   "dash.ratinghours.few": "trop peu d’avis",
-  "dash.old.note": "Avis antérieurs compris (jusqu’au {to}) : ceux-ci comptent des réponses, pas des personnes. Ils sont absents des exports.",
+  "dash.old.note": "Avis antérieurs compris (jusqu’au {to}) : pour ceux-ci, ce nombre de réponses suffit, même de la même personne. Ils sont absents des exports.",
   "dash.exp.title": "Expérience d’orientation des flux",
   "dash.exp.caption": "Parmi les joueurs qui se trouvaient dans un rayon de 250 m au début d’un créneau : part de ceux qui s’y sont rendus avant la fin, avec et sans hotspot. Les hotspots sont placés au hasard.",
   "dash.exp.with": "avec hotspot",

@@ -820,7 +820,7 @@ export const de = {
   "dash.ratinghours.title": "„{cat}“ nach Tageszeit",
   "dash.ratinghours.caption": "Anteil der Bewertungen aller Orte, die „{cat}“ sagen, je Stunde (Ortszeit). Leer: an keinem Ort {min} Personen in der Stunde.",
   "dash.ratinghours.few": "zu wenige Bewertungen",
-  "dash.old.note": "Dabei sind ältere Bewertungen (bis {to}): Bei ihnen sind Antworten gezählt, nicht Personen. In den Exporten fehlen sie.",
+  "dash.old.note": "Dabei sind ältere Bewertungen (bis {to}): Bei ihnen genügen so viele Antworten, auch wenn sie von derselben Person stammen. In den Exporten fehlen sie.",
   "dash.exp.title": "Lenkungsexperiment",
   "dash.exp.caption": "Von den Spielenden, die zu Beginn eines Zeitfensters im Umkreis von 250 m waren: Anteil, der bis zum Ende hingegangen ist, mit und ohne Hotspot. Hotspots werden zufällig gesetzt.",
   "dash.exp.with": "mit Hotspot",

@@ -821,7 +821,7 @@ export const pl: Dict = {
   "dash.ratinghours.title": "„{cat}” według pory dnia",
   "dash.ratinghours.caption": "Udział ocen ze wszystkich miejsc, które mówią „{cat}”, na godzinę (czas lokalny). Puste: w żadnym miejscu {min} osób w tej godzinie.",
   "dash.ratinghours.few": "za mało ocen",
-  "dash.old.note": "Zawiera wcześniejsze oceny (do {to}): liczone są w nich odpowiedzi, nie osoby. Nie ma ich w eksportach.",
+  "dash.old.note": "Zawiera wcześniejsze oceny (do {to}): dla nich wystarczy tyle odpowiedzi, nawet od tej samej osoby. Nie ma ich w eksportach.",
   "dash.exp.title": "Eksperyment z kierowaniem",
   "dash.exp.caption": "Spośród graczy, którzy na początku okna czasowego byli w promieniu 250 m: udział tych, którzy dotarli tam do jego końca, z hotspotem i bez. Hotspoty są rozmieszczane losowo.",
   "dash.exp.with": "z hotspotem",
