@@ -8,6 +8,12 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Fix: a stop (deploy, unload) no longer splits the day. Segments, hexagons,
+  focus places, ratings and the day's players go on counting after the restart,
+  each person once: the open day is saved in `analytics.pending_week` like the
+  week (per-place hashes, no time of day; no migration). A quarter hour or hour
+  still running at the stop is no longer written as a part that the next part
+  overwrote; it counts for the day.
 - "Wie ist es hier?" asks by itself only near a zone (`place` in the claim
   reply), elsewhere only a city question set for that spot. There a little more
   often: every 5th claim, 15 min apart, 4 a visit (was 6th, 20 min, 3). The

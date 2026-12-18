@@ -694,7 +694,8 @@ fn write_rows(
             "INSERT INTO analytics.dwell_persons (region, edge_id, hour_start, synthetic, persons) \
              SELECT $1, e, to_timestamp(h), s, p \
              FROM unnest($2::bigint[], $3::float8[], $4::bool[], $5::int[]) AS t(e, h, s, p) \
-             ON CONFLICT (region, edge_id, hour_start, synthetic) DO UPDATE SET persons = EXCLUDED.persons",
+             ON CONFLICT (region, edge_id, hour_start, synthetic) \
+             DO UPDATE SET persons = GREATEST(analytics.dwell_persons.persons, EXCLUDED.persons)",
             &[&region, &n_edge, &n_hour, &n_syn, &n_per],
         )?;
     }
@@ -716,7 +717,8 @@ fn write_rows(
             "INSERT INTO analytics.flow (region, from_zone, to_zone, hour_start, synthetic, persons) \
              SELECT $1, f, t, to_timestamp(h), s, p \
              FROM unnest($2::text[], $3::text[], $4::float8[], $5::bool[], $6::int[]) AS x(f, t, h, s, p) \
-             ON CONFLICT (region, from_zone, to_zone, hour_start, synthetic) DO UPDATE SET persons = EXCLUDED.persons",
+             ON CONFLICT (region, from_zone, to_zone, hour_start, synthetic) \
+             DO UPDATE SET persons = GREATEST(analytics.flow.persons, EXCLUDED.persons)",
             &[&region, &f_from, &f_to, &f_hour, &f_syn, &f_per],
         )?;
     }
@@ -1122,6 +1124,8 @@ enum Spot {
     Place(String),
     /// Ratings of a zone.
     Rate(String),
+    /// The whole region: who played that day (saved days only).
+    Players,
 }
 
 impl Spot {
@@ -1131,11 +1135,12 @@ impl Spot {
             Spot::Hex(r, c) => format!("h{r}:{c}"),
             Spot::Place(z) => format!("p{z}"),
             Spot::Rate(z) => format!("r{z}"),
+            Spot::Players => "n".into(),
         }
     }
 }
 
-/// One saved week bucket: persons only as per-place hashes.
+/// One saved week or day bucket: persons only as per-place hashes.
 #[derive(Serialize, Deserialize)]
 struct SavedWeek {
     spot: Spot,
@@ -1145,6 +1150,27 @@ struct SavedWeek {
     /// [`Spot::Rate`]: person -> categories chosen (bits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rated: Vec<(u64, u16)>,
+    /// A day still open at the stop; `start` is its midnight.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    day: bool,
+    /// [`Spot::Players`]: joined and quick so far that day.
+    #[serde(default)]
+    starts: (i32, i32),
+}
+
+/// Players of a day from before a restart.
+#[derive(Default)]
+struct Earlier {
+    /// By [`spot_hash`] of [`Spot::Players`].
+    players: HashSet<u64>,
+    joined: i32,
+    quick: i32,
+}
+
+/// Day pseudonym -> hash of the weekly one at a place (one without a weekly
+/// pseudonym: its own value, hashed the same way).
+fn hashed(week_of: &HashMap<u64, (u64, i64)>, p: u64, spot: &Spot) -> u64 {
+    spot_hash(week_of.get(&p).map_or(p, |e| e.0), spot)
 }
 
 /// First 8 bytes of SHA-256 over length-prefixed parts: the same in every
@@ -1251,6 +1277,8 @@ pub struct Aggregator {
     /// Their day leftovers: (zone, week start, synthetic) -> persons by
     /// [`spot_hash`]. Saved over a stop like `weeks`.
     rate_weeks: HashMap<(String, i64, bool), Raters>,
+    /// The same for closed days and those open at a stop.
+    rate_days: HashMap<(String, i64, bool), Raters>,
     /// (mood cell or 0, UTC day, category, synthetic) -> count to add.
     moods: HashMap<(u64, i64, &'static str, bool), i32>,
     /// (UTC day, pseudonym, mood cell) already counted in [`RATERS`] (memory only).
@@ -1293,6 +1321,11 @@ pub struct Aggregator {
     /// Day leftovers below k: (place, week start, synthetic) -> persons by
     /// [`spot_hash`]. Saved over a stop.
     weeks: HashMap<(Spot, i64, bool), Bucket>,
+    /// The same per day: filled when the day closes, or at a stop and saved,
+    /// so a restart does not split the day.
+    days: HashMap<(Spot, i64, bool), Bucket>,
+    /// Day -> its players before the last restart.
+    earlier: HashMap<i64, Earlier>,
     /// Daily pseudonym -> (weekly pseudonym, local day it was made).
     week_of: HashMap<u64, (u64, i64)>,
     pub standing: Standing,
@@ -1318,6 +1351,7 @@ impl Aggregator {
             street_hours: HashMap::new(),
             rates: HashMap::new(),
             rate_weeks: HashMap::new(),
+            rate_days: HashMap::new(),
             moods: HashMap::new(),
             raters: HashSet::new(),
             answered: HashSet::new(),
@@ -1339,6 +1373,8 @@ impl Aggregator {
             hex_rest: HashMap::new(),
             place_rest: HashMap::new(),
             weeks: HashMap::new(),
+            days: HashMap::new(),
+            earlier: HashMap::new(),
             week_of: HashMap::new(),
             standing: Standing::default(),
             flagged: HashMap::new(),
@@ -1472,33 +1508,92 @@ impl Aggregator {
         p
     }
 
-    /// The week buckets for a stop (JSON), `None` if there are none.
+    /// The open week and day buckets for a stop (JSON), `None` if there are none.
     pub fn save_weeks(&self) -> Option<String> {
-        let saved: Vec<SavedWeek> = self
-            .weeks
-            .iter()
-            .filter(|(_, b)| !b.persons.is_empty())
-            .map(|((spot, start, synthetic), b)| SavedWeek {
-                spot: spot.clone(),
-                start: *start,
-                synthetic: *synthetic,
-                persons: b.persons.iter().map(|(&p, &(d, h))| (p, d, h)).collect(),
-                rated: Vec::new(),
-            })
-            .chain(self.rate_weeks.iter().filter(|(_, r)| !r.is_empty()).map(
-                |((place, start, synthetic), r)| SavedWeek {
+        let places = [(&self.weeks, false), (&self.days, true)];
+        let rates = [(&self.rate_weeks, false), (&self.rate_days, true)];
+        let mut saved: Vec<SavedWeek> = Vec::new();
+        for (map, day) in places {
+            for ((spot, start, synthetic), b) in map {
+                saved.push(SavedWeek {
+                    spot: spot.clone(),
+                    start: *start,
+                    synthetic: *synthetic,
+                    persons: b.persons.iter().map(|(&p, &(d, h))| (p, d, h)).collect(),
+                    rated: Vec::new(),
+                    day,
+                    starts: (0, 0),
+                });
+            }
+        }
+        for (map, day) in rates {
+            for ((place, start, synthetic), r) in map {
+                saved.push(SavedWeek {
                     spot: Spot::Rate(place.clone()),
                     start: *start,
                     synthetic: *synthetic,
                     persons: Vec::new(),
                     rated: r.iter().map(|(&p, &m)| (p, m)).collect(),
-                },
-            ))
+                    day,
+                    starts: (0, 0),
+                });
+            }
+        }
+        saved.retain(|w| !w.persons.is_empty() || !w.rated.is_empty());
+        // Who played today, with those from before an earlier restart.
+        let days: HashSet<i64> = self
+            .daily
+            .keys()
+            .filter(|(_, synthetic)| !synthetic)
+            .map(|(day, _)| *day)
+            .chain(self.earlier.keys().copied())
             .collect();
+        for day in days {
+            let mut players = self.players_now(day);
+            let mut starts = self.starts_now(day);
+            if let Some(e) = self.earlier.get(&day) {
+                players.extend(&e.players);
+                starts = (starts.0 + e.joined, starts.1 + e.quick);
+            }
+            if players.is_empty() && starts == (0, 0) {
+                continue;
+            }
+            saved.push(SavedWeek {
+                spot: Spot::Players,
+                start: day,
+                synthetic: false,
+                persons: players.into_iter().map(|p| (p, 0.0, 0.0)).collect(),
+                rated: Vec::new(),
+                day: true,
+                starts,
+            });
+        }
         (!saved.is_empty()).then(|| serde_json::to_string(&saved).unwrap_or_default())
     }
 
-    /// Take saved week buckets back (merged into what is there).
+    /// Real players of `day` who count, seen by this process, as hashes.
+    fn players_now(&self, day: i64) -> HashSet<u64> {
+        self.daily
+            .get(&(day, false))
+            .into_iter()
+            .flat_map(HashMap::keys)
+            .filter(|&&p| self.standing.counts(p))
+            .map(|&p| hashed(&self.week_of, p, &Spot::Players))
+            .collect()
+    }
+
+    /// Joined and quick of `day`, as far as this process saw them.
+    fn starts_now(&self, day: i64) -> (i32, i32) {
+        self.starts.get(&day).map_or((0, 0), |s| {
+            let quick = s
+                .values()
+                .filter(|(at, first)| first.is_some_and(|f| f - at <= QUICK_S))
+                .count();
+            (s.len() as i32, quick as i32)
+        })
+    }
+
+    /// Take saved week and day buckets back (merged into what is there).
     pub fn restore_weeks(&mut self, json: &str) -> usize {
         let saved: Vec<SavedWeek> = match serde_json::from_str(json) {
             Ok(s) => s,
@@ -1509,20 +1604,31 @@ impl Aggregator {
         };
         let n = saved.len();
         for w in saved {
+            if w.spot == Spot::Players {
+                let e = self.earlier.entry(w.start).or_default();
+                e.players.extend(w.persons.iter().map(|p| p.0));
+                e.joined += w.starts.0;
+                e.quick += w.starts.1;
+                continue;
+            }
             if let Spot::Rate(place) = w.spot {
-                let r = self
-                    .rate_weeks
-                    .entry((place, w.start, w.synthetic))
-                    .or_default();
+                let into = if w.day {
+                    &mut self.rate_days
+                } else {
+                    &mut self.rate_weeks
+                };
+                let r = into.entry((place, w.start, w.synthetic)).or_default();
                 for (p, m) in w.rated {
                     *r.entry(p).or_default() |= m;
                 }
                 continue;
             }
-            let b = self
-                .weeks
-                .entry((w.spot, w.start, w.synthetic))
-                .or_default();
+            let into = if w.day {
+                &mut self.days
+            } else {
+                &mut self.weeks
+            };
+            let b = into.entry((w.spot, w.start, w.synthetic)).or_default();
             for (p, d, h) in w.persons {
                 let e = b.persons.entry(p).or_default();
                 e.0 += d;
@@ -1694,11 +1800,14 @@ impl Aggregator {
     pub fn withdraw(&mut self, pseudo: u64) {
         self.forget(pseudo);
         if let Some(&(w, _)) = self.week_of.get(&pseudo) {
-            for ((spot, _, _), b) in self.weeks.iter_mut() {
+            for ((spot, _, _), b) in self.weeks.iter_mut().chain(&mut self.days) {
                 b.persons.remove(&spot_hash(w, spot));
             }
-            for ((place, _, _), r) in self.rate_weeks.iter_mut() {
+            for ((place, _, _), r) in self.rate_weeks.iter_mut().chain(&mut self.rate_days) {
                 r.remove(&spot_hash(w, &Spot::Rate(place.clone())));
+            }
+            for e in self.earlier.values_mut() {
+                e.players.remove(&spot_hash(w, &Spot::Players));
             }
         }
         for s in self.starts.values_mut() {
@@ -1744,7 +1853,9 @@ impl Aggregator {
 
     /// Write closed windows with >= k counting persons (drop the rest) and
     /// pending ratings. A window is closed once it ended at least the grace
-    /// time ago ([`establish_s`]); `all` writes everything (shutdown).
+    /// time ago ([`establish_s`]); `all` (shutdown) closes the rest too: what
+    /// has not ended is never written as a part (the other part would overwrite
+    /// it), it waits in its day, saved over the stop.
     pub fn flush(&mut self, now: f64, all: bool) {
         let grace = self.standing.need;
         let closed = |end: i64| all || end as f64 + grace <= now;
@@ -1757,8 +1868,8 @@ impl Aggregator {
         let mut rows = Vec::new();
         let (mut kept, mut dropped) = (0, 0);
         let k = self.k;
-        // Day leftovers below k: on to the week of their place.
-        let mut to_week: Vec<(Spot, i64, bool, Bucket)> = Vec::new();
+        // Days over, or open at a stop: to `days`.
+        let mut to_days: Vec<(Spot, i64, bool, Bucket)> = Vec::new();
         // No grace, and an open window never goes out (shutdown): the last
         // whole one stays on the screen.
         let live_k = self.live_k.unwrap_or(usize::MAX);
@@ -1786,7 +1897,8 @@ impl Aggregator {
             let w = per_window.entry((window, synthetic)).or_default();
             w.2.extend(b.persons.keys().filter(|&&p| counts(synthetic, p)));
             let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-            if n >= k && !b.dominated(|p| counts(synthetic, p)) {
+            let over = (window + window_s()) as f64 <= now;
+            if over && n >= k && !b.dominated(|p| counts(synthetic, p)) {
                 w.0 += 1;
                 kept += 1;
                 rows.push(Row::Dwell {
@@ -1818,7 +1930,8 @@ impl Aggregator {
                     return true;
                 }
                 let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-                if n >= k && !b.dominated(|p| counts(synthetic, p)) {
+                let over = (start + 3600) as f64 <= now;
+                if over && n >= k && !b.dominated(|p| counts(synthetic, p)) {
                     rows.push(Row::Dwell {
                         edge,
                         window: start,
@@ -1841,20 +1954,7 @@ impl Aggregator {
                 if span != 86_400 || !closed(day_end(start)) {
                     return true;
                 }
-                let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-                if n >= k && !b.dominated(|p| counts(synthetic, p)) {
-                    rows.push(Row::Dwell {
-                        edge,
-                        window: start,
-                        span: 86_400,
-                        synthetic,
-                        persons: n as i32,
-                        dwell_s: dwell_s.round() as i32,
-                        hotspot_dwell_s: hot_s.round() as i32,
-                    });
-                } else if n > 0 {
-                    to_week.push((Spot::Edge(edge), start, synthetic, std::mem::take(b)));
-                }
+                to_days.push((Spot::Edge(edge), start, synthetic, std::mem::take(b)));
                 false
             });
         for ((window, synthetic), (kept, dropped, persons)) in per_window {
@@ -1916,21 +2016,22 @@ impl Aggregator {
             if !closed(end) {
                 return true;
             }
-            // A stop in the middle of a day: a part of it is no day value (the
-            // rest would overwrite it), its week takes it.
+            if daily && b.persons.keys().any(|&p| counts(synthetic, p)) {
+                to_days.push((Spot::Hex(res, cell), hour, synthetic, std::mem::take(b)));
+                return false;
+            }
             if daily && end as f64 > now {
-                to_week.push((Spot::Hex(res, cell), hour, synthetic, std::mem::take(b)));
                 return false;
             }
             let s = hex_sup.entry((res, hour, synthetic)).or_default();
             let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-            if n >= k {
+            if !daily && end as f64 <= now && n >= k {
                 s.0 += 1;
                 rows.push(Row::HexDwell {
                     res,
                     cell,
                     hour,
-                    span: if daily { 86_400 } else { 3600 },
+                    span: 3600,
                     synthetic,
                     persons: n as i32,
                     dwell_s: dwell_s.round() as i32,
@@ -1939,9 +2040,6 @@ impl Aggregator {
             } else {
                 s.1 += 1;
                 if daily {
-                    if n > 0 {
-                        to_week.push((Spot::Hex(res, cell), hour, synthetic, std::mem::take(b)));
-                    }
                     return false;
                 }
                 let day = day0(hour);
@@ -1956,21 +2054,7 @@ impl Aggregator {
             if !closed(day_end(day)) {
                 return true;
             }
-            let (n, dwell_s, hot_s) = b.sum(|p| counts(synthetic, p));
-            if n >= k {
-                rows.push(Row::HexDwell {
-                    res,
-                    cell,
-                    hour: day,
-                    span: 86_400,
-                    synthetic,
-                    persons: n as i32,
-                    dwell_s: dwell_s.round() as i32,
-                    hotspot_dwell_s: hot_s.round() as i32,
-                });
-            } else if n > 0 {
-                to_week.push((Spot::Hex(res, cell), day, synthetic, std::mem::take(b)));
-            }
+            to_days.push((Spot::Hex(res, cell), day, synthetic, std::mem::take(b)));
             false
         });
         // Focus places: visitors per hour, leftovers per day.
@@ -1980,7 +2064,7 @@ impl Aggregator {
                 return true;
             }
             let (n, dwell_s, _) = b.sum(|p| counts(*synthetic, p));
-            if n >= k {
+            if (hour + 3600) as f64 <= now && n >= k {
                 rows.push(Row::PlaceVisit {
                     zone: zone.clone(),
                     start: *hour,
@@ -2004,82 +2088,101 @@ impl Aggregator {
             if !closed(day_end(*day)) {
                 return true;
             }
-            let (n, dwell_s, _) = b.sum(|p| counts(*synthetic, p));
-            if n >= k {
-                rows.push(Row::PlaceVisit {
-                    zone: zone.clone(),
-                    start: *day,
-                    span: 86_400,
-                    synthetic: *synthetic,
-                    persons: n as i32,
-                    dwell_s: dwell_s.round() as i32,
-                });
-            } else if n > 0 {
-                to_week.push((
-                    Spot::Place(zone.clone()),
-                    *day,
-                    *synthetic,
-                    std::mem::take(b),
-                ));
-            }
+            let spot = Spot::Place(zone.clone());
+            to_days.push((spot, *day, *synthetic, std::mem::take(b)));
             false
         });
-        // Into the week: each person by the hash of their weekly pseudonym
-        // and the place (a pseudonym from before a restart has no weekly one:
-        // its own value, hashed the same way).
-        let (weeks, week_of) = (&mut self.weeks, &self.week_of);
-        for (spot, at, synthetic, b) in to_week {
-            let start = clock.day_start(monday(clock.day(at as f64))) as i64;
-            let into = weeks.entry((spot.clone(), start, synthetic)).or_default();
+        // A row of a whole day or week; ratings have their own.
+        let spot_row = |spot: &Spot, start: i64, span: i32, synthetic: bool, b: &Bucket| {
+            let (n, dwell_s, hot_s) = b.sum(|_| true);
+            let one = matches!(spot, Spot::Edge(_)) && b.dominated(|_| true);
+            if n < k || one {
+                return None;
+            }
+            let persons = n as i32;
+            let (dwell_s, hotspot_dwell_s) = (dwell_s.round() as i32, hot_s.round() as i32);
+            Some(match spot {
+                Spot::Edge(edge) => Row::Dwell {
+                    edge: *edge,
+                    window: start,
+                    span,
+                    synthetic,
+                    persons,
+                    dwell_s,
+                    hotspot_dwell_s,
+                },
+                Spot::Hex(res, cell) => Row::HexDwell {
+                    res: *res,
+                    cell: *cell,
+                    hour: start,
+                    span,
+                    synthetic,
+                    persons,
+                    dwell_s,
+                    hotspot_dwell_s,
+                },
+                Spot::Place(zone) => Row::PlaceVisit {
+                    zone: zone.clone(),
+                    start,
+                    span,
+                    synthetic,
+                    persons,
+                    dwell_s,
+                },
+                Spot::Rate(_) | Spot::Players => return None,
+            })
+        };
+        // Each person by the hash of their weekly pseudonym and the place: the
+        // same before and after a restart, and on every day of the week.
+        let (days, weeks, week_of) = (&mut self.days, &mut self.weeks, &self.week_of);
+        for (spot, day, synthetic, b) in to_days {
             for (&p, &(d, h)) in b.persons.iter().filter(|(p, _)| counts(synthetic, **p)) {
-                let w = week_of.get(&p).map_or(p, |e| e.0);
-                let e = into.persons.entry(spot_hash(w, &spot)).or_default();
+                let e = days
+                    .entry((spot.clone(), day, synthetic))
+                    .or_default()
+                    .persons
+                    .entry(hashed(week_of, p, &spot))
+                    .or_default();
                 e.0 += d;
                 e.1 += h;
             }
         }
+        // Closed days: >= k persons, else into the week. An open one (only
+        // there after a stop) stays.
+        days.retain(|(spot, day, synthetic), b| {
+            let end = day_end(*day);
+            if end as f64 > now || !closed(end) {
+                return true;
+            }
+            let row = spot_row(spot, *day, 86_400, *synthetic, b);
+            if let Spot::Hex(res, _) = spot {
+                if hex_daily(*res) {
+                    let s = hex_sup.entry((*res, *day, *synthetic)).or_default();
+                    if row.is_some() {
+                        s.0 += 1;
+                    } else {
+                        s.1 += 1;
+                    }
+                }
+            }
+            if let Some(row) = row {
+                rows.push(row);
+                return false;
+            }
+            let start = clock.day_start(monday(clock.day(*day as f64))) as i64;
+            b.pool(
+                weeks.entry((spot.clone(), start, *synthetic)).or_default(),
+                |_| true,
+            );
+            false
+        });
         // Closed weeks (by the clock, also at a stop: an open week is saved).
         self.weeks.retain(|(spot, start, synthetic), b| {
             let end = clock.day_start(clock.day(*start as f64) + 7);
             if end + grace > now {
                 return true;
             }
-            let (n, dwell_s, hot_s) = b.sum(|_| true);
-            let one = matches!(spot, Spot::Edge(_)) && b.dominated(|_| true);
-            if n >= k && !one {
-                let (synthetic, persons) = (*synthetic, n as i32);
-                let (dwell_s, hotspot_dwell_s) = (dwell_s.round() as i32, hot_s.round() as i32);
-                rows.push(match spot {
-                    Spot::Edge(edge) => Row::Dwell {
-                        edge: *edge,
-                        window: *start,
-                        span: WEEK_S,
-                        synthetic,
-                        persons,
-                        dwell_s,
-                        hotspot_dwell_s,
-                    },
-                    Spot::Hex(res, cell) => Row::HexDwell {
-                        res: *res,
-                        cell: *cell,
-                        hour: *start,
-                        span: WEEK_S,
-                        synthetic,
-                        persons,
-                        dwell_s,
-                        hotspot_dwell_s,
-                    },
-                    Spot::Place(zone) => Row::PlaceVisit {
-                        zone: zone.clone(),
-                        start: *start,
-                        span: WEEK_S,
-                        synthetic,
-                        persons,
-                        dwell_s,
-                    },
-                    Spot::Rate(_) => return false,
-                });
-            }
+            rows.extend(spot_row(spot, *start, WEEK_S, *synthetic, b));
             false
         });
         self.street_hours.retain(|&(edge, hour, synthetic), p| {
@@ -2098,7 +2201,7 @@ impl Aggregator {
             false
         });
         // Ratings: an hour from three persons on, else the day, else the week.
-        // By the clock alone: at a stop what is open waits in the week.
+        // By the clock alone: at a stop what is open waits in the day.
         for span in [3600, 86_400] {
             let mut on: Vec<(String, i64, bool, Raters)> = Vec::new();
             self.rates.retain(|(place, start, sp, synthetic), r| {
@@ -2111,7 +2214,7 @@ impl Aggregator {
                 if *sp != span || !(over || all) {
                     return true;
                 }
-                if over && r.len() >= MIN_RATERS {
+                if over && span == 3600 && r.len() >= MIN_RATERS {
                     rows.push(rating_row(place, *start, span, *synthetic, r));
                 } else {
                     on.push((place.clone(), *start, *synthetic, std::mem::take(r)));
@@ -2129,18 +2232,31 @@ impl Aggregator {
                     }
                     continue;
                 }
-                let start = clock.day_start(monday(clock.day(at as f64))) as i64;
                 let spot = Spot::Rate(place.clone());
-                let week = self
-                    .rate_weeks
-                    .entry((place, start, synthetic))
-                    .or_default();
+                let day = self.rate_days.entry((place, at, synthetic)).or_default();
                 for (p, m) in r {
-                    let w = self.week_of.get(&p).map_or(p, |e| e.0);
-                    *week.entry(spot_hash(w, &spot)).or_default() |= m;
+                    *day.entry(hashed(&self.week_of, p, &spot)).or_default() |= m;
                 }
             }
         }
+        let rate_weeks = &mut self.rate_weeks;
+        self.rate_days.retain(|(place, day, synthetic), r| {
+            if day_end(*day) as f64 > now {
+                return true;
+            }
+            if r.len() >= MIN_RATERS {
+                rows.push(rating_row(place, *day, 86_400, *synthetic, r));
+                return false;
+            }
+            let start = clock.day_start(monday(clock.day(*day as f64))) as i64;
+            let week = rate_weeks
+                .entry((place.clone(), start, *synthetic))
+                .or_default();
+            for (&p, &m) in r.iter() {
+                *week.entry(p).or_default() |= m;
+            }
+            false
+        });
         self.rate_weeks.retain(|(place, start, synthetic), r| {
             if clock.day_start(clock.day(*start as f64) + 7) > now {
                 return true;
@@ -2188,15 +2304,17 @@ impl Aggregator {
             } else {
                 self.flagged.get(&day).map_or(0, HashSet::len) as i32
             };
-            let (joined, quick) = match (synthetic, self.starts.get(&day)) {
-                (false, Some(s)) => (
-                    s.len() as i32,
-                    s.values()
-                        .filter(|(at, first)| first.is_some_and(|f| f - at <= QUICK_S))
-                        .count() as i32,
-                ),
-                _ => (0, 0),
-            };
+            let (mut joined, mut quick) = (0, 0);
+            if !synthetic {
+                (joined, quick) = self.starts_now(day);
+                // With those from before a restart, each once.
+                if let Some(e) = self.earlier.get(&day) {
+                    joined += e.joined;
+                    quick += e.quick;
+                    let now = self.players_now(day);
+                    players = e.players.union(&now).count() as i32;
+                }
+            }
             rows.push(Row::Daily {
                 day: clock.day(day as f64),
                 synthetic,
@@ -2222,6 +2340,7 @@ impl Aggregator {
         self.raters.retain(|&(day, ..)| day >= utc_day);
         self.answered.retain(|&(day, ..)| day >= utc_day);
         self.starts.retain(|&day, _| day >= today);
+        self.earlier.retain(|&day, _| day >= today);
         for ((cell, day, category, synthetic), add) in self.moods.drain() {
             rows.push(Row::Mood {
                 cell,
@@ -2312,7 +2431,7 @@ pub fn shutdown_system(
     }
     if let Some(mut agg) = agg {
         agg.flush(now_s(), true);
-        // What stayed below k waits in its week, saved until the next start.
+        // What stayed below k, and the open day, saved until the next start.
         if let Some(state) = agg.save_weeks() {
             info!(bytes = state.len(), "week buckets saved");
             tx.send(vec![Row::SaveWeeks(state)]);
@@ -2574,14 +2693,14 @@ mod tests {
                 a.observe(&tracked(p), Vec3::new(20.0, 0.0, 5.0), t0 + s as f64, false);
             }
         }
-        a.flush(t0 + 10.0, true);
+        a.flush(t0 + 2000.0, true);
         assert_eq!(dwell_rows(&rx), vec![(7, 3, 12)]); // 3 persons x 4 s
 
         let (mut a, rx) = agg(3);
         for p in 0..2 {
             a.observe(&tracked(p), Vec3::new(20.0, 0.0, 5.0), t0, false);
         }
-        a.flush(t0 + 10.0, true);
+        a.flush(t0 + 2000.0, true);
         assert!(dwell_rows(&rx).is_empty(), "2 < k must be dropped");
     }
 
@@ -2902,7 +3021,7 @@ mod tests {
     }
 
     #[test]
-    fn finest_hexes_of_a_stopped_day_wait_in_the_week() {
+    fn finest_hexes_of_a_stopped_day_wait_in_the_day() {
         let (a, rx) = agg(3);
         let mut a = a.with_hexes(47.6603, 9.1764);
         for p in 0..3 {
@@ -2917,10 +3036,7 @@ mod tests {
         assert!(!all_rows(&rx)
             .iter()
             .any(|r| matches!(r, Row::HexDwell { res: 11, .. })));
-        assert!(a
-            .weeks
-            .keys()
-            .any(|(s, _, _)| matches!(s, Spot::Hex(11, _))));
+        assert!(a.days.keys().any(|(s, _, _)| matches!(s, Spot::Hex(11, _))));
     }
 
     #[test]
@@ -3047,14 +3163,146 @@ mod tests {
     fn weeks_survive_a_stop() {
         let (mut a, _rx) = agg(5);
         walk_tokens(&mut a, &["a", "b", "c"], MON + 36_000.0);
-        // A stop at noon: all below k goes to the week and is saved.
-        a.flush(MON + 43_200.0, true);
+        a.flush(MON + 86_401.0, false);
+        a.flush(MON + 90_000.0, true);
         let state = a.save_weeks().expect("saved");
         let (mut b, rx) = agg(5);
         assert_eq!(b.restore_weeks(&state), 1);
-        walk_tokens(&mut b, &["a", "d", "e"], MON + 50_000.0);
+        walk_tokens(&mut b, &["a", "d", "e"], MON + 100_000.0);
         b.flush(MON + 7.0 * 86_400.0 + 1.0, false);
         assert_eq!(week_rows(&rx), vec![(MON as i64, 5)], "a counts once");
+    }
+
+    /// A stop at `t` and the next process.
+    fn restart(a: &mut Aggregator, k: usize, t: f64) -> (Aggregator, Receiver<Msg>) {
+        a.flush(t, true);
+        let state = a.save_weeks().expect("saved");
+        let (b, rx) = agg(k);
+        let mut b = b.with_hexes(47.6603, 9.1764);
+        b.set_focus(vec![("markt".into(), Vec2::new(50.0, 0.0), 50.0)]);
+        b.restore_weeks(&state);
+        (b, rx)
+    }
+
+    /// Day rows as (kind, persons, dwell), sorted.
+    fn day_rows(rows: &[Row]) -> Vec<(String, i32, i32)> {
+        let mut v: Vec<_> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Dwell {
+                    span: 86_400,
+                    persons,
+                    dwell_s,
+                    ..
+                } => Some(("street".into(), *persons, *dwell_s)),
+                Row::HexDwell {
+                    span: 86_400,
+                    res,
+                    persons,
+                    dwell_s,
+                    ..
+                } => Some((format!("hex{res}"), *persons, *dwell_s)),
+                Row::PlaceVisit {
+                    span: 86_400,
+                    persons,
+                    dwell_s,
+                    ..
+                } => Some(("place".into(), *persons, *dwell_s)),
+                _ => None,
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_day_with_restarts_equals_one_without() {
+        let run = |stops: &[f64]| {
+            let (a, mut rx) = agg(5);
+            let mut a = a.with_hexes(47.6603, 9.1764);
+            a.set_focus(vec![("markt".into(), Vec2::new(50.0, 0.0), 50.0)]);
+            let mut rows = Vec::new();
+            let mut stops = stops.iter().peekable();
+            for (who, at) in [
+                (&["a", "b", "c"][..], 36_000.0),
+                (&["a", "d"][..], 50_000.0),
+                (&["b", "e"][..], 60_000.0),
+            ] {
+                if stops.peek().is_some_and(|s| **s < at) {
+                    let t = MON + stops.next().unwrap();
+                    let (b, rx2) = restart(&mut a, 5, t);
+                    rows.extend(all_rows(&rx));
+                    (a, rx) = (b, rx2);
+                }
+                walk_tokens(&mut a, who, MON + at);
+            }
+            a.flush(MON + 86_399.0, false);
+            rows.extend(all_rows(&rx));
+            assert!(day_rows(&rows).is_empty(), "day still open");
+            let players = rows.iter().rev().find_map(|r| match r {
+                Row::Daily { players, .. } => Some(*players),
+                _ => None,
+            });
+            a.flush(MON + 86_401.0, false);
+            rows.extend(all_rows(&rx));
+            assert!(a.weeks.is_empty() && a.days.is_empty(), "nothing left over");
+            (day_rows(&rows), players)
+        };
+        let whole = run(&[]);
+        // Street, focus place and every hexagon size: 5 people, 7 visits of 2 s.
+        assert_eq!(whole.0.len(), 2 + HEX_RES.len());
+        assert!(whole.0.iter().all(|r| (r.1, r.2) == (5, 14)));
+        assert_eq!(whole.1, Some(5));
+        // Right after the first visit (window and hour open), and twice.
+        assert_eq!(run(&[36_005.0]), whole);
+        assert_eq!(run(&[43_200.0, 55_000.0]), whole);
+    }
+
+    #[test]
+    fn a_stop_over_midnight_still_closes_the_day() {
+        let (a, _rx) = agg(5);
+        let mut a = a.with_hexes(47.6603, 9.1764);
+        walk_tokens(&mut a, &["a", "b", "c", "d", "e"], MON + 80_000.0);
+        let (mut b, rx) = restart(&mut a, 5, MON + 80_010.0);
+        b.flush(MON + 90_000.0, false);
+        let rows = day_rows(&all_rows(&rx));
+        assert_eq!(rows.len(), 1 + HEX_RES.len(), "street and hexagons");
+        assert!(b.days.is_empty());
+    }
+
+    #[test]
+    fn saved_day_honours_objection_and_holds_no_day_pseudonym() {
+        let (mut a, _rx) = agg(5);
+        walk_tokens(&mut a, &["a", "b"], MON + 36_000.0);
+        let day: Vec<u64> = a.week_of.keys().copied().collect();
+        let (mut b, _rx) = restart(&mut a, 5, MON + 36_005.0);
+        let people = |b: &Aggregator| b.days.values().map(|b| b.persons.len()).sum::<usize>();
+        assert_eq!(people(&b), 2);
+        let mut stored = b.days.values().flat_map(|b| b.persons.keys());
+        assert!(stored.all(|p| !day.contains(p)));
+        let p = b.pseudonym("a", MON + 50_000.0);
+        b.withdraw(p);
+        assert_eq!(people(&b), 1);
+        assert_eq!(b.earlier[&(MON as i64)].players.len(), 1);
+    }
+
+    #[test]
+    fn joined_adds_up_over_a_restart() {
+        let (mut a, _rx) = agg(5);
+        a.joined(1, MON + 100.0);
+        a.claimed(1, MON + 160.0);
+        let (mut b, rx) = restart(&mut a, 5, MON + 200.0);
+        b.joined(2, MON + 300.0);
+        b.flush(MON + 400.0, false);
+        assert_eq!(start_rows(&rx).last(), Some(&(2, 1)));
+    }
+
+    #[test]
+    fn state_saved_by_the_version_before_still_loads() {
+        let (mut b, _rx) = agg(5);
+        let old = r#"[{"spot":{"Edge":7},"start":1,"synthetic":false,"persons":[[5,2.0,0.0]]}]"#;
+        assert_eq!(b.restore_weeks(old), 1);
+        assert_eq!((b.weeks.len(), b.days.len()), (1, 0));
     }
 
     #[test]
@@ -3095,7 +3343,7 @@ mod tests {
                 s >= 3,
             );
         }
-        a.flush(t0 + 10.0, true);
+        a.flush(t0 + 2000.0, true);
         let hot: Vec<(i32, i32)> = all_rows(&rx)
             .into_iter()
             .filter_map(|r| match r {
@@ -3139,14 +3387,15 @@ mod tests {
     }
 
     #[test]
-    fn open_window_kept_until_final_flush() {
+    fn open_window_is_never_written_as_a_part() {
         let (mut a, rx) = agg(1);
         let now = now_s();
         a.observe(&tracked(1), Vec3::new(20.0, 0.0, 0.0), now, false);
         a.flush(now, false);
         assert!(dwell_rows(&rx).is_empty());
         a.flush(now, true);
-        assert_eq!(dwell_rows(&rx).len(), 1);
+        assert!(dwell_rows(&rx).is_empty(), "no half window at a stop");
+        assert!(a.days.keys().any(|(s, ..)| *s == Spot::Edge(7)));
     }
 
     /// The index before the compact one (2026-10-07), as the reference.
