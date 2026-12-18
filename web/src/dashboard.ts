@@ -23,6 +23,8 @@ interface Summary {
   day: string | null;
   demo_day: string;
   k: number;
+  /** Playing time (s) before a new player counts; missing on an older server. */
+  establish_s?: number;
   /** [edge, person-quarter-hours, dwell s, of which near an active hotspot s] */
   dwell: [number, number, number, number][];
   /** [local hour, persons per row summed, dwell s]; without what is only known per day or week. */
@@ -2118,7 +2120,7 @@ async function main() {
       tile(
         t("dash.tile.short"),
         fmt.format(Math.round(d.daily.length ? d.daily.reduce((a, x) => a + (x[2] ?? 0), 0) / d.daily.length : 0)),
-        t("dash.tile.short.note"),
+        t("dash.tile.short.note", { min: fmt.format((d.establish_s ?? 600) / 60) }),
       ),
       tile(
         t("dash.tile.flagged"),

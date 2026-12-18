@@ -862,7 +862,7 @@ export const pt: Dict = {
   "dash.tile.traces": "Rastros individuais guardados",
   "dash.tile.traces.note": "As posições são agregadas só na memória",
   "dash.tile.short": "Visitas curtas não contadas",
-  "dash.tile.short.note": "por dia; menos de 10 minutos de jogo, excluídas",
+  "dash.tile.short.note": "por dia; menos de {min} min de jogo, excluídas",
   "dash.gr.title": "Crescimento",
   "dash.gr.caption": "Quantas pessoas jogam e voltam. Apenas contagens por dia, sem relação com lugares; valores abaixo de k não são exibidos.",
   "dash.gr.total": "Jogadores",

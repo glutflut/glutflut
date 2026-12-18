@@ -861,7 +861,7 @@ export const de = {
   "dash.tile.traces": "Gespeicherte Einzelspuren",
   "dash.tile.traces.note": "Positionen werden nur im Speicher verdichtet",
   "dash.tile.short": "Kurzbesuche ohne Wertung",
-  "dash.tile.short.note": "pro Tag; unter 10 Minuten gespielt, nicht gezählt",
+  "dash.tile.short.note": "pro Tag; unter {min} min gespielt, nicht gezählt",
   "dash.gr.title": "Wachstum",
   "dash.gr.caption": "Wie viele Menschen spielen und wiederkommen. Nur Zählungen je Tag, ohne Bezug zu Orten; Werte unter k werden nicht gezeigt.",
   "dash.gr.total": "Spielende",

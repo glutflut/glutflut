@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Dashboard: the tile for short visits names the playing time set with
+  `ELEMENTS_ESTABLISH_S` instead of a fixed 10 minutes.
 - Fix: a stop (deploy, unload) no longer splits the day. Segments, hexagons,
   focus places, ratings and the day's players go on counting after the restart,
   each person once: the open day is saved in `analytics.pending_week` like the

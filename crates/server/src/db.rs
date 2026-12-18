@@ -1095,7 +1095,7 @@ pub fn analytics_summary(
         Period::Day(d) => (1, Some(d.clone())),
     };
     Ok(
-        json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "dwell": dwell, "hourly": hourly,
+        json!({ "growth": growth, "peak": peak, "links": links, "days": days, "day": day, "k": crate::analytics::k_min(), "establish_s": crate::analytics::establish_s().max(0.0), "dwell": dwell, "hourly": hourly,
                "perception": perception,
                "perception_by_hour": perception_by_hour,
                "perception_old": perception_old,
