@@ -10,6 +10,12 @@ All notable changes to Glut & Flut. Versions follow
 
 - Dashboard: the tile for short visits names the playing time set with
   `ELEMENTS_ESTABLISH_S` instead of a fixed 10 minutes.
+- The open day and week counters are saved every 5 minutes and in the same
+  transaction as every result, not only at a clean stop: a crash costs at most
+  the last minutes and counts nobody twice. The saved row stays in
+  `analytics.pending_week` (keep it out of backups and test copies).
+- Fix: analytics rows are tried again when the database connection was lost
+  (they were dropped).
 - Fix: a stop (deploy, unload) no longer splits the day. Segments, hexagons,
   focus places, ratings and the day's players go on counting after the restart,
   each person once: the open day is saved in `analytics.pending_week` like the

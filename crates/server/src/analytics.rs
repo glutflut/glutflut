@@ -10,8 +10,10 @@
 //!
 //! What stays below k in its day goes on to the local week of its place,
 //! counted by a weekly pseudonym that is stored per place as its own hash
-//! ([`WEEK_S`]). Over a stop (deploy, unload) only these week buckets are saved
-//! (`analytics.pending_week`) and taken back, deleted, at the next start.
+//! ([`WEEK_S`]). These week buckets and the open day are saved every
+//! [`SAVE_S`], with every result written and at a stop (one row per region in
+//! `analytics.pending_week`, replaced each time) and read at the next start,
+//! so neither a deploy nor a crash loses them.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
@@ -91,6 +93,7 @@ pub fn k_min() -> usize {
 }
 
 /// One aggregate to persist.
+#[derive(Clone)]
 pub enum Row {
     /// Live-Lage: a closed window, persons per zone at or above [`live_k`].
     Live {
@@ -195,7 +198,8 @@ pub enum Row {
         /// Distinct persons on the streets of the region in the window, if >= k.
         persons: Option<i32>,
     },
-    /// The week buckets at a stop (JSON of [`SavedWeek`]), taken back at the next start.
+    /// The open day and week buckets (JSON of [`SavedWeek`]), read at the next
+    /// start; empty: nothing open, the saved row goes.
     SaveWeeks(String),
     /// Dwell per H3 cell and hour (coarser than edges, so more passes k).
     HexDwell {
@@ -440,6 +444,7 @@ pub fn spawn_writer(db: Option<String>, region: String) -> AnalyticsTx {
         db,
         region,
         rx,
+        held: None,
     })))
 }
 
@@ -447,26 +452,61 @@ struct Writer {
     db: Option<String>,
     region: String,
     rx: Receiver<Msg>,
+    /// Rows the database could not take (connection lost), and when to try
+    /// again. What comes after them waits in `rx`, so the order stays.
+    held: Option<(Vec<Row>, std::time::Instant)>,
+}
+
+/// Wait before rows are tried again.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The connection or the database failed, not the statement: worth another
+/// try with the same rows (they went in one transaction).
+fn transient(e: &postgres::Error) -> bool {
+    use std::error::Error;
+    match e.code() {
+        Some(c) => ["08", "40", "53", "57P"]
+            .iter()
+            .any(|p| c.code().starts_with(p)),
+        None => e.is_closed() || e.source().is_some_and(|s| s.is::<std::io::Error>()),
+    }
 }
 
 impl crate::writers::Lane for Writer {
     fn run(&mut self, pg: &mut crate::writers::Db) -> bool {
         loop {
-            let rows = match self.rx.try_recv() {
-                Ok(Msg::Rows(rows)) => rows,
-                Ok(Msg::Barrier(ack)) => {
-                    let _ = ack.send(());
-                    continue;
+            let rows = match self.held.take() {
+                Some((rows, at)) if at > std::time::Instant::now() => {
+                    self.held = Some((rows, at));
+                    return true;
                 }
-                Err(crossbeam_channel::TryRecvError::Empty) => return true,
-                Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+                Some((rows, _)) => rows,
+                None => match self.rx.try_recv() {
+                    Ok(Msg::Rows(rows)) => rows,
+                    Ok(Msg::Barrier(ack)) => {
+                        let _ = ack.send(());
+                        continue;
+                    }
+                    Err(crossbeam_channel::TryRecvError::Empty) => return true,
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+                },
             };
             let db = self.db.as_deref();
-            let Some(c) = pg.get(db) else { continue };
+            if db.is_none() {
+                continue;
+            }
+            let Some(c) = pg.get(db) else {
+                self.hold(rows);
+                return true;
+            };
             let n = rows.len();
             let t = std::time::Instant::now();
-            if let Err(e) = write_rows(c, &self.region, rows) {
+            if let Err(e) = write_rows(c, &self.region, rows.clone()) {
                 pg.failed(db, "analytics write", &crate::db::detail(&e));
+                if transient(&e) {
+                    self.hold(rows);
+                    return true;
+                }
             } else {
                 debug!(
                     rows = n,
@@ -476,6 +516,17 @@ impl crate::writers::Lane for Writer {
                 );
             }
         }
+    }
+
+    fn due(&self) -> Option<std::time::Instant> {
+        self.held.as_ref().map(|h| h.1)
+    }
+}
+
+impl Writer {
+    fn hold(&mut self, rows: Vec<Row>) {
+        warn!(rows = rows.len(), region = %self.region, "analytics held, trying again");
+        self.held = Some((rows, std::time::Instant::now() + RETRY));
     }
 }
 
@@ -769,6 +820,10 @@ fn write_rows(
                  VALUES ($1, $2, $3, DATE '1970-01-01' + $4::int, $5, $6) \
                  ON CONFLICT (region, from_zone, to_zone, day, synthetic) DO UPDATE SET persons = EXCLUDED.persons",
                 &[&region, &from, &to, &(day as i32), &synthetic, &persons],
+            )?,
+            Row::SaveWeeks(state) if state.is_empty() => tx.execute(
+                "DELETE FROM analytics.pending_week WHERE region = $1",
+                &[&region],
             )?,
             Row::SaveWeeks(state) => tx.execute(
                 "INSERT INTO analytics.pending_week (region, saved_at, state) VALUES ($1, now(), $2::text::jsonb) \
@@ -1113,8 +1168,12 @@ impl Standing {
 /// Span of a week of pooled leftovers (rows start local Monday 00:00).
 pub const WEEK_S: i32 = 7 * 86_400;
 
-/// A saved week bucket is dropped after this long (a region asleep for weeks).
+/// A saved state is dropped after this long (a region asleep for weeks).
 const SAVED_MAX_AGE_S: f64 = 14.0 * 86_400.0;
+
+/// The open buckets are saved at least this often while something changes: a
+/// crash costs no more than this.
+const SAVE_S: f64 = 300.0;
 
 /// A place pooled over the week.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1167,10 +1226,19 @@ struct Earlier {
     quick: i32,
 }
 
+/// Ratings by (zone, day start, synthetic).
+type RateDays = HashMap<(String, i64, bool), Raters>;
+
 /// Day pseudonym -> hash of the weekly one at a place (one without a weekly
 /// pseudonym: its own value, hashed the same way).
 fn hashed(week_of: &HashMap<u64, (u64, i64)>, p: u64, spot: &Spot) -> u64 {
-    spot_hash(week_of.get(&p).map_or(p, |e| e.0), spot)
+    hashed_tag(week_of, p, &spot.tag())
+}
+
+/// [`hashed`] with the place's [`Spot::tag`].
+fn hashed_tag(week_of: &HashMap<u64, (u64, i64)>, p: u64, tag: &str) -> u64 {
+    let weekly = week_of.get(&p).map_or(p, |e| e.0);
+    h8(&[&weekly.to_le_bytes(), tag.as_bytes()])
 }
 
 /// First 8 bytes of SHA-256 over length-prefixed parts: the same in every
@@ -1334,6 +1402,12 @@ pub struct Aggregator {
     /// Day -> new identity -> (joined at, first claim at): time to the first
     /// claim, written as two counts per day (memory only).
     starts: HashMap<i64, HashMap<u64, (f64, Option<f64>)>>,
+    /// Save the open buckets: on once the last saved state is read back, else
+    /// the first save would replace it.
+    saving: bool,
+    /// Something changed since the last save.
+    unsaved: bool,
+    next_save: f64,
     tx: AnalyticsTx,
     /// Local days of the region (`clock.rs`): pooling, people per day, the daily salt.
     pub clock: crate::clock::Clock,
@@ -1379,6 +1453,9 @@ impl Aggregator {
             standing: Standing::default(),
             flagged: HashMap::new(),
             starts: HashMap::new(),
+            saving: false,
+            unsaved: false,
+            next_save: 0.0,
             tx,
         }
     }
@@ -1508,10 +1585,75 @@ impl Aggregator {
         p
     }
 
-    /// The open week and day buckets for a stop (JSON), `None` if there are none.
+    /// Number of day and week buckets.
+    fn pooled(&self) -> [usize; 4] {
+        [
+            self.days.len(),
+            self.weeks.len(),
+            self.rate_days.len(),
+            self.rate_weeks.len(),
+        ]
+    }
+
+    /// What is still open in finer buckets (windows, hours), as it would join
+    /// its day now: persons who count, by their hash at the place.
+    fn open_days(&self) -> (HashMap<(Spot, i64, bool), Bucket>, RateDays) {
+        let mut days: HashMap<(Spot, i64, bool), Bucket> = HashMap::new();
+        let mut add = |spot: Spot, at: i64, synthetic: bool, b: &Bucket| {
+            let mut counting = (b.persons.iter())
+                .filter(|(&p, _)| synthetic || self.standing.counts(p))
+                .peekable();
+            if counting.peek().is_none() {
+                return;
+            }
+            let tag = spot.tag();
+            let into = days
+                .entry((spot, self.day0(at as f64), synthetic))
+                .or_default();
+            for (&p, &(d, h)) in counting {
+                let e = into
+                    .persons
+                    .entry(hashed_tag(&self.week_of, p, &tag))
+                    .or_default();
+                e.0 += d;
+                e.1 += h;
+            }
+        };
+        for (&(edge, at, synthetic), b) in &self.dwell {
+            add(Spot::Edge(edge), at, synthetic, b);
+        }
+        for (&(edge, at, _, synthetic), b) in &self.dwell_rest {
+            add(Spot::Edge(edge), at, synthetic, b);
+        }
+        for (&(res, cell, at, synthetic), b) in self.hexes.iter().chain(&self.hex_rest) {
+            add(Spot::Hex(res, cell), at, synthetic, b);
+        }
+        for ((zone, at, synthetic), b) in self.places.iter().chain(&self.place_rest) {
+            add(Spot::Place(zone.clone()), *at, *synthetic, b);
+        }
+        let mut rates = RateDays::new();
+        for ((place, at, _, synthetic), r) in &self.rates {
+            let spot = Spot::Rate(place.clone());
+            let day = rates
+                .entry((place.clone(), self.day0(*at as f64), *synthetic))
+                .or_default();
+            for (&p, &m) in r {
+                *day.entry(hashed(&self.week_of, p, &spot)).or_default() |= m;
+            }
+        }
+        (days, rates)
+    }
+
+    /// Everything open (JSON), `None` if there is nothing. A place and day may
+    /// come twice (closed and open part); [`Self::restore_weeks`] adds them up.
     pub fn save_weeks(&self) -> Option<String> {
-        let places = [(&self.weeks, false), (&self.days, true)];
-        let rates = [(&self.rate_weeks, false), (&self.rate_days, true)];
+        let (open, open_rates) = self.open_days();
+        let places = [(&self.weeks, false), (&self.days, true), (&open, true)];
+        let rates = [
+            (&self.rate_weeks, false),
+            (&self.rate_days, true),
+            (&open_rates, true),
+        ];
         let mut saved: Vec<SavedWeek> = Vec::new();
         for (map, day) in places {
             for ((spot, start, synthetic), b) in map {
@@ -1646,6 +1788,7 @@ impl Aggregator {
 
     pub fn observe(&mut self, t: &Tracked, pos: Vec3, now: f64, hot: bool) {
         let p2 = Vec2::new(pos.x, pos.z);
+        self.unsaved = true;
         if !t.synthetic {
             self.standing.fix(t.pseudo, now);
         }
@@ -1753,6 +1896,7 @@ impl Aggregator {
         // would give the rest.
         let place = self.zone(at).map(|i| self.zones[i].0.clone());
         let bit = crate::web::CATEGORIES.iter().position(|c| *c == category);
+        self.unsaved = true;
         if let (Some(id), Some(bit)) = (place, bit) {
             let hour = (now as i64).div_euclid(3600) * 3600;
             *self
@@ -1779,6 +1923,7 @@ impl Aggregator {
     /// A new identity (first `hello` ever) joined as a player.
     pub fn joined(&mut self, pseudo: u64, now: f64) {
         let day = self.day0(now);
+        self.unsaved = true;
         self.starts
             .entry(day)
             .or_default()
@@ -1792,6 +1937,7 @@ impl Aggregator {
         for s in self.starts.values_mut() {
             if let Some(e) = s.get_mut(&pseudo) {
                 e.1.get_or_insert(now);
+                self.unsaved = true;
             }
         }
     }
@@ -1799,6 +1945,8 @@ impl Aggregator {
     /// Take a person out of everything not written yet (they objected).
     pub fn withdraw(&mut self, pseudo: u64) {
         self.forget(pseudo);
+        // Out of the saved state too, with the next flush.
+        (self.unsaved, self.next_save) = (true, 0.0);
         if let Some(&(w, _)) = self.week_of.get(&pseudo) {
             for ((spot, _, _), b) in self.weeks.iter_mut().chain(&mut self.days) {
                 b.persons.remove(&spot_hash(w, spot));
@@ -1866,6 +2014,7 @@ impl Aggregator {
         let standing = &self.standing;
         let counts = |synthetic: bool, p: u64| synthetic || standing.counts(p);
         let mut rows = Vec::new();
+        let pooled = self.pooled();
         let (mut kept, mut dropped) = (0, 0);
         let k = self.k;
         // Days over, or open at a stop: to `days`.
@@ -2356,6 +2505,29 @@ impl Aggregator {
         if kept + dropped > 0 {
             info!(kept, dropped_below_k = dropped, "analytics flush");
         }
+        // A result written takes its persons out of the open buckets: both in
+        // one transaction, so a crash neither loses nor doubles them.
+        let written = rows.iter().any(|r| {
+            matches!(
+                r,
+                Row::Dwell { .. }
+                    | Row::HexDwell { .. }
+                    | Row::PlaceVisit { .. }
+                    | Row::Rating { .. }
+            )
+        });
+        // A day or week closed: what it dropped goes from the saved state too.
+        self.unsaved |= self.pooled() != pooled;
+        if self.saving && (all || written || self.unsaved && now >= self.next_save) {
+            let state = self.save_weeks().unwrap_or_default();
+            if all {
+                info!(bytes = state.len(), "week buckets saved");
+            } else {
+                debug!(bytes = state.len(), "week buckets saved");
+            }
+            rows.push(Row::SaveWeeks(state));
+            (self.unsaved, self.next_save) = (false, now + SAVE_S);
+        }
         if !rows.is_empty() {
             self.tx.send(rows);
         }
@@ -2371,41 +2543,68 @@ pub fn flush_system(mut agg: ResMut<Aggregator>, mut next: Local<f64>) {
     }
 }
 
-/// Week buckets saved at the last stop, taken (deleted) on the loader thread.
+/// The state saved last, on its way from the database; `None` inside: there is
+/// none. The resource is `None` without a database and once it arrived.
 #[derive(Resource, Default)]
-pub struct SavedWeeks(pub Option<String>);
+pub struct SavedWeeks(Option<(Receiver<Option<String>>, std::sync::Arc<()>)>);
 
-/// Take the region's saved week buckets; `None` without any, on error or when
-/// older than [`SAVED_MAX_AGE_S`].
+/// Read the region's saved state on a thread of its own, until it works: it
+/// stays in the database until the first save replaces it. States older than
+/// [`SAVED_MAX_AGE_S`] go, of any region.
 pub fn take_weeks(db: Option<&str>, region: &str) -> SavedWeeks {
-    let Some(db) = db else {
+    let Some(db) = db.map(str::to_string) else {
         return SavedWeeks(None);
     };
-    let got = crate::db::connect(db).and_then(|mut c| {
-        Ok(c.query_opt(
-            "DELETE FROM analytics.pending_week WHERE region = $1 \
-             RETURNING extract(epoch FROM saved_at)::float8, state::text",
-            &[&region],
-        )?)
-    });
-    match got {
-        Ok(Some(r)) if now_s() - r.get::<_, f64>(0) <= SAVED_MAX_AGE_S => {
-            SavedWeeks(Some(r.get(1)))
+    let region = region.to_string();
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let alive = std::sync::Arc::new(());
+    let waiting = alive.clone();
+    let read = move || loop {
+        let got = crate::db::connect(&db).and_then(|mut c| {
+            c.execute(
+                "DELETE FROM analytics.pending_week \
+                 WHERE saved_at < now() - make_interval(secs => $1)",
+                &[&SAVED_MAX_AGE_S],
+            )?;
+            Ok(c.query_opt(
+                "SELECT state::text FROM analytics.pending_week WHERE region = $1",
+                &[&region],
+            )?)
+        });
+        match got {
+            Ok(r) => {
+                let _ = tx.send(r.map(|r| r.get(0)));
+                return;
+            }
+            Err(e) => error!(error = %e, region, "week buckets: load failed, trying again"),
         }
-        Ok(_) => SavedWeeks(None),
-        Err(e) => {
-            error!(error = %e, "week buckets: load failed");
-            SavedWeeks(None)
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // The region is gone.
+            if std::sync::Arc::strong_count(&alive) == 1 {
+                return;
+            }
         }
-    }
+    };
+    std::thread::Builder::new()
+        .name("week-buckets".into())
+        .spawn(read)
+        .expect("week buckets thread");
+    SavedWeeks(Some((rx, waiting)))
 }
 
-/// Put the saved week buckets into the aggregator, once.
+/// Put the saved state into the aggregator once it is here; from then on the
+/// open buckets are saved.
 pub fn restore_weeks(mut saved: ResMut<SavedWeeks>, mut agg: ResMut<Aggregator>) {
-    if let Some(state) = saved.0.take() {
+    let Some(Ok(state)) = saved.0.as_ref().map(|s| s.0.try_recv()) else {
+        return;
+    };
+    saved.0 = None;
+    if let Some(state) = state {
         let n = agg.restore_weeks(&state);
         info!(buckets = n, "week buckets restored");
     }
+    agg.saving = true;
 }
 
 /// On SIGTERM or unload: write open windows and the running hotspot slot, then exit.
@@ -2430,12 +2629,8 @@ pub fn shutdown_system(
         }
     }
     if let Some(mut agg) = agg {
+        // Saves what stayed below k, and the open day, for the next start.
         agg.flush(now_s(), true);
-        // What stayed below k, and the open day, saved until the next start.
-        if let Some(state) = agg.save_weeks() {
-            info!(bytes = state.len(), "week buckets saved");
-            tx.send(vec![Row::SaveWeeks(state)]);
-        }
     }
     if let Some(mut s) = scores {
         let ok = s.flush_wait(std::time::Duration::from_secs(10));
@@ -3256,6 +3451,158 @@ mod tests {
         // Right after the first visit (window and hour open), and twice.
         assert_eq!(run(&[36_005.0]), whole);
         assert_eq!(run(&[43_200.0, 55_000.0]), whole);
+    }
+
+    /// The states saved so far, the last one first out.
+    fn last_saved(rx: &Receiver<Msg>) -> Option<String> {
+        let mut saved = all_rows(rx).into_iter().filter_map(|r| match r {
+            Row::SaveWeeks(s) => Some(s),
+            _ => None,
+        });
+        saved.next_back()
+    }
+
+    /// A crash: nothing is flushed, the next process has the last save only.
+    #[test]
+    fn a_crash_keeps_what_was_saved() {
+        let hexes = |a: Aggregator| {
+            let mut a = a.with_hexes(47.6603, 9.1764);
+            a.set_focus(vec![("markt".into(), Vec2::new(50.0, 0.0), 50.0)]);
+            a.saving = true;
+            a
+        };
+        let (a, rx) = agg(5);
+        let mut a = hexes(a);
+        walk_tokens(&mut a, &["a", "b", "c"], MON + 36_000.0);
+        a.flush(MON + 36_010.0, false);
+        let first = last_saved(&rx).expect("saved with the window still open");
+        // Not again before its time, nor without news.
+        walk_tokens(&mut a, &["a"], MON + 36_020.0);
+        a.flush(MON + 36_040.0, false);
+        assert!(last_saved(&rx).is_none());
+        a.flush(MON + 36_311.0, false);
+        assert!(last_saved(&rx).is_some());
+        a.flush(MON + 36_700.0, false);
+        assert!(last_saved(&rx).is_none());
+
+        let (b, rx) = agg(5);
+        let mut b = hexes(b);
+        b.restore_weeks(&first);
+        walk_tokens(&mut b, &["a", "d", "e"], MON + 50_000.0);
+        b.flush(MON + 86_401.0, false);
+        let rows = day_rows(&all_rows(&rx));
+        assert_eq!(rows.len(), 2 + HEX_RES.len());
+        assert!(rows.iter().all(|r| (r.1, r.2) == (5, 12)), "{rows:?}");
+    }
+
+    /// A result and the state without its persons go together: a crash right
+    /// after can't count them twice.
+    #[test]
+    fn a_written_window_leaves_the_saved_state_with_it() {
+        let (mut a, rx) = agg(5);
+        a.saving = true;
+        walk_tokens(&mut a, &["a", "b", "c", "d", "e"], MON + 36_000.0);
+        a.flush(MON + 36_010.0, false);
+        assert!(last_saved(&rx).unwrap().contains("Edge"));
+        a.flush(MON + 36_901.0, false);
+        let Ok(Msg::Rows(rows)) = rx.try_recv() else {
+            panic!("rows")
+        };
+        assert!(rows.iter().any(|r| matches!(r, Row::Dwell { .. })));
+        let state = rows.iter().find_map(|r| match r {
+            Row::SaveWeeks(s) => Some(s),
+            _ => None,
+        });
+        assert!(!state.expect("same message").contains("Edge"));
+    }
+
+    /// Until the old state is read back, nothing may replace it.
+    #[test]
+    fn nothing_is_saved_before_the_restore() {
+        let (mut a, rx) = agg(5);
+        walk_tokens(&mut a, &["a"], MON + 36_000.0);
+        a.flush(MON + 36_010.0, false);
+        a.flush(MON + 36_020.0, true);
+        assert!(last_saved(&rx).is_none());
+    }
+
+    #[test]
+    fn objection_and_a_closed_week_clear_the_saved_state() {
+        let (mut a, rx) = agg(5);
+        a.saving = true;
+        walk_tokens(&mut a, &["a"], MON + 36_000.0);
+        a.flush(MON + 36_010.0, false);
+        assert!(last_saved(&rx).unwrap().contains("Edge"));
+        let p = a.pseudonym("a", MON + 36_011.0);
+        a.withdraw(p);
+        a.flush(MON + 36_020.0, false);
+        assert_eq!(last_saved(&rx).as_deref(), Some(""), "gone at once");
+        walk_tokens(&mut a, &["b"], MON + 36_400.0);
+        a.flush(MON + 36_410.0, false);
+        assert!(last_saved(&rx).unwrap().contains("Edge"));
+        a.flush(MON + 86_401.0, false);
+        a.flush(MON + 7.0 * 86_400.0 + 1.0, false);
+        assert_eq!(last_saved(&rx).as_deref(), Some(""), "week over");
+    }
+
+    /// Against a throwaway Postgres: `ELEMENTS_TEST_DB=postgres://… cargo test
+    /// -- --ignored saved_state_in_a_database`.
+    #[test]
+    #[ignore = "needs ELEMENTS_TEST_DB"]
+    fn saved_state_in_a_database() {
+        let url = std::env::var("ELEMENTS_TEST_DB").expect("ELEMENTS_TEST_DB");
+        let mut c = crate::db::connect(&url).unwrap();
+        c.batch_execute(
+            "DROP SCHEMA IF EXISTS analytics CASCADE; CREATE SCHEMA analytics; \
+             CREATE TABLE analytics.pending_week (region text PRIMARY KEY, \
+               saved_at timestamptz NOT NULL, state jsonb NOT NULL); \
+             INSERT INTO analytics.pending_week VALUES ('old', now() - interval '15 days', '[]')",
+        )
+        .unwrap();
+        let wait = std::time::Duration::from_secs(60);
+        let read = |region: &str| {
+            let s = take_weeks(Some(&url), region);
+            s.0.unwrap().0.recv_timeout(wait).unwrap()
+        };
+        assert_eq!(read("old"), None, "too old");
+        let tx = spawn_writer(Some(url.clone()), "r".into());
+        tx.send(vec![Row::SaveWeeks("[1]".into())]);
+        assert!(tx.barrier(wait));
+        assert_eq!(read("r").as_deref(), Some("[1]"));
+        assert_eq!(read("r").as_deref(), Some("[1]"), "stays until replaced");
+        // The connection dies under the writer: the rows are tried again.
+        c.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+             WHERE pid <> pg_backend_pid() AND datname = current_database()",
+            &[],
+        )
+        .unwrap();
+        tx.send(vec![Row::SaveWeeks("[2]".into())]);
+        assert!(tx.barrier(wait));
+        assert_eq!(read("r").as_deref(), Some("[2]"));
+        tx.send(vec![Row::SaveWeeks(String::new())]);
+        assert!(tx.barrier(wait));
+        assert_eq!(read("r"), None);
+    }
+
+    /// Cost of one save on a full day: `cargo test --release -- --ignored
+    /// --nocapture save_cost`.
+    #[test]
+    #[ignore = "timing"]
+    fn save_cost() {
+        let (a, _rx) = agg(5);
+        let mut a = a.with_hexes(47.6603, 9.1764);
+        for i in 0..300 {
+            let p = a.pseudonym(&format!("t{i}"), MON + 36_000.0);
+            a.standing.establish(p, MON + 36_000.0);
+            for s in 0..400 {
+                let pos = Vec3::new(s as f32 * 20.0, 0.0, (i % 40) as f32 * 30.0);
+                a.observe(&tracked(p), pos, MON + 36_000.0 + s as f64 * 10.0, false);
+            }
+        }
+        let t = std::time::Instant::now();
+        let state = a.save_weeks().unwrap();
+        println!("{} bytes in {:?}", state.len(), t.elapsed());
     }
 
     #[test]

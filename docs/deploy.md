@@ -39,7 +39,7 @@ docker run -d --name elements --restart unless-stopped --stop-timeout 30 \
 - `--stop-timeout 30`: time to write open analytics windows on a redeploy.
 - `--memory`: regions load on request; over the cap the container restarts, not the host. A town takes tens of MB, a city of 700k junctions ~630 MB.
 - The rest hardens it: no writes outside `/tmp`, no capabilities, bounded processes, capped logs (the server logs no IP addresses).
-- To update: build, `docker stop elements && docker rm elements`, run again. Never `docker rm -f` a running server: that kills it, and the open day and week of the analytics are lost.
+- To update: build, `docker stop elements && docker rm elements`, run again. Never `docker rm -f` a running server: that kills it, and what happened since the last save (at most 5 minutes) is lost.
 
 AGPL: if you run a modified version for others, offer them its source. Set `ELEMENTS_SOURCE_URL` to your repository; the app links to it next to the version.
 
@@ -182,7 +182,7 @@ The image ships `rules/default.toml` (plus `rules.local/*.toml` if you add your 
 
 ## Backups (aggregates)
 
-Player tables are kept only as long as your database's point-in-time restore window (say so in your privacy policy). Back up only what holds no personal data, e.g. nightly with `pg_dump -Fc`: `analytics.*`, the campaign state, `game.wishes`, `geo.regions`; `geo` weekly. Never `game.players` and its tables, never `ops.tokens`.
+Player tables are kept only as long as your database's point-in-time restore window (say so in your privacy policy). Back up only what holds no personal data, e.g. nightly with `pg_dump -Fc`: `analytics.*`, the campaign state, `game.wishes`, `geo.regions`; `geo` weekly. Never `game.players` and its tables, never `ops.tokens`, and leave out the open counters, which hold per-person hashes (`--exclude-table-data=analytics.pending_week`).
 
 Restore: create the schemas `analytics`, `game`, `geo` (and the extensions `postgis`, for geo also `h3`, `pgrouting`), then `pg_restore --no-owner --no-privileges -d <url> <file>`; foreign keys to `ops` fail and can be ignored.
 

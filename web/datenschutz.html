@@ -55,7 +55,7 @@
           Sitzung ein Pseudonym, das jeden Tag neu erzeugt wird und nur im Arbeitsspeicher existiert. In die Datenbank
           gelangen nur Zahlen je Straßenabschnitt und Zeitfenster, und nur, wenn mindestens fünf verschiedene Personen
           dort waren. Nach derselben Regel zählt der Server auch Personen je sechseckiger Fläche (zwischen etwa 25 und
-          460 Metern Kantenlänge) und Stunde. Was in einem Zeitfenster unter fünf Personen bleibt oder auf einem Straßenabschnitt zu mehr als der Hälfte der Zeit von einer einzigen Person stammt, wird für denselben Ort zur Stunde, dann zum Tag und dann zur Woche zusammengefasst und auch dann nur nach denselben Regeln gespeichert. Damit die Woche Personen zählt und nicht Besuche, bildet der Server dafür ein zweites Pseudonym, das eine Woche gilt. Es wird für jeden Ort anders abgeleitet, verbindet also deine Orte nicht miteinander. Hält der Server an (Update, Neustart), legt er nur die noch offenen Tages- und Wochenzähler (je Ort, dazu die Zahl der Mitspielenden des Tages) mit diesem Pseudonym und ohne Uhrzeit in der Datenbank ab und löscht sie beim nächsten Start wieder. Für Orte, die die Stadt beobachten will, zählt der Server nach derselben Regel Personen je Stunde. Außerdem zählt er, wie viele Personen von einem größeren Bereich der Stadt (etwa Bahnhof oder Marktplatz) in einen anderen gegangen sind, je Stunde und nur ab fünf Personen; was darunter bleibt, wird zum Tag zusammengefasst. Diese Zahlen lassen keinen Rückschluss auf dich zu. Sichtbar werden sie
+          460 Metern Kantenlänge) und Stunde. Was in einem Zeitfenster unter fünf Personen bleibt oder auf einem Straßenabschnitt zu mehr als der Hälfte der Zeit von einer einzigen Person stammt, wird für denselben Ort zur Stunde, dann zum Tag und dann zur Woche zusammengefasst und auch dann nur nach denselben Regeln gespeichert. Damit die Woche Personen zählt und nicht Besuche, bildet der Server dafür ein zweites Pseudonym, das eine Woche gilt. Es wird für jeden Ort anders abgeleitet, verbindet also deine Orte nicht miteinander. Damit bei einem Neustart oder Absturz nichts verloren geht, speichert der Server alle paar Minuten die noch offenen Tages- und Wochenzähler (je Ort und auch unter fünf Personen, dazu die Mitspielenden des Tages) mit diesem Pseudonym und ohne Uhrzeit in der Datenbank. Jeder neue Stand ersetzt den vorigen; ist der Tag oder die Woche ausgewertet, verschwinden die Zähler daraus. In Auswertungen und Dashboard erscheinen sie nicht. Für Orte, die die Stadt beobachten will, zählt der Server nach derselben Regel Personen je Stunde. Außerdem zählt er, wie viele Personen von einem größeren Bereich der Stadt (etwa Bahnhof oder Marktplatz) in einen anderen gegangen sind, je Stunde und nur ab fünf Personen; was darunter bleibt, wird zum Tag zusammengefasst. Diese Zahlen lassen keinen Rückschluss auf dich zu. Sichtbar werden sie
           erst am folgenden Tag, niemand kann also live verfolgen, wo gerade wer spielt. Einzige Ausnahme, wenn sie für eine Veranstaltung eingeschaltet ist: die Live-Lage für angemeldete Betreiber und die Stadt. Sie zeigt nur, wie viele Spielende sich in den letzten abgeschlossenen 15 Minuten im Umkreis von höchstens 200 Metern um einen festgelegten Ort aufgehalten haben, ab zehn Personen und auf Fünfer gerundet. Dabei zählen auch Spielende, die gerade erst angefangen haben. Gespeichert wird nur die jeweils letzte Zahl, keine Wege und nichts über einzelne Personen.
         </p>
         <p>
@@ -225,6 +225,7 @@
           letzten Besuch. Die zusammengefassten Zahlen enthalten keine personenbezogenen Daten und werden für die Dauer
           des Projekts aufbewahrt. Das gilt auch für die Wünsche („Ich will hier spielen“): Zahlen je Fläche und Tag.
           Gelöschte Daten bleiben höchstens einen Tag in der Datensicherung der Datenbank.
+          Das Wochenpseudonym in den gespeicherten offenen Zählern (Abschnitt 2) verschwindet nach Ende der Woche, spätestens nach etwa zwei Wochen.
         </p>
 
         <h2>6. Deine Rechte</h2>
@@ -237,7 +238,7 @@
           Der zusammengefassten Auswertung kannst du jederzeit widersprechen (Art. 21 DSGVO): Schalte in den Einstellungen „In der Auswertung für die Stadt mitzählen“ aus. Du spielst dann weiter, deine Positionen fließen aber in keine Zählung mehr ein; was noch nicht gespeichert war, wird verworfen.
         </p>
 
-        <p class="small">Stand: Oktober 2026 · <a href="/impressum.html">Impressum</a></p>
+        <p class="small">Stand: Dezember 2026 · <a href="/impressum.html">Impressum</a></p>
       </article>
       <article data-lang="en" data-title="Privacy policy – Glut &amp; Flut" hidden>
         <p><a href="/">← back to the game</a></p>
@@ -280,7 +281,7 @@
           discarded. To count people rather than signals, the server derives a pseudonym from your session that is newly
           generated every day and exists only in memory. Only numbers per street segment and time window reach the
           database, and only if at least five different people were there. Following the same rule, the server also
-          counts people per hexagonal area (with edge lengths between about 25 and 460 metres) and hour. What stays below five people in a time window, or on a street segment comes from one single person for more than half of the time, is pooled for the same place into the hour, then the day, then the week, and is stored only if it meets the same rules there. So that the week counts people rather than visits, the server forms a second pseudonym for it that lasts one week. It is derived differently for every place, so it doesn’t link your places with each other. When the server stops (update, restart), it puts only the open daily and weekly counters (per place, plus the number of players that day), with this pseudonym and without times, into the database and deletes them at the next start. For places the city wants to observe, the server counts people per hour by the same rule. It also counts how many people went from one larger area of the city (such as the station or the market square) to another, per hour and only from five people; what stays below is pooled into the day. These numbers
+          counts people per hexagonal area (with edge lengths between about 25 and 460 metres) and hour. What stays below five people in a time window, or on a street segment comes from one single person for more than half of the time, is pooled for the same place into the hour, then the day, then the week, and is stored only if it meets the same rules there. So that the week counts people rather than visits, the server forms a second pseudonym for it that lasts one week. It is derived differently for every place, so it doesn’t link your places with each other. So that nothing is lost in a restart or crash, the server saves the open daily and weekly counters (per place, also below five people, plus the players of that day) to the database every few minutes, with this pseudonym and without times. Each new copy replaces the one before; once the day or week has been evaluated, its counters disappear from it. They don’t appear in evaluations or the dashboard. For places the city wants to observe, the server counts people per hour by the same rule. It also counts how many people went from one larger area of the city (such as the station or the market square) to another, per hour and only from five people; what stays below is pooled into the day. These numbers
           cannot be traced back to you. They only become visible on the following day, so nobody can follow live who is
           playing where. The only exception, if switched on for an event, is the live view for logged-in operators and the city. It shows only how many players were within at most 200 metres of a set place during the last completed 15 minutes, from ten people and rounded to fives. Players who have only just started count too. Only the latest figure is stored, with no routes and nothing about individuals.
         </p>
@@ -436,6 +437,7 @@
           progress is deleted as soon as you choose to in the leaderboard, and at the latest 30 days after your last
           visit. The aggregated numbers contain no personal data and are kept for the duration of the project. The same goes for the wishes (“I want to play here”): numbers per area and day.
           Deleted data stays in the database backup for one day at most.
+          The weekly pseudonym in the saved open counters (section 2) disappears after the week ends, at the latest after about two weeks.
         </p>
 
         <h2>6. Your rights</h2>
@@ -449,7 +451,7 @@
           You can object to the aggregated analysis at any time (Art. 21 GDPR): switch off “Count me in the analysis for the city” in the settings. You keep playing, but your positions no longer go into any count; whatever was not yet stored is discarded.
         </p>
 
-        <p class="small">Last updated: October 2026 · <a href="/impressum.html">Legal notice</a></p>
+        <p class="small">Last updated: December 2026 · <a href="/impressum.html">Legal notice</a></p>
       </article>
       <article data-lang="fr" data-title="Politique de confidentialité – Glut &amp; Flut" hidden>
         <p><a href="/">← retour au jeu</a></p>
@@ -495,7 +497,7 @@
           partir de ta session un pseudonyme, regénéré chaque jour et qui n’existe qu’en mémoire vive. Seuls des chiffres
           par tronçon de rue et par tranche horaire entrent dans la base de données, et uniquement si au moins cinq
           personnes différentes y sont passées. Selon la même règle, le serveur compte aussi les personnes par zone
-          hexagonale (avec des côtés d’environ 25 à 460 mètres) et par heure. Ce qui reste sous cinq personnes dans une tranche, ou provient sur un tronçon de rue d’une seule personne pour plus de la moitié du temps, est regroupé pour le même lieu à l’heure, puis à la journée, puis à la semaine, et n’est enregistré que s’il y respecte les mêmes règles. Pour que la semaine compte des personnes et non des visites, le serveur forme pour cela un second pseudonyme valable une semaine. Il est dérivé différemment pour chaque lieu et ne relie donc pas tes lieux entre eux. Quand le serveur s’arrête (mise à jour, redémarrage), il dépose seulement les compteurs journaliers et hebdomadaires encore ouverts (par lieu, plus le nombre de joueurs du jour), avec ce pseudonyme et sans heure, dans la base de données et les supprime au démarrage suivant. Pour les lieux que la ville veut observer, le serveur compte selon la même règle les personnes par heure. Il compte aussi combien de personnes sont passées d’un grand secteur de la ville (par exemple la gare ou la place du marché) à un autre, par heure et seulement à partir de cinq personnes ; le reste est regroupé à la journée. Ces chiffres ne permettent pas de remonter
+          hexagonale (avec des côtés d’environ 25 à 460 mètres) et par heure. Ce qui reste sous cinq personnes dans une tranche, ou provient sur un tronçon de rue d’une seule personne pour plus de la moitié du temps, est regroupé pour le même lieu à l’heure, puis à la journée, puis à la semaine, et n’est enregistré que s’il y respecte les mêmes règles. Pour que la semaine compte des personnes et non des visites, le serveur forme pour cela un second pseudonyme valable une semaine. Il est dérivé différemment pour chaque lieu et ne relie donc pas tes lieux entre eux. Pour que rien ne se perde lors d’un redémarrage ou d’une panne, le serveur enregistre toutes les quelques minutes dans la base de données les compteurs journaliers et hebdomadaires encore ouverts (par lieu, même sous cinq personnes, plus les joueurs du jour), avec ce pseudonyme et sans heure. Chaque nouvelle copie remplace la précédente ; une fois le jour ou la semaine évalués, leurs compteurs en disparaissent. Ils n’apparaissent ni dans les analyses ni dans le tableau de bord. Pour les lieux que la ville veut observer, le serveur compte selon la même règle les personnes par heure. Il compte aussi combien de personnes sont passées d’un grand secteur de la ville (par exemple la gare ou la place du marché) à un autre, par heure et seulement à partir de cinq personnes ; le reste est regroupé à la journée. Ces chiffres ne permettent pas de remonter
           jusqu’à toi. Ils ne deviennent visibles que le lendemain&nbsp;: personne ne peut donc suivre en direct qui joue
           où. Seule exception, si elle est activée pour un événement&nbsp;: la vue en direct réservée aux exploitants connectés et à la ville. Elle indique seulement combien de joueurs se trouvaient, pendant les 15 dernières minutes écoulées, à 200 mètres au plus d’un lieu défini, à partir de dix personnes et arrondi à cinq près. Les joueurs qui viennent de commencer comptent aussi. Seul le dernier chiffre est conservé, sans trajets ni rien sur les individus.
         </p>
@@ -663,6 +665,7 @@
           visite. Les chiffres agrégés ne contiennent aucune donnée personnelle et sont conservés pendant toute la durée
           du projet. Il en va de même pour les souhaits («&nbsp;Je veux jouer ici&nbsp;»)&nbsp;: des nombres par zone et par jour.
           Les données effacées restent au plus un jour dans la sauvegarde de la base de données.
+          Le pseudonyme hebdomadaire des compteurs ouverts enregistrés (section 2) disparaît après la fin de la semaine, au plus tard après environ deux semaines.
         </p>
 
         <h2>6. Tes droits</h2>
@@ -677,7 +680,7 @@
           Tu peux t’opposer à tout moment à l’analyse agrégée (art. 21 RGPD)&nbsp;: désactive «&nbsp;Me compter dans l’analyse pour la ville&nbsp;» dans les réglages. Tu continues à jouer, mais tes positions n’entrent plus dans aucun comptage&nbsp;; ce qui n’était pas encore enregistré est écarté.
         </p>
 
-        <p class="small">Mise à jour&nbsp;: octobre 2026 · <a href="/impressum.html">Mentions légales</a></p>
+        <p class="small">Mise à jour&nbsp;: décembre 2026 · <a href="/impressum.html">Mentions légales</a></p>
       </article>
       <article data-lang="es" data-title="Política de privacidad – Glut &amp; Flut" hidden>
         <p><a href="/">← volver al juego</a></p>
@@ -721,7 +724,7 @@
           se descartan. Para contar personas y no señales, el servidor deriva de tu sesión un seudónimo que se genera de
           nuevo cada día y solo existe en memoria. A la base de datos solo llegan cifras por tramo de calle e intervalo, y
           solo si estuvieron allí al menos cinco personas distintas. Con la misma regla, el servidor también cuenta
-          personas por área hexagonal (con lados de entre unos 25 y 460 metros) y por hora. Lo que queda por debajo de cinco personas en un intervalo, o en un tramo de calle procede en más de la mitad del tiempo de una sola persona, se agrupa para el mismo lugar en la hora, luego en el día y luego en la semana, y solo se guarda si allí cumple las mismas reglas. Para que la semana cuente personas y no visitas, el servidor forma para ello un segundo seudónimo que vale una semana. Se deriva de forma distinta para cada lugar, así que no vincula tus lugares entre sí. Cuando el servidor se detiene (actualización, reinicio), guarda solo los contadores diarios y semanales aún abiertos (por lugar, más el número de jugadores del día), con este seudónimo y sin hora, en la base de datos y los borra en el siguiente arranque. Para los lugares que la ciudad quiere observar, el servidor cuenta con la misma regla personas por hora. Además cuenta cuántas personas fueron de una zona amplia de la ciudad (por ejemplo la estación o la plaza del mercado) a otra, por hora y solo a partir de cinco personas; lo que queda por debajo se agrupa en el día. Estas cifras no permiten
+          personas por área hexagonal (con lados de entre unos 25 y 460 metros) y por hora. Lo que queda por debajo de cinco personas en un intervalo, o en un tramo de calle procede en más de la mitad del tiempo de una sola persona, se agrupa para el mismo lugar en la hora, luego en el día y luego en la semana, y solo se guarda si allí cumple las mismas reglas. Para que la semana cuente personas y no visitas, el servidor forma para ello un segundo seudónimo que vale una semana. Se deriva de forma distinta para cada lugar, así que no vincula tus lugares entre sí. Para que no se pierda nada en un reinicio o una caída, el servidor guarda cada pocos minutos en la base de datos los contadores diarios y semanales aún abiertos (por lugar, también por debajo de cinco personas, más los jugadores del día), con este seudónimo y sin hora. Cada copia nueva sustituye a la anterior; una vez evaluados el día o la semana, sus contadores desaparecen de ella. No aparecen en las evaluaciones ni en el panel. Para los lugares que la ciudad quiere observar, el servidor cuenta con la misma regla personas por hora. Además cuenta cuántas personas fueron de una zona amplia de la ciudad (por ejemplo la estación o la plaza del mercado) a otra, por hora y solo a partir de cinco personas; lo que queda por debajo se agrupa en el día. Estas cifras no permiten
           identificarte. Solo se vuelven visibles al día siguiente, así que nadie puede seguir en vivo quién está jugando
           dónde. La única excepción, si se activa para un evento, es la vista en vivo para operadores con sesión iniciada y la ciudad. Solo muestra cuántos jugadores estuvieron a un máximo de 200 metros de un lugar definido durante los últimos 15 minutos completos, a partir de diez personas y redondeado de cinco en cinco. También cuentan quienes acaban de empezar. Solo se guarda la última cifra, sin recorridos ni nada sobre personas concretas.
         </p>
@@ -884,6 +887,7 @@
           progreso se borra en cuanto lo decidas en la clasificación, y a más tardar 30 días después de tu última visita.
           Las cifras agregadas no contienen datos personales y se conservan mientras dure el proyecto. Lo mismo vale para las peticiones («Quiero jugar aquí»): cifras por zona y día.
           Los datos borrados permanecen como máximo un día en la copia de seguridad de la base de datos.
+          El seudónimo semanal de los contadores abiertos guardados (apartado 2) desaparece al terminar la semana, a más tardar tras unas dos semanas.
         </p>
 
         <h2>6. Tus derechos</h2>
@@ -897,7 +901,7 @@
           Puedes oponerte en cualquier momento al análisis agregado (art. 21 del RGPD): desactiva «Contarme en el análisis para la ciudad» en los ajustes. Sigues jugando, pero tus posiciones ya no entran en ningún recuento; lo que aún no se había guardado se descarta.
         </p>
 
-        <p class="small">Última actualización: octubre de 2026 · <a href="/impressum.html">Aviso legal</a></p>
+        <p class="small">Última actualización: diciembre de 2026 · <a href="/impressum.html">Aviso legal</a></p>
       </article>
       <article data-lang="pl" data-title="Polityka prywatności – Glut &amp; Flut" hidden>
         <p><a href="/">← powrót do gry</a></p>
@@ -940,7 +944,7 @@
           odrzucane. Aby liczyć osoby, a nie sygnały, serwer tworzy na podstawie twojej sesji pseudonim, który jest generowany
           na nowo każdego dnia i istnieje wyłącznie w pamięci operacyjnej. Do bazy danych trafiają jedynie liczby dla poszczególnych
           odcinków ulic i przedziałów czasowych, i to tylko wtedy, gdy było tam co najmniej pięć różnych osób. Według tej samej zasady serwer
-          liczy również osoby w obszarach sześciokątnych (o długości boku od ok. 25 do 460 metrów) w ujęciu godzinowym. To, co w przedziale czasowym nie osiąga pięciu osób albo na odcinku ulicy w ponad połowie czasu pochodzi od jednej osoby, jest łączone dla tego samego miejsca w godzinę, potem w dzień, a potem w tydzień, i zapisywane tylko wtedy, gdy spełni tam te same zasady. Aby tydzień liczył osoby, a nie wizyty, serwer tworzy do tego drugi pseudonim ważny przez tydzień. Jest on wyprowadzany inaczej dla każdego miejsca, więc nie łączy twoich miejsc ze sobą. Gdy serwer się zatrzymuje (aktualizacja, restart), zapisuje w bazie danych tylko otwarte liczniki dzienne i tygodniowe (dla każdego miejsca oraz liczbę graczy danego dnia), z tym pseudonimem i bez godzin, i usuwa je przy następnym starcie. Dla miejsc, które miasto chce obserwować, serwer według tej samej zasady liczy osoby na godzinę. Liczy też, ile osób przeszło z jednego większego obszaru miasta (np. dworca lub rynku) do innego, w ujęciu godzinowym i tylko od pięciu osób; to, co pozostaje poniżej, jest łączone w dzień. Na podstawie tych liczb
+          liczy również osoby w obszarach sześciokątnych (o długości boku od ok. 25 do 460 metrów) w ujęciu godzinowym. To, co w przedziale czasowym nie osiąga pięciu osób albo na odcinku ulicy w ponad połowie czasu pochodzi od jednej osoby, jest łączone dla tego samego miejsca w godzinę, potem w dzień, a potem w tydzień, i zapisywane tylko wtedy, gdy spełni tam te same zasady. Aby tydzień liczył osoby, a nie wizyty, serwer tworzy do tego drugi pseudonim ważny przez tydzień. Jest on wyprowadzany inaczej dla każdego miejsca, więc nie łączy twoich miejsc ze sobą. Aby przy restarcie lub awarii nic nie przepadło, serwer co kilka minut zapisuje w bazie danych otwarte liczniki dzienne i tygodniowe (dla każdego miejsca, także poniżej pięciu osób, oraz graczy danego dnia), z tym pseudonimem i bez godzin. Każdy nowy zapis zastępuje poprzedni; po podsumowaniu dnia lub tygodnia ich liczniki z niego znikają. Nie pojawiają się w analizach ani w panelu. Dla miejsc, które miasto chce obserwować, serwer według tej samej zasady liczy osoby na godzinę. Liczy też, ile osób przeszło z jednego większego obszaru miasta (np. dworca lub rynku) do innego, w ujęciu godzinowym i tylko od pięciu osób; to, co pozostaje poniżej, jest łączone w dzień. Na podstawie tych liczb
           nie można cię zidentyfikować. Stają się one widoczne dopiero następnego dnia, tak aby nikt nie mógł na bieżąco śledzić, kto
           gdzie gra. Jedyny wyjątek, jeśli zostanie włączony na czas wydarzenia, to widok na żywo dla zalogowanych operatorów i miasta. Pokazuje on tylko, ilu graczy przebywało w ciągu ostatnich zakończonych 15 minut w promieniu najwyżej 200 metrów od wyznaczonego miejsca, od dziesięciu osób i z zaokrągleniem do pięciu. Liczą się także osoby, które dopiero zaczęły grać. Zapisywana jest tylko ostatnia liczba, bez tras i bez informacji o poszczególnych osobach.
         </p>
@@ -1097,6 +1101,7 @@
           jest usuwany, gdy tylko zdecydujesz o tym w rankingu, a najpóźniej 30 dni po twojej ostatniej
           wizycie. Zagregowane liczby nie zawierają danych osobowych i są przechowywane przez czas trwania projektu. To samo dotyczy zgłoszeń („Chcę tu grać”): liczby na obszar i dzień.
           Usunięte dane pozostają w kopii zapasowej bazy danych najwyżej jeden dzień.
+          Tygodniowy pseudonim w zapisanych otwartych licznikach (punkt 2) znika po zakończeniu tygodnia, najpóźniej po około dwóch tygodniach.
         </p>
 
         <h2>6. Twoje prawa</h2>
@@ -1110,7 +1115,7 @@
           W każdej chwili możesz sprzeciwić się zagregowanej analizie (art. 21 RODO): wyłącz w ustawieniach „Uwzględniaj mnie w analizie dla miasta”. Grasz dalej, ale twoje pozycje nie trafiają już do żadnych zliczeń; to, co nie zostało jeszcze zapisane, jest odrzucane.
         </p>
 
-        <p class="small">Stan na: październik 2026 · <a href="/impressum.html">Nota prawna</a></p>
+        <p class="small">Stan na: grudzień 2026 · <a href="/impressum.html">Nota prawna</a></p>
       </article>
       <article data-lang="it" data-title="Informativa sulla privacy – Glut &amp; Flut" hidden>
         <p><a href="/">← torna al gioco</a></p>
@@ -1155,7 +1160,7 @@
           sessione uno pseudonimo, che viene generato di nuovo ogni giorno ed esiste solo nella memoria di lavoro. Nel database
           finiscono solo numeri per tratto di strada e finestra temporale, e solo se lì c’erano almeno cinque persone
           diverse. Con la stessa regola il server conta anche le persone per area esagonale (con lato tra circa 25 e
-          460 metri) e per ora. Ciò che in una finestra temporale resta sotto le cinque persone, o su un tratto di strada proviene per più di metà del tempo da una sola persona, viene aggregato per lo stesso luogo all’ora, poi al giorno e poi alla settimana, e anche allora salvato solo secondo le stesse regole. Perché la settimana conti persone e non visite, il server forma a questo scopo un secondo pseudonimo valido una settimana. Viene derivato in modo diverso per ogni luogo, quindi non collega i tuoi luoghi tra loro. Quando il server si ferma (aggiornamento, riavvio), salva nel database solo i contatori giornalieri e settimanali ancora aperti (per luogo, più il numero di giocatori del giorno), con questo pseudonimo e senza orari, e li cancella all’avvio successivo. Per i luoghi che la città vuole osservare, il server conta con la stessa regola le persone per ora. Inoltre conta quante persone sono passate da una zona più grande della città (per esempio la stazione o la piazza del mercato) a un’altra, per ora e solo a partire da cinque persone; ciò che resta al di sotto viene aggregato al giorno. Da questi numeri non si può risalire a te. Diventano visibili
+          460 metri) e per ora. Ciò che in una finestra temporale resta sotto le cinque persone, o su un tratto di strada proviene per più di metà del tempo da una sola persona, viene aggregato per lo stesso luogo all’ora, poi al giorno e poi alla settimana, e anche allora salvato solo secondo le stesse regole. Perché la settimana conti persone e non visite, il server forma a questo scopo un secondo pseudonimo valido una settimana. Viene derivato in modo diverso per ogni luogo, quindi non collega i tuoi luoghi tra loro. Perché nulla vada perso in caso di riavvio o arresto improvviso, il server salva ogni pochi minuti nel database i contatori giornalieri e settimanali ancora aperti (per luogo, anche sotto le cinque persone, più i giocatori del giorno), con questo pseudonimo e senza orari. Ogni nuova copia sostituisce la precedente; una volta valutati il giorno o la settimana, i loro contatori ne scompaiono. Non compaiono nelle analisi né nella dashboard. Per i luoghi che la città vuole osservare, il server conta con la stessa regola le persone per ora. Inoltre conta quante persone sono passate da una zona più grande della città (per esempio la stazione o la piazza del mercato) a un’altra, per ora e solo a partire da cinque persone; ciò che resta al di sotto viene aggregato al giorno. Da questi numeri non si può risalire a te. Diventano visibili
           solo il giorno successivo, quindi nessuno può seguire in diretta chi sta giocando e dove. L’unica eccezione, se attivata per un evento, è la vista live per gli operatori autenticati e la città. Mostra solo quanti giocatori si trovavano, negli ultimi 15 minuti conclusi, entro al massimo 200 metri da un luogo stabilito, a partire da dieci persone e con arrotondamento a cinque. Contano anche i giocatori che hanno appena iniziato. Viene salvato solo l’ultimo dato, senza percorsi e senza nulla sui singoli.
         </p>
         <p>
@@ -1314,6 +1319,7 @@
           ultima visita. I numeri aggregati non contengono dati personali e vengono conservati per la durata
           del progetto. Lo stesso vale per le richieste («Voglio giocare qui»): numeri per area e giorno.
           I dati cancellati restano al massimo un giorno nel backup del database.
+          Lo pseudonimo settimanale nei contatori aperti salvati (sezione 2) scompare dopo la fine della settimana, al più tardi dopo circa due settimane.
         </p>
 
         <h2>6. I tuoi diritti</h2>
@@ -1326,7 +1332,7 @@
           Puoi opporti in qualsiasi momento all’analisi aggregata (art. 21 GDPR): disattiva nelle impostazioni «Contami nell’analisi per la città». Continui a giocare, ma le tue posizioni non entrano più in alcun conteggio; ciò che non era ancora stato salvato viene scartato.
         </p>
 
-        <p class="small">Aggiornata a: ottobre 2026 · <a href="/impressum.html">Note legali</a></p>
+        <p class="small">Aggiornata a: dicembre 2026 · <a href="/impressum.html">Note legali</a></p>
       </article>
       <article data-lang="pt" data-title="Política de privacidade – Glut &amp; Flut" hidden>
         <p><a href="/">← voltar ao jogo</a></p>
@@ -1371,7 +1377,7 @@
           sessão um pseudônimo, que é gerado de novo todos os dias e existe só na memória de trabalho. No banco de dados
           entram só números por trecho de rua e janela de tempo, e só se havia pelo menos cinco pessoas
           diferentes ali. Com a mesma regra o servidor também conta as pessoas por área hexagonal (com lado entre cerca de 25 e
-          460 metros) e por hora. O que numa janela de tempo fica abaixo de cinco pessoas, ou num trecho de rua vem de uma única pessoa em mais da metade do tempo, é agrupado para o mesmo lugar por hora, depois por dia e depois por semana, e também então só é guardado segundo as mesmas regras. Para que a semana conte pessoas e não visitas, o servidor cria para isso um segundo pseudônimo que vale uma semana. Ele é derivado de forma diferente para cada lugar, então não liga os seus lugares entre si. Quando o servidor para (atualização, reinício), guarda no banco de dados só os contadores diários e semanais ainda abertos (por lugar, mais o número de jogadores do dia), com esse pseudônimo e sem horário, e os apaga na próxima inicialização. Para os lugares que a cidade quer observar, o servidor conta com a mesma regra as pessoas por hora. Além disso, conta quantas pessoas passaram de uma zona maior da cidade (por exemplo a estação ou a praça do mercado) para outra, por hora e só a partir de cinco pessoas; o que fica abaixo disso é agrupado por dia. Com esses números não é possível chegar até você. Eles só ficam visíveis
+          460 metros) e por hora. O que numa janela de tempo fica abaixo de cinco pessoas, ou num trecho de rua vem de uma única pessoa em mais da metade do tempo, é agrupado para o mesmo lugar por hora, depois por dia e depois por semana, e também então só é guardado segundo as mesmas regras. Para que a semana conte pessoas e não visitas, o servidor cria para isso um segundo pseudônimo que vale uma semana. Ele é derivado de forma diferente para cada lugar, então não liga os seus lugares entre si. Para que nada se perca em uma reinicialização ou queda, o servidor salva a cada poucos minutos no banco de dados os contadores diários e semanais ainda abertos (por lugar, também abaixo de cinco pessoas, mais os jogadores do dia), com esse pseudônimo e sem horário. Cada nova cópia substitui a anterior; depois que o dia ou a semana são avaliados, seus contadores somem dela. Eles não aparecem nas análises nem no painel. Para os lugares que a cidade quer observar, o servidor conta com a mesma regra as pessoas por hora. Além disso, conta quantas pessoas passaram de uma zona maior da cidade (por exemplo a estação ou a praça do mercado) para outra, por hora e só a partir de cinco pessoas; o que fica abaixo disso é agrupado por dia. Com esses números não é possível chegar até você. Eles só ficam visíveis
           no dia seguinte, então ninguém pode acompanhar ao vivo quem está jogando e onde. A única exceção, se ativada para um evento, é a vista ao vivo para operadores autenticados e para a cidade. Mostra apenas quantos jogadores estiveram, nos últimos 15 minutos concluídos, a no máximo 200 metros de um local definido, a partir de dez pessoas e arredondado de cinco em cinco. Também contam os jogadores que acabaram de começar. Só é guardado o último número, sem percursos e sem nada sobre pessoas individuais.
         </p>
         <p>
@@ -1530,6 +1536,7 @@
           última visita. Os números agregados não contêm dados pessoais e são guardados durante a duração
           do projeto. O mesmo vale para os pedidos (“Quero jogar aqui”): números por área e dia.
           Os dados apagados ficam no máximo um dia no backup do banco de dados.
+          O pseudônimo semanal nos contadores abertos salvos (seção 2) desaparece após o fim da semana, no máximo depois de cerca de duas semanas.
         </p>
 
         <h2>6. Os seus direitos</h2>
@@ -1542,7 +1549,7 @@
           Você pode se opor a qualquer momento à análise agregada (art. 21 do RGPD): desative nas configurações “Contar comigo na análise para a cidade”. Você continua jogando, mas as suas posições não entram mais em nenhuma contagem; o que ainda não tinha sido guardado é descartado.
         </p>
 
-        <p class="small">Atualizada em: outubro de 2026 · <a href="/impressum.html">Aviso legal</a></p>
+        <p class="small">Atualizada em: dezembro de 2026 · <a href="/impressum.html">Aviso legal</a></p>
       </article>
     </main>
     <script type="module" src="/src/pagelang.ts"></script>
