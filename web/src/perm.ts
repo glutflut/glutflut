@@ -530,11 +530,13 @@ export function setupPerm(
   const closeSheet = () => ($("board-close") as HTMLButtonElement).click();
 
   /** In a ring of the other side: from the map where loaded, else as last heard. */
-  const inRing = (m: Stored) => (lastSources.some((s) => s.node === m.node) ? sieged.has(m.node) : !!m.seen?.sieged);
+  const inRing = (m: Stored) => (m.seen && m.seen.mark === undefined ? false : lastSources.some((s) => s.node === m.node) ? sieged.has(m.node) : !!m.seen?.sieged);
 
   /** How long it is safe, in words, and whether it can be taken now. */
   function safety(m: Stored): { text: string; weak: boolean } {
     if (!m.seen) return { text: t("perm.asking"), weak: false };
+    // The server doesn't say (`[keep] outlook`): the strength only.
+    if (m.seen.mark === undefined) return { text: "", weak: false };
     const s = safeFor(m.seen);
     if (s === null) return { text: t("perm.safe.ever"), weak: false };
     if (s <= 0) return { text: name("open"), weak: true };
@@ -548,7 +550,7 @@ export function setupPerm(
     const fill = el("i", "");
     fill.style.width = `${Math.round((strength(m) ?? 0) * 100)}%`;
     box.append(fill);
-    if (m.seen && m.seen.safe !== undefined) {
+    if (m.seen?.mark !== undefined && m.seen.safe !== undefined) {
       const mark = el("b", "");
       mark.style.left = `${Math.round(m.seen.mark * 100)}%`;
       box.append(mark);

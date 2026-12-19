@@ -64,7 +64,7 @@ The experiment measures both halves per slot. Pull (`analytics.site_visits`): of
 | `ELEMENTS_HOTSPOT_SLOT` | server | `600` | Slot length (s). |
 | `ELEMENTS_HOTSPOT_ACTIVE` | server | `2` | Hotspots active per slot. |
 | `ELEMENTS_HOTSPOT_OFF` | server | none | Regions without automatic hotspots, comma-separated slugs (they steer players; only during an experiment). Planned and manual hotspots still work. |
-| `ELEMENTS_STEER_OFF` | server | none | Regions where nothing points to fixed places (while movement is measured), comma-separated slugs: no hints to finds (they are still found), no "Entdecken" challenge, claims instead of finds in the race of a grey day. Hotspots: `ELEMENTS_HOTSPOT_OFF`. |
+| `ELEMENTS_STEER_OFF` | server | none | Regions where nothing points to fixed places (while movement is measured), comma-separated slugs: no hints to finds (they are still found), no "Entdecken" challenge, claims instead of finds in the race of a grey day, owners of permanent sources see their strength but not when they can be taken (`[keep] outlook`). Hotspots: `ELEMENTS_HOTSPOT_OFF`. |
 
 ### Database and shards
 
@@ -397,6 +397,7 @@ Permanent player sources. They fade from `strength` to `floor` over `fade_s`; ea
 | `link_key_every_s` | 86400 | – | server | A top-up adds a key at most this often (and only below `link_keys` unused). |
 | `link_key_days` | 7 | – | server | Unused keys are gone after this many days. |
 | `survive` | 0 | 0.6 | server | A campaign start or end clears the map of permanent sources, except those at least this strong (0 = none survive). A link survives only with both ends. |
+| `outlook` | true | – | server | The profile shows how long an own source is safe, a mark where it can be taken and when it can be. Off: only its strength (also by `ELEMENTS_STEER_OFF`). |
 
 ### `[aether]`
 

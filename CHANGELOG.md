@@ -12,6 +12,7 @@ All notable changes to Glut & Flut. Versions follow
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads
   that the other side took it and at which level, until then it had "gone out".
+  `[keep] outlook` / `ELEMENTS_STEER_OFF`: only the strength, no countdown.
   **Needs migration V43 before the new server** (`game.keep_pot.by_level`).
 - Fix: without a readable `game.keeps` at the start, permanent sources are off
   until the next load; before, the next save deleted the stored ones.

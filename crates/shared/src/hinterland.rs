@@ -259,6 +259,9 @@ pub struct Keep {
     /// A campaign start or end clears the map of permanent sources, except
     /// those at least this strong (0 = none survive).
     pub survive: f32,
+    /// Tell owners how long a source is safe and when it can be taken (else
+    /// only its strength).
+    pub outlook: bool,
 }
 
 impl Default for Keep {
@@ -291,6 +294,7 @@ impl Default for Keep {
             found_uses: 3,
             found_days: 7.0,
             survive: 0.0,
+            outlook: true,
         }
     }
 }

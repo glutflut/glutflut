@@ -158,7 +158,7 @@ export type StreakView = { weeks: number, days: number, need: number, spare: num
  * An own source as its owner sees it (`kept`): shares of its full strength,
  * and how long it lasts from now at today's pace.
  */
-export type KeepLook = { now: number, low: number, low_in: number, mark: number, safe?: number, sieged: boolean, };
+export type KeepLook = { now: number, low: number, low_in: number, mark?: number, safe?: number, sieged: boolean, };
 
 export type FindItem = { id: number, c: string, name: string, lat: number, lon: number, text?: Record<string, string>, };
 

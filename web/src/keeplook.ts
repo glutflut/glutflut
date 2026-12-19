@@ -20,7 +20,7 @@ export const safeFor = (l: Seen): number | null => (l.safe === undefined ? null 
 
 /** Just topped up: full again and fading over `fade` s, until the server answers. */
 export function toppedUp(l: Seen, fade: number): Seen {
-  const share = l.low < 1 ? Math.max(0, Math.min(1, (1 - l.mark) / (1 - l.low))) : 0;
+  const share = l.low < 1 ? Math.max(0, Math.min(1, (1 - (l.mark ?? 1)) / (1 - l.low))) : 0;
   return { ...l, now: 1, low_in: fade, ...(l.safe === undefined ? {} : { safe: fade * share }), at: Date.now() };
 }
 

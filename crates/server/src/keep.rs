@@ -99,8 +99,10 @@ pub struct KeepLook {
     pub low: f32,
     pub low_in: u32,
     /// Below this a claim of the strongest level takes it, in `safe` s
-    /// (0: now; absent: never).
-    pub mark: f32,
+    /// (0: now; absent: never). No `mark`: not told (`[keep] outlook`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mark: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub safe: Option<u32>,
@@ -141,8 +143,8 @@ pub fn look(rules: &Rules, s: &ElementSource, wear: f32, affinity: f32) -> KeepL
         now: (k.strength(s.age, wear) / full).clamp(0.0, 1.0),
         low: (low / full).clamp(0.0, 1.0),
         low_in: secs(k.fade_s),
-        mark: (mark / full).clamp(0.0, 1.0),
-        safe,
+        mark: k.outlook.then(|| (mark / full).clamp(0.0, 1.0)),
+        safe: safe.filter(|_| k.outlook),
         sieged: s.sieged,
     }
 }
@@ -1266,7 +1268,7 @@ mod tests {
         let (mut w, e) = with_keep(&r);
         let l = look(&r, w.get::<ElementSource>(e).unwrap(), 0.0, 0.0);
         assert_eq!((l.now, l.low_in, l.safe), (1.0, 3600, Some(2400)));
-        assert!((l.mark - 0.5).abs() < 1e-5 && (l.low - 0.25).abs() < 1e-5);
+        assert!((l.mark.unwrap() - 0.5).abs() < 1e-5 && (l.low - 0.25).abs() < 1e-5);
         // It agrees with the rule a claim is checked by.
         let exp = w.register_system(expire_sources);
         let holds = |w: &World| {
@@ -1293,6 +1295,10 @@ mod tests {
         s.sieged = true;
         r.siege.keep_factor = 4.0;
         assert_eq!(look(&r, &s, 0.0, 0.0).safe, Some(510));
+        // `ELEMENTS_STEER_OFF`: only the strength, nothing to hurry back for.
+        crate::actions::no_steering(&mut r);
+        let l = look(&r, &s, 0.0, 0.0);
+        assert_eq!((l.now, l.mark, l.safe), (1.0, None, None));
     }
 
     #[test]
