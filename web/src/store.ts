@@ -72,8 +72,8 @@ export const KEYS = {
   gifts: "elements.gifts",
 } as const;
 
-/** A fixed key, or one per region (permanent source ticket) or per place (wish sent). */
-export type StoreKey = (typeof KEYS)[keyof typeof KEYS] | `elements.perm.${string}` | `elements.wish.${string}`;
+/** A fixed key, or one per region (permanent source tickets; fallen ones not yet read) or per place (wish sent). */
+export type StoreKey = (typeof KEYS)[keyof typeof KEYS] | `elements.perm.${string}` | `elements.keepgone.${string}` | `elements.wish.${string}`;
 
 const mem = new Map<string, string>();
 

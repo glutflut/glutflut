@@ -8,6 +8,15 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Permanent sources in the profile: a card each, weakest first, with strength,
+  how long it is safe and where it can be taken; a tap opens its page (map, link,
+  key, tag line, a name only this device knows). When one falls, its owner reads
+  that the other side took it and at which level, until then it had "gone out".
+  **Needs migration V43 before the new server** (`game.keep_pot.by_level`).
+- Fix: without a readable `game.keeps` at the start, permanent sources are off
+  until the next load; before, the next save deleted the stored ones.
+- Fix: points a permanent source collected are paid in full when it is moved
+  (like at a visit; they counted for the chapter and the hourly cap).
 - Fix: points a permanent source collected earlier (10 an hour, paid out at once
   when its owner opens the game) no longer count for a running "points" chapter,
   and no longer use up the hourly cap; what exceeded the cap was lost. They still

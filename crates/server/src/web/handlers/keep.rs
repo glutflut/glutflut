@@ -167,11 +167,11 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
                     .remove::<ElementSource>();
                 crate::keep::payable(k.points)
             }
-            None => game.keeps.pot_take(&h1).unwrap_or(0),
+            None => game.keeps.pot_take(&h1).map_or(0, |f| f.points),
         };
         if pts > 0 {
             if let Some(s) = slot {
-                game.scores.award(s.0, pts);
+                game.scores.pay_out(s.0, pts);
             }
         }
         game.keeps.clear_slot_if(&player, &h2);
@@ -396,13 +396,19 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
     if !game.keeps.enabled() || !game.keeps.redeem_ok(player, now) {
         return;
     }
+    let (mut look, mut by) = (None, None);
     let (state, node, pts) = if let Some(p) = game.keeps.pot_take(&h1) {
         game.keeps.clear_slot_if(&player, &h2);
-        ("fallen", None, p)
+        by = p.by;
+        ("fallen", None, p.points)
     } else if let Some((ke, mut k)) = game.keep_info.iter_mut().find(|(_, k)| k.ticket == h1) {
         let p = crate::keep::payable(k.points);
         k.points -= p as f32;
-        let id = game.sources.get(ke).ok().map(|(g, _)| g.id);
+        let src = game.sources.get(ke).ok();
+        look = src
+            .filter(|(_, s)| s.kind == SourceKind::Keep)
+            .map(|(g, s)| crate::keep::look(c.rules, s, k.wear, g.affinity));
+        let id = src.map(|(g, _)| g.id);
         ("standing", id, p)
     } else {
         game.keeps.clear_slot_if(&player, &h2);
@@ -416,6 +422,8 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
             state,
             node,
             points,
+            look,
+            by,
         },
     );
 }

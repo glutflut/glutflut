@@ -760,12 +760,48 @@ button, a { touch-action: manipulation; }
 #my-streak { font-size: 13px; color: var(--soft); margin: 0 0 6px; }
 #my-streak[hidden] { display: none; }
 #ranks .streak { font-size: 12px; opacity: 0.85; }
-/* Own permanent sources (perm.ts): list in the sheet, picker for a move. */
-#my-keeps h3 { font-size: 13px; font-weight: 700; margin: 4px 0 4px; padding: 0; border: none; color: var(--soft); text-transform: none; letter-spacing: 0; }
-#my-keeps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-#my-keeps .motto-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--soft); margin: 4px 0 4px 10px; }
-#my-keeps select.motto { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); color: var(--fg); }
-#my-keeps button, #perm-pick-list button { width: 100%; text-align: left; padding: 7px 10px; font-size: 14px; border: none; border-radius: 8px; background: var(--raised); color: var(--fg); }
+/* Own permanent sources (perm.ts, keeplook.ts): cards in the sheet, the page
+   of one, and the picker for a move. */
+#my-keeps { display: flex; flex-direction: column; gap: 8px; }
+#my-keeps[hidden] { display: none; }
+#my-keeps button, #my-keeps select { font-family: inherit; }
+#pane-me.keep-open > :not(#my-keeps) { display: none; }
+#my-keeps h3 { font-size: 16px; font-weight: 700; margin: 2px 0 0; padding: 0; border: none; color: var(--fg); text-transform: none; letter-spacing: 0; }
+#my-keeps p { margin: 0; }
+#my-keeps .keep-hint { margin-top: -6px; font-size: 12px; color: var(--muted); }
+#my-keeps .keep-card { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 10px; border: 1px solid transparent; border-radius: 14px; background: var(--raised); color: var(--fg); font-size: 13px; text-align: left; box-sizing: border-box; }
+#my-keeps .keep-card.weak { border-color: #ff8787; }
+#my-keeps .keep-card.gone .keep-pic { filter: grayscale(1) brightness(0.65); }
+.keep-pic { flex: 0 0 46px; line-height: 0; }
+.keep-pic svg { width: 100%; height: auto; }
+.keep-pic.big { align-self: center; width: 104px; flex: none; }
+.keep-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.keep-head, .keep-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.keep-name { font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-pct { flex: none; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.keep-sub { color: var(--soft); font-size: 12.5px; overflow-wrap: anywhere; }
+.keep-foot { font-size: 12.5px; color: var(--soft); }
+.keep-foot .keep-pct { color: var(--fg); }
+.keep-dist { flex: none; color: var(--muted); font-size: 12px; }
+.keep-card.weak .keep-safe, .keep-foot.weak .keep-safe { color: #ffc9c9; font-weight: 700; }
+.keep-bar { display: block; position: relative; height: 8px; margin: 1px 0; border-radius: 5px; background: #0b0c0f; }
+.keep-bar i { display: block; height: 100%; border-radius: 5px; background: var(--side, var(--water)); }
+.keep-bar b { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: #ffffffb0; }
+.keep-card.weak .keep-bar i { background: #ff8787; }
+#my-keeps .keep-slot { padding: 11px; border: 2px dashed var(--line); border-radius: 14px; color: var(--muted); font-size: 13px; text-align: center; }
+#my-keeps .keep-ok { align-self: flex-start; padding: 7px 14px; }
+#my-keeps .keep-back { align-self: flex-start; min-height: 36px; padding: 4px 10px 4px 0; border: none; color: var(--soft); font-size: 14px; }
+#my-keeps .keep-nick { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 19px; font-weight: 700; text-align: center; }
+#my-keeps .keep-nick::placeholder { color: var(--fg); opacity: 1; }
+#my-keeps .keep-nick:focus { border-color: var(--line); background: var(--raised); outline: none; }
+#my-keeps .keep-nick:focus::placeholder { opacity: 0.45; }
+#my-keeps .keep-nick + .keep-hint { text-align: center; }
+#my-keeps .keep-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+#my-keeps .keep-acts button { min-height: 44px; padding: 8px; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
+#my-keeps .keep-facts { font-size: 12.5px; color: var(--muted); text-align: center; }
+#my-keeps .motto-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); }
+#my-keeps select.motto { flex: 1; min-width: 0; padding: 8px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--fg); }
+#perm-pick-list button { width: 100%; text-align: left; padding: 7px 10px; font-size: 14px; border: none; border-radius: 8px; background: var(--raised); color: var(--fg); }
 #perm-pick, #motto-pick {
   --card-top: 80px;
   z-index: 30;

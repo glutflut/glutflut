@@ -20,11 +20,14 @@ use crossbeam_channel::{Receiver, Sender};
 use sha2::{Digest, Sha256};
 
 use elements_shared::prelude::*;
+use elements_shared::rules::Rules;
 
 use crate::analytics::now_s;
 use crate::sim::{ElementSource, GameRules, NodeById, SourceKind};
 
 const SAVE_EVERY_S: f64 = 60.0;
+/// More attempts when the stored sources can't be read.
+const LOAD_TRIES: u32 = 3;
 const POINTS_EVERY_S: f64 = 60.0;
 /// Campaign boundaries are read this often.
 const RESET_EVERY: Duration = Duration::from_secs(300);
@@ -76,6 +79,72 @@ pub fn new_ticket() -> (String, Hash, Hash) {
 /// Points as paid: rounded down to `POINT_STEP`.
 pub fn payable(points: f32) -> i64 {
     ((points / POINT_STEP).floor() * POINT_STEP).max(0.0) as i64
+}
+
+/// A fallen source: points waiting, the week it fell (Monday, days since
+/// 1970) and the level of who took it (0: unknown; `None`: nobody did).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fallen {
+    pub points: i64,
+    week: i64,
+    pub by: Option<u8>,
+}
+
+/// An own source as its owner sees it (`kept`): shares of its full strength,
+/// and how long it lasts from now at today's pace.
+#[derive(serde::Serialize, ts_rs::TS, Clone, Copy, Debug, PartialEq)]
+pub struct KeepLook {
+    /// Strength now, and what it fades to within `low_in` s (0..1).
+    pub now: f32,
+    pub low: f32,
+    pub low_in: u32,
+    /// Below this a claim of the strongest level takes it, in `safe` s
+    /// (0: now; absent: never).
+    pub mark: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub safe: Option<u32>,
+    /// In a ring of the other side: fades faster.
+    pub sieged: bool,
+}
+
+pub fn look(rules: &Rules, s: &ElementSource, wear: f32, affinity: f32) -> KeepLook {
+    let k = &rules.keep;
+    let full = k.strength.max(1e-3);
+    // Strength in the rule's own scale: without level and aether.
+    let scale = (s.mult * s.aether).max(1e-3);
+    let speed =
+        (rules.source_age(s.faction, 1.0, affinity) * crate::sim::siege_factor(rules, s)).max(1e-3);
+    let secs = |age: f32| ((age - s.age).max(0.0) / speed).round() as u32;
+    let best = if rules.progression.enabled {
+        1.0 + rules.progression.bonus_max
+    } else {
+        1.0
+    };
+    // Without `takeover_stronger` any claim takes it.
+    let mark = if rules.takeover_stronger {
+        rules.claim_strength * rules.takeover_below * best / scale
+    } else {
+        f32::INFINITY
+    };
+    let low = k.strength(k.fade_s, wear);
+    // The fade is linear: the age at which it gets to `mark`.
+    let per_s = (k.strength - k.floor) / k.fade_s.max(1.0);
+    let safe = if low >= mark {
+        None
+    } else if per_s <= 0.0 {
+        Some(0)
+    } else {
+        Some(secs((k.strength - wear - mark) / per_s))
+    };
+    KeepLook {
+        now: (k.strength(s.age, wear) / full).clamp(0.0, 1.0),
+        low: (low / full).clamp(0.0, 1.0),
+        low_in: secs(k.fade_s),
+        mark: (mark / full).clamp(0.0, 1.0),
+        safe,
+        sieged: s.sieged,
+    }
 }
 
 /// One stored permanent source.
@@ -134,7 +203,7 @@ fn origin(s: &str) -> &'static str {
 struct Snapshot {
     keeps: Vec<Row>,
     keys: Vec<(Hash, Key)>,
-    pot: Vec<(Hash, i64, i64)>,
+    pot: Vec<(Hash, Fallen)>,
     slots: Vec<(Hash, Hash)>,
     /// Campaign boundary (unix s) the reset was for.
     reset: Option<f64>,
@@ -150,8 +219,8 @@ pub struct Keeps {
     enabled: bool,
     /// Loaded rows, put on the map once the nodes exist.
     pending: Option<Vec<Row>>,
-    /// Ticket hash -> points waiting, week they fell (Monday, days since 1970).
-    pot: HashMap<Hash, (i64, i64)>,
+    /// Fallen sources by ticket hash, until the app asks.
+    pot: HashMap<Hash, Fallen>,
     /// Player id -> slot hashes (one per permanent source).
     slots: HashMap<Hash, Vec<Hash>>,
     /// Key hash -> key to a source here, for others.
@@ -195,7 +264,16 @@ impl Keeps {
         let Some(db) = db.filter(|_| enabled) else {
             return k;
         };
-        match load(&db, &region) {
+        // A moment without a database mustn't look like "no sources".
+        let mut loaded = load(&db, &region);
+        for _ in 0..LOAD_TRIES {
+            if loaded.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            loaded = load(&db, &region);
+        }
+        match loaded {
             Ok((rows, pot, slots, last, keys)) => {
                 info!(
                     keeps = rows.len(),
@@ -210,7 +288,12 @@ impl Keeps {
                 k.keys = keys;
                 k.last_reset = last;
             }
-            Err(e) => error!(error = %e, "permanent sources: load failed"),
+            Err(e) => {
+                // Off until the next load: saving now would delete them all.
+                error!(error = %e, "permanent sources: load failed, off; stored ones untouched");
+                k.enabled = false;
+                return k;
+            }
         }
         let (btx, brx) = crossbeam_channel::unbounded();
         let key = format!("keeps {region}");
@@ -284,20 +367,21 @@ impl Keeps {
         true
     }
 
-    /// Points of a fallen source into the pot.
-    pub fn pot_add(&mut self, ticket: Hash, points: f32) {
+    /// Points of a fallen source into the pot; `by`: the level of who took it.
+    pub fn pot_add(&mut self, ticket: Hash, points: f32, by: Option<u8>) {
         let week = crate::score::week_of(self.clock.day(now_s()));
-        let e = self.pot.entry(ticket).or_insert((0, week));
-        e.0 += payable(points);
-        e.1 = week;
+        let e = self.pot.entry(ticket).or_default();
+        e.points += payable(points);
+        e.week = week;
+        e.by = by;
         self.dirty = true;
     }
 
     /// Take a fallen source's points.
-    pub fn pot_take(&mut self, ticket: &Hash) -> Option<i64> {
+    pub fn pot_take(&mut self, ticket: &Hash) -> Option<Fallen> {
         let p = self.pot.remove(ticket)?;
         self.dirty = true;
-        Some(p.0)
+        Some(p)
     }
 
     /// Loaded sources are on the map (a region just woken has them a frame later).
@@ -458,9 +542,9 @@ impl Keeps {
         let mut keys: Vec<(Hash, Key)> = self.keys.iter().map(|(h, k)| (*h, k.clone())).collect();
         keys.sort_by_key(|k| k.0);
         let old = crate::score::week_of(self.clock.day(now_s())) - 7 * POT_WEEKS;
-        self.pot.retain(|_, p| p.1 > old);
-        let mut pot: Vec<(Hash, i64, i64)> = self.pot.iter().map(|(h, p)| (*h, p.0, p.1)).collect();
-        pot.sort();
+        self.pot.retain(|_, p| p.week > old);
+        let mut pot: Vec<(Hash, Fallen)> = self.pot.iter().map(|(h, p)| (*h, *p)).collect();
+        pot.sort_by_key(|p| p.0);
         let mut slots: Vec<(Hash, Hash)> = self
             .slots
             .iter()
@@ -502,7 +586,7 @@ pub fn restore(
         // The graph changed under it (no successor, or two moved onto one
         // junction): points to the pot.
         let Some(&e) = node_by_id.get(&r.node).filter(|e| taken.insert(**e)) else {
-            keeps.pot_add(r.ticket, r.points);
+            keeps.pot_add(r.ticket, r.points, None);
             lost += 1;
             continue;
         };
@@ -546,6 +630,7 @@ pub fn tick(
     mut keeps: ResMut<Keeps>,
     rules: Res<GameRules>,
     stop: Res<crate::Stop>,
+    scores: Option<Res<crate::score::Scores>>,
     mut q: Query<(Entity, &GeoNode, &mut KeepInfo, Option<&mut ElementSource>)>,
     mut done: Local<bool>,
 ) {
@@ -557,7 +642,14 @@ pub fn tick(
     let mut fallen = Vec::new();
     for (e, _, k, s) in &q {
         if s.is_none_or(|s| s.kind != SourceKind::Keep) {
-            keeps.pot_add(k.ticket, k.points);
+            // Another claim stands there now: someone took it.
+            let by = s
+                .filter(|s| s.life.is_some())
+                .map(|s| match (s.by, scores.as_deref()) {
+                    (Some(slot), Some(sc)) if rules.0.progression.enabled => sc.xp(slot).1,
+                    _ => 0,
+                });
+            keeps.pot_add(k.ticket, k.points, by);
             commands.entity(e).remove::<KeepInfo>();
             fallen.push(k.ticket);
         }
@@ -601,7 +693,7 @@ pub fn tick(
             if strong {
                 continue;
             }
-            keeps.pot_add(k.ticket, k.points);
+            keeps.pot_add(k.ticket, k.points, None);
             commands
                 .entity(e)
                 .remove::<KeepInfo>()
@@ -663,7 +755,7 @@ pub fn tick(
 
 type Loaded = (
     Vec<Row>,
-    HashMap<Hash, (i64, i64)>,
+    HashMap<Hash, Fallen>,
     HashMap<Hash, Vec<Hash>>,
     f64,
     HashMap<Hash, Key>,
@@ -702,14 +794,18 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
         .collect();
     let pot = c
         .query(
-            "SELECT ticket, points, (week - DATE '1970-01-01')::int FROM game.keep_pot WHERE region = $1",
+            "SELECT ticket, points, (week - DATE '1970-01-01')::int, by_level FROM game.keep_pot WHERE region = $1",
             &[&region],
         )?
         .into_iter()
         .filter_map(|r| {
             Some((
                 h(r.get(0))?,
-                (i64::from(r.get::<_, i32>(1)), i64::from(r.get::<_, i32>(2))),
+                Fallen {
+                    points: i64::from(r.get::<_, i32>(1)),
+                    week: i64::from(r.get::<_, i32>(2)),
+                    by: r.get::<_, Option<i16>>(3).map(|l| l.clamp(0, 100) as u8),
+                },
             ))
         })
         .collect();
@@ -805,12 +901,14 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
     )?;
     t.execute("DELETE FROM game.keep_pot WHERE region = $1", &[&region])?;
     let pt: Vec<&[u8]> = s.pot.iter().map(|p| &p.0[..]).collect();
-    let pp: Vec<i32> = s.pot.iter().map(|p| p.1 as i32).collect();
-    let pw: Vec<i32> = s.pot.iter().map(|p| p.2 as i32).collect();
+    let pp: Vec<i32> = s.pot.iter().map(|p| p.1.points as i32).collect();
+    let pw: Vec<i32> = s.pot.iter().map(|p| p.1.week as i32).collect();
+    let pb: Vec<Option<i16>> = s.pot.iter().map(|p| p.1.by.map(i16::from)).collect();
     t.execute(
-        "INSERT INTO game.keep_pot (region, ticket, points, week) \
-         SELECT $1, tk, p, DATE '1970-01-01' + w FROM unnest($2::bytea[], $3::int4[], $4::int4[]) AS x(tk, p, w)",
-        &[&region, &pt, &pp, &pw],
+        "INSERT INTO game.keep_pot (region, ticket, points, week, by_level) \
+         SELECT $1, tk, p, DATE '1970-01-01' + w, b \
+         FROM unnest($2::bytea[], $3::int4[], $4::int4[], $5::int2[]) AS x(tk, p, w, b)",
+        &[&region, &pt, &pp, &pw, &pb],
     )?;
     t.execute("DELETE FROM game.keep_slots WHERE region = $1", &[&region])?;
     let si: Vec<&[u8]> = s.slots.iter().map(|p| &p.0[..]).collect();
@@ -924,7 +1022,6 @@ mod tests {
     use super::*;
     use crate::sim::expire_sources;
     use crate::testkit::*;
-    use elements_shared::rules::Rules;
 
     #[test]
     fn link_keys_are_used_once_and_bind_to_one_link() {
@@ -1115,7 +1212,8 @@ mod tests {
         w.run_system(kt).unwrap();
         assert!(w.get::<KeepInfo>(e).is_none());
         let mut k = w.resource_mut::<Keeps>();
-        assert_eq!(k.pot_take(&[2; 32]), Some(20));
+        let f = k.pot_take(&[2; 32]).unwrap();
+        assert_eq!((f.points, f.by), (20, None), "nobody took it");
         assert_eq!(k.pot_take(&[2; 32]), None);
     }
 
@@ -1138,7 +1236,8 @@ mod tests {
         w.run_system_once(tick).unwrap();
         assert!(w.get::<KeepInfo>(e).is_none());
         assert_eq!(w.get::<ElementSource>(e).unwrap().faction, Faction::Fire);
-        assert_eq!(w.resource_mut::<Keeps>().pot_take(&[2; 32]), Some(10));
+        let f = w.resource_mut::<Keeps>().pot_take(&[2; 32]).unwrap();
+        assert_eq!((f.points, f.by), (10, Some(0)), "taken, level unknown");
     }
 
     #[test]
@@ -1153,7 +1252,55 @@ mod tests {
         // faded and worn: 0.2 - 0.3 -> 0
         assert_eq!(strength(&w, ent(&w, 2)), Some(0.0));
         assert_eq!(w.get::<KeepInfo>(ent(&w, 2)).unwrap().wear, 0.3);
-        assert_eq!(w.resource_mut::<Keeps>().pot_take(&[77; 32]), Some(30));
+        let f = w.resource_mut::<Keeps>().pot_take(&[77; 32]).unwrap();
+        assert_eq!((f.points, f.by), (30, None));
+    }
+
+    #[test]
+    fn look_tells_when_it_can_be_taken() {
+        // 0.8 -> 0.2 in 3600 s; taken below 0.8 * 0.5 = 0.4, i.e. after 2400 s.
+        let mut r = rules();
+        (r.claim_strength, r.takeover_below) = (0.8, 0.5);
+        r.takeover_stronger = true;
+        r.progression.enabled = false;
+        let (mut w, e) = with_keep(&r);
+        let l = look(&r, w.get::<ElementSource>(e).unwrap(), 0.0, 0.0);
+        assert_eq!((l.now, l.low_in, l.safe), (1.0, 3600, Some(2400)));
+        assert!((l.mark - 0.5).abs() < 1e-5 && (l.low - 0.25).abs() < 1e-5);
+        // It agrees with the rule a claim is checked by.
+        let exp = w.register_system(expire_sources);
+        let holds = |w: &World| {
+            let s = w.get::<ElementSource>(e).unwrap();
+            s.holds(&r, s.strength, r.claim_strength)
+        };
+        advance(&mut w, 2390.0);
+        w.run_system(exp).unwrap();
+        assert!(holds(&w));
+        assert_eq!(look(&r, w.get(e).unwrap(), 0.0, 0.0).safe, Some(10));
+        advance(&mut w, 20.0);
+        w.run_system(exp).unwrap();
+        assert!(!holds(&w));
+        assert_eq!(look(&r, w.get(e).unwrap(), 0.0, 0.0).safe, Some(0));
+        // A high floor is never taken; the strongest level takes it sooner.
+        let mut high = r.clone();
+        high.keep.floor = 0.5;
+        assert_eq!(look(&high, w.get(e).unwrap(), 0.0, 0.0).safe, None);
+        r.progression.enabled = true;
+        r.progression.bonus_max = 0.15;
+        let mut s = *w.get::<ElementSource>(e).unwrap();
+        s.age = 0.0;
+        assert_eq!(look(&r, &s, 0.0, 0.0).safe, Some(2040));
+        s.sieged = true;
+        r.siege.keep_factor = 4.0;
+        assert_eq!(look(&r, &s, 0.0, 0.0).safe, Some(510));
+    }
+
+    #[test]
+    fn failed_load_leaves_the_stored_ones_alone() {
+        let db = "postgres://nobody@127.0.0.1:1/none?connect_timeout=1";
+        let k = Keeps::new(Some(db.into()), "test".into(), true);
+        assert!(!k.enabled(), "off");
+        assert!(k.tx.is_none(), "nothing is written");
     }
 
     #[test]

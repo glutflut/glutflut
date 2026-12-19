@@ -263,8 +263,8 @@ async function main() {
     toast,
     distM,
     () => progress.baseRadius(),
-    (node) => {
-      const ll = sources.all().find((x) => x.node === node)?.ll ?? nodePos.get(node);
+    (node, at) => {
+      const ll = sources.all().find((x) => x.node === node)?.ll ?? nodePos.get(node) ?? at;
       if (!ll) return;
       player.setFollow(false);
       map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 17) });

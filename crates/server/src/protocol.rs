@@ -98,6 +98,8 @@ pub enum ServerMsg<'a> {
         keep_base: u32,
         keep_per_level: u32,
         keep_gap_m: f32,
+        /// Points a standing one collects per hour.
+        keep_points_h: f32,
         /// Permanent sources can be linked (`[keep] link`).
         keep_link: bool,
         /// Links take keys: at most this many unused per source (0: no keys).
@@ -432,6 +434,14 @@ pub enum ServerMsg<'a> {
         #[ts(optional)]
         node: Option<i64>,
         points: i64,
+        /// Standing: how strong it is and for how long.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        look: Option<crate::keep::KeepLook>,
+        /// Fallen: the level of who took it (0: unknown; absent: nobody).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        by: Option<u8>,
     },
     /// Slot freed without a ticket (or not: once a day).
     Released {
@@ -952,6 +962,7 @@ fn typescript() -> String {
         PowSolution,
         Mine,
         crate::score::StreakView,
+        crate::keep::KeepLook,
         finds::Find,
         HotspotInfo,
         campaign::Goal,

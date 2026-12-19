@@ -6,7 +6,7 @@
 // up when standing next to it. Tickets are redeemed on connect and every few
 // minutes, one at a time (points for standing, or for a fallen source).
 import type * as maplibregl from "maplibre-gl";
-import { t, type Key } from "./i18n";
+import { lang, t, type Key } from "./i18n";
 import { COLORS } from "./geo";
 import type { Faction, Net, ServerMsg } from "./net";
 import type { MottoItem } from "./protocol";
@@ -16,6 +16,7 @@ import { loadJson, saveJson, type StoreKey } from "./store";
 import { ask } from "./ask";
 import { mottoText, setMottos } from "./mottos";
 import { arrivedGift, gifts, showGift } from "./gift";
+import { picture, safeFor, strengthOf, toppedUp, type Seen } from "./keeplook";
 
 const KEY = () => `elements.perm.${region}` as const;
 const REDEEM_EVERY_MS = 10 * 60_000;
@@ -24,8 +25,26 @@ const REDEEM_GAP_MS = 25_000;
 
 /** `link`: the partner's ticket (linked permanent sources, server `[keep] link`).
  * `far`: the partner in another region of this server (only this device knows it).
- * `keys`: unused link keys to this source (server `[keep] link_keys`). */
-type Stored = { ticket: string; node: number; ll?: [number, number]; link?: string; far?: FarEnd; keys?: string[] };
+ * `keys`: unused link keys to this source (server `[keep] link_keys`).
+ * Only here, never sent: `nick` (its name), `since` (placed, ms), `got`
+ * (points it brought), `seen` (the server's last word on its strength). */
+type Stored = {
+  ticket: string;
+  node: number;
+  ll?: [number, number];
+  link?: string;
+  far?: FarEnd;
+  keys?: string[];
+  nick?: string;
+  since?: number;
+  got?: number;
+  seen?: Seen;
+};
+/** A fallen source until its owner has read it; `by`: the taker's level (0: unknown; none: nobody took it). */
+type Gone = { name: string; side: Faction; by?: number; since?: number; at: number };
+const GONE_KEY = () => `elements.keepgone.${region}` as const;
+const GONE_MAX = 3;
+const NICK_MAX = 24;
 /** The far end of a link: its region, its ticket (the key), where it is and the region's name. */
 type FarEnd = { region: string; key: string; ll?: [number, number]; name?: string };
 
@@ -141,7 +160,7 @@ export function setupPerm(
   /** The server's claim radius (rules, from the welcome). */
   radiusM: () => number,
   /** Show a source on the map (after placing, or from the list). */
-  focus: (node: number) => void,
+  focus: (node: number, at?: [number, number]) => void,
   /** The player's level (1 without levels). */
   level: () => number,
   /** The player's badges (some tag lines need one). */
@@ -158,11 +177,17 @@ export function setupPerm(
   let base = 1;
   let perLevel = 0;
   let gap = 60;
+  let perHour = 0;
+  let gone = (loadJson<Gone[]>(GONE_KEY()) ?? []).filter((g) => g?.name);
+  /** The source whose page is open in the sheet (its ticket). */
+  let opened: string | null = null;
   let faction: Faction | null = null;
   let mine = load();
   let action: { node: number; kind: "place" | "move" | "topup"; ticket?: string } | null = null;
   let redeemTimers: number[] = [];
   let redeemEvery = 0;
+  /** Tickets asked about in this round and not answered yet. */
+  let asked = new Set<string>();
   /** The ticket of a move in flight (its source goes when the new one comes). */
   let moving: string | null = null;
   let lastSources: PermSrc[] = [];
@@ -281,23 +306,29 @@ export function setupPerm(
 
   function redeemAll() {
     redeemTimers.forEach(clearTimeout);
-    redeemTimers = mine.map((m, i) => window.setTimeout(() => net.send({ t: "redeem", ticket: m.ticket }), i * REDEEM_GAP_MS));
+    asked = new Set(mine.map((m) => m.ticket));
+    const all = [...asked];
+    const redeem = (ticket: string, i: number) => window.setTimeout(() => asked.has(ticket) && net.send({ t: "redeem", ticket }), i * REDEEM_GAP_MS);
+    // A second round for those without an answer (asked again too soon, e.g. after a reload).
+    redeemTimers = [...all, ...all].map(redeem);
   }
 
-  /** Strength of an own source (0..1) if its tile is loaded. */
-  function strength(m: Stored): number | null {
-    const s = lastSources.find((x) => x.node === m.node && x.kind === "keep");
-    return s ? Math.min(1, Math.max(0, (s.until - Date.now()) / (s.full * 1000))) : null;
+  /** Ask about one soon (just placed or topped up), once the server takes it again. */
+  function redeemSoon(ticket: string) {
+    redeemTimers.push(window.setTimeout(() => net.send({ t: "redeem", ticket }), REDEEM_GAP_MS));
   }
+
+  /** Strength of an own source (0..1), once the server has told it. */
+  const strength = (m: Stored): number | null => (m.seen ? strengthOf(m.seen) : null);
 
   function where(m: Stored): [number, number] | undefined {
     return lastSources.find((x) => x.node === m.node)?.ll ?? m.ll;
   }
 
   /** An own source's name here ("Glut 2"): by when it was placed, not by rank. */
-  const label = (m: Stored) => `${name("one")} ${mine.indexOf(m) + 1}`;
+  const label = (m: Stored) => m.nick || `${name("one")} ${mine.indexOf(m) + 1}`;
   /** Where `m`'s link goes: an own source here, or one in another city (its name and number there). */
-  function partner(m: Stored): { here: Stored } | { region: string; city: string; n: number; ll?: [number, number] } | null {
+  function partner(m: Stored): { here: Stored } | { region: string; city: string; n: number; nick?: string; ll?: [number, number] } | null {
     if (m.link) {
       const p = mine.find((x) => x.ticket === m.link);
       return p ? { here: p } : null;
@@ -305,10 +336,10 @@ export function setupPerm(
     if (!m.far) return null;
     const there = elsewhere().get(m.far.region) ?? [];
     const i = there.findIndex((x) => x.ticket === m.far!.key);
-    return { region: m.far.region, city: m.far.name ?? m.far.region, n: i + 1, ll: m.far.ll };
+    return { region: m.far.region, city: m.far.name ?? m.far.region, n: i + 1, nick: there[i]?.nick, ll: m.far.ll };
   }
   const partnerName = (p: NonNullable<ReturnType<typeof partner>>) =>
-    "here" in p ? label(p.here) : p.n > 0 ? `${p.city} · ${name("one")} ${p.n}` : p.city;
+    "here" in p ? label(p.here) : p.n > 0 ? `${p.city} · ${p.nick || `${name("one")} ${p.n}`}` : p.city;
 
   /** Own sources, weakest first (unknown strength last). */
   function ranked() {
@@ -317,9 +348,10 @@ export function setupPerm(
       .sort((a, b) => (a.s ?? 2) - (b.s ?? 2));
   }
 
+  const dist = (d: number) => (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toLocaleString(lang, { maximumFractionDigits: 1 })} km`);
   function line(r: { s: number | null; d: number | null }) {
     const parts = [];
-    if (r.d !== null) parts.push(t("perm.dist", { m: r.d < 1000 ? Math.round(r.d) : `${(r.d / 1000).toFixed(1)} k` }));
+    if (r.d !== null) parts.push(dist(r.d));
     if (r.s !== null) parts.push(t("perm.strength", { p: Math.round(r.s * 100) }));
     return parts.join(" · ");
   }
@@ -333,7 +365,7 @@ export function setupPerm(
       ...ranked().map((r, i) => {
         const b = document.createElement("button");
         b.className = i === 0 ? "weakest" : "";
-        b.textContent = `${name("one")} ${i + 1}` + (line(r) ? ` · ${line(r)}` : "") + (i === 0 ? ` · ${t("perm.weakest")}` : "");
+        b.textContent = label(r.m) + (line(r) ? ` · ${line(r)}` : "") + (i === 0 ? ` · ${t("perm.weakest")}` : "");
         b.onclick = () => {
           box.hidden = true;
           moving = r.m.ticket;
@@ -378,7 +410,7 @@ export function setupPerm(
           if (!there || r.url) continue;
           there.forEach((b, i) => {
             const btn = document.createElement("button");
-            btn.textContent = `${r.name} · ${name("one")} ${i + 1}`;
+            btn.textContent = `${r.name} · ${b.nick || `${name("one")} ${i + 1}`}`;
             // Linked to another city: picking it moves that link here.
             if (b.far && !b.link) btn.textContent += ` · ${t("perm.linked.to", { city: b.far.name ?? b.far.region })}`;
             else if (b.link) btn.textContent += ` · ${t("perm.linked")}`;
@@ -487,38 +519,173 @@ export function setupPerm(
     card.hidden = false;
   }
 
-  // The list in the player sheet: tap one to see it on the map.
-  function drawList() {
-    const el = $("my-keeps");
-    el.hidden = !on || (!mine.length && !used);
-    if (el.hidden) return;
-    el.querySelector("h3")!.textContent = t(`perm.mine.${faction ?? "fire"}` as Key, { n: Math.max(used, mine.length), max: max() });
-    el.querySelector("ul")!.replaceChildren(
-      ...ranked().map((r) => {
-        const li = document.createElement("li");
-        const b = document.createElement("button");
-        b.textContent = label(r.m) + (line(r) ? ` · ${line(r)}` : "") + (linkOn ? keyText(r.m) : "");
-        b.onclick = () => {
-          ($("board-close") as HTMLButtonElement).click();
-          focus(r.m.node);
-        };
-        li.append(b);
-        const pb = linkOn ? partnerButton(r.m, () => ($("board-close") as HTMLButtonElement).click()) : null;
-        if (pb) li.append(" ", pb);
-        // Linked permanent sources: link with another own one, or unlink.
-        if (linkOn && (mine.length >= 2 || elsewhere().size || gifts().length || r.m.link || r.m.far)) li.append(" ", linkButton(r.m));
-        if (linkOn) li.append(" ", giftButton(r.m));
-        // A tag line from level 2 (without levels: always); the city's for everyone.
-        if (mottoOpen()) {
-          const lab = document.createElement("label");
-          lab.className = "motto-row";
-          lab.append(t("perm.motto"), " ", mottoPicker(r.m));
-          li.append(lab);
-        }
-        return li;
+  const el = (tag: string, cls: string, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const button = (cls: string, text: string, go: () => void) => {
+    const b = el("button", cls, text) as HTMLButtonElement;
+    b.type = "button";
+    b.onclick = go;
+    return b;
+  };
+  const day = (ms: number) => new Date(ms).toLocaleDateString(lang, { day: "numeric", month: "numeric" });
+  const closeSheet = () => ($("board-close") as HTMLButtonElement).click();
+
+  /** In a ring of the other side: from the map where loaded, else as last heard. */
+  const inRing = (m: Stored) => (lastSources.some((s) => s.node === m.node) ? sieged.has(m.node) : !!m.seen?.sieged);
+
+  /** How long it is safe, in words, and whether it can be taken now. */
+  function safety(m: Stored): { text: string; weak: boolean } {
+    if (!m.seen) return { text: t("perm.asking"), weak: false };
+    const s = safeFor(m.seen);
+    if (s === null) return { text: t("perm.safe.ever"), weak: false };
+    if (s <= 0) return { text: name("open"), weak: true };
+    const text = s < 5400 ? t("perm.safe.min", { n: Math.ceil(s / 60) }) : t("perm.safe.h", { n: Math.round(s / 3600) });
+    return { text, weak: false };
+  }
+
+  /** The strength bar, with a mark where it can be taken. */
+  function bar(m: Stored): HTMLElement {
+    const box = el("span", "keep-bar");
+    const fill = el("i", "");
+    fill.style.width = `${Math.round((strength(m) ?? 0) * 100)}%`;
+    box.append(fill);
+    if (m.seen && m.seen.safe !== undefined) {
+      const mark = el("b", "");
+      mark.style.left = `${Math.round(m.seen.mark * 100)}%`;
+      box.append(mark);
+    }
+    return box;
+  }
+
+  const percent = (m: Stored) => {
+    const s = strength(m);
+    return s === null ? "" : t("perm.strength", { p: Math.round(s * 100) });
+  };
+
+  /** One source in the list: a tap opens its page. */
+  function cardOf({ m, d }: { m: Stored; d: number | null }): HTMLElement {
+    const safe = safety(m);
+    const ring = inRing(m);
+    const b = button(`keep-card${safe.weak || ring ? " weak" : ""}`, "", () => openPage(m.ticket));
+    const head = el("span", "keep-head");
+    head.append(el("span", "keep-name", label(m)), el("span", "keep-pct", percent(m)));
+    const motto = chosen.get(m.node) ?? shownMotto.get(m.node);
+    const p = linkOn ? partner(m) : null;
+    const sub = [motto ? `„${mottoText(motto)}“` : "", p ? `↔ ${partnerName(p)}` : ""].filter(Boolean).join(" · ");
+    const foot = el("span", "keep-foot");
+    foot.append(el("span", "keep-safe", ring ? `${t("perm.ring")} · ${safe.text}` : safe.text), el("span", "keep-dist", d === null ? "" : dist(d)));
+    const body = el("span", "keep-body");
+    body.append(head, ...(sub ? [el("span", "keep-sub", sub)] : []), bar(m), foot);
+    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak), body);
+    return b;
+  }
+
+  const takenText = (g: Gone) =>
+    g.by === undefined ? t(`perm.fallen.${g.side}` as Key) : g.by > 0 ? t(`perm.taken.${g.side}` as Key, { n: g.by }) : t(`perm.taken.any.${g.side}` as Key);
+
+  /** A fallen one, until read. */
+  function goneCard(g: Gone): HTMLElement {
+    const li = el("div", "keep-card gone");
+    const body = el("span", "keep-body");
+    const head = el("span", "keep-head");
+    head.append(el("span", "keep-name", g.name), el("span", "keep-dist", g.since ? `${day(g.since)} – ${day(g.at)}` : ""));
+    body.append(
+      head,
+      el("span", "keep-sub", takenText(g)),
+      button("keep-ok", t("perm.gone.ok"), () => {
+        gone = gone.filter((x) => x !== g);
+        saveJson(GONE_KEY(), gone.length ? gone : null);
+        drawList();
       }),
     );
+    li.append(picture(g.side, 1, false), body);
+    return li;
   }
+
+  function openPage(ticket: string | null) {
+    opened = ticket;
+    drawList();
+    $("board").scrollTop = 0;
+  }
+
+  /** The page of one source: name, strength, and what can be done with it. */
+  function page(m: Stored): HTMLElement[] {
+    const safe = safety(m);
+    const ring = inRing(m);
+    const back = button("keep-back", `‹ ${t(`perm.title.${faction ?? "fire"}` as Key)}`, () => openPage(null));
+    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak);
+    pic.classList.add("big");
+    const nick = document.createElement("input");
+    nick.className = "keep-nick";
+    nick.maxLength = NICK_MAX;
+    nick.value = m.nick ?? "";
+    nick.placeholder = `${name("one")} ${mine.indexOf(m) + 1} ✎`;
+    nick.setAttribute("aria-label", t("perm.nick"));
+    nick.autocomplete = "off";
+    nick.enterKeyHint = "done";
+    nick.onkeydown = (e) => {
+      if (e.key === "Enter") nick.blur();
+    };
+    nick.onchange = () => {
+      const v = nick.value.trim().slice(0, NICK_MAX);
+      if (v) m.nick = v;
+      else delete m.nick;
+      save(mine);
+    };
+    const foot = el("div", `keep-foot${safe.weak || ring ? " weak" : ""}`);
+    foot.append(el("span", "keep-pct", percent(m)), el("span", "keep-safe", ring ? `${t("perm.ring")} · ${safe.text}` : safe.text));
+    const acts = el("div", "keep-acts");
+    const p = linkOn ? partnerButton(m, closeSheet) : null;
+    acts.append(
+      button("", t("perm.map"), () => {
+        closeSheet();
+        focus(m.node, where(m));
+      }),
+      ...(p ? [p] : []),
+    );
+    // Linked permanent sources: link with another own one, or unlink.
+    if (linkOn && (mine.length >= 2 || elsewhere().size || gifts().length || m.link || m.far)) {
+      const lb = linkButton(m);
+      if (!m.link && !m.far) lb.textContent += keyText(m);
+      acts.append(lb);
+    }
+    if (linkOn) acts.append(giftButton(m));
+    const out = [back, pic, nick, el("p", "keep-hint", t("perm.nick.note")), bar(m), foot, acts];
+    // A tag line from level 2 (without levels: always); the city's for everyone.
+    if (mottoOpen()) {
+      const lab = el("label", "motto-row", t("perm.motto"));
+      lab.append(" ", mottoPicker(m));
+      out.push(lab);
+    }
+    const facts = [m.since ? t("perm.since", { d: day(m.since) }) : "", m.got ? t("perm.got", { n: m.got }) : ""].filter(Boolean).join(" · ");
+    if (facts) out.push(el("p", "keep-facts", facts));
+    return out;
+  }
+
+  // The own sources in the player sheet: a card each (weakest first), or the
+  // page of one.
+  function drawList() {
+    const box = $("my-keeps");
+    box.hidden = !on || (!mine.length && !used && !gone.length);
+    box.style.setProperty("--side", `var(--${faction ?? "fire"})`);
+    const m = box.hidden ? undefined : mine.find((x) => x.ticket === opened);
+    if (!m) opened = null;
+    // Not under someone's fingers: again once they are done.
+    const busy = document.activeElement;
+    if (m && busy instanceof HTMLElement && box.contains(busy) && busy.matches("input, select")) {
+      busy.addEventListener("blur", () => setTimeout(drawList), { once: true });
+      return;
+    }
+    $("pane-me").classList.toggle("keep-open", !!m);
+    if (box.hidden) return;
+    if (m) return box.replaceChildren(...page(m));
+    const n = Math.max(used, mine.length);
+    const free = max() - n;
+    const head = el("h3", "", t(`perm.mine.${faction ?? "fire"}` as Key, { n, max: max() }));
+    const rate = mine.length && perHour > 0 ? [el("p", "keep-hint", t("perm.rate", { n: Math.round(perHour * mine.length) }))] : [];
+    box.replaceChildren(head, ...rate, ...gone.map(goneCard), ...ranked().map(cardOf), ...(free > 0 ? [el("p", "keep-slot", t("perm.slot", { n: free }))] : []));
+  }
+  // Opening the sheet: the list, as of now.
+  $("me").addEventListener("click", () => openPage(null));
 
   btn.onclick = () => {
     if (!action) return;
@@ -528,12 +695,12 @@ export function setupPerm(
   };
 
   function forget(ticket: string) {
-    const gone = mine.find((m) => m.ticket === ticket);
-    if (gone) shownMotto.delete(gone.node);
+    const old = mine.find((m) => m.ticket === ticket);
+    if (old) shownMotto.delete(old.node);
     mine = mine.filter((m) => m.ticket !== ticket);
     // Its partner is on its own again.
     for (const m of mine) if (m.link === ticket) delete m.link;
-    if (gone?.far) setFarThere(gone.far.region, gone.far.key, null);
+    if (old?.far) setFarThere(old.far.region, old.far.key, null);
     save(mine);
     drawLinks();
   }
@@ -568,7 +735,7 @@ export function setupPerm(
     },
     drawList,
     onWelcome(
-      m: { keep?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; levels?: boolean },
+      m: { keep?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; levels?: boolean },
       f: Faction,
     ) {
       mottos = m.mottos ?? [];
@@ -579,6 +746,7 @@ export function setupPerm(
       base = m.keep_base ?? 1;
       perLevel = m.keep_per_level ?? 0;
       gap = m.keep_gap_m ?? 60;
+      perHour = m.keep_points_h ?? 0;
       linkOn = !!m.keep_link;
       linkKeys = m.keep_link_keys ?? 0;
       faction = f;
@@ -604,18 +772,22 @@ export function setupPerm(
           const carried = from === undefined ? "" : (shownMotto.get(from) ?? "");
           if (moved) forget(moved);
           else used++;
-          const placed: Stored = { ticket: m.ticket, node: m.node, ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}) };
+          const placed: Stored = { ticket: m.ticket, node: m.node, since: Date.now(), ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}) };
           mine.push(placed);
           save(mine);
+          redeemSoon(placed.ticket);
           if (carried) shownMotto.set(m.node, carried);
           toast(name(moved ? "moved" : "placed"), 6000);
           focus(m.node);
           if (!carried) offerMotto(placed);
         } else if (m.ok && m.topup) {
           const own = mine.find((x) => x.node === m.node);
-          if (own && m.keys?.length) {
-            own.keys = [...keysOf(own), ...m.keys];
+          if (own) {
+            if (m.keys?.length) own.keys = [...keysOf(own), ...m.keys];
+            const full = lastSources.find((s) => s.node === m.node)?.full;
+            if (own.seen && full) own.seen = toppedUp(own.seen, full);
             save(mine);
+            redeemSoon(own.ticket);
           }
           toast(name("topped") + (m.keys?.length ? `. ${t("perm.key.new")}` : ""), m.keys?.length ? 7000 : undefined);
         } else if (m.reason === "slot") {
@@ -632,16 +804,24 @@ export function setupPerm(
           toast(t((why[m.reason ?? ""] ?? "perm.failed") as Key, { m: gap }));
         }
       } else if (m.t === "kept") {
+        asked.delete(m.ticket);
         const own = mine.find((x) => x.ticket === m.ticket);
         if (m.state === "standing") {
-          if (own && m.node !== undefined && own.node !== m.node) {
-            own.node = m.node;
+          if (own) {
+            if (m.node !== undefined) own.node = m.node;
+            if (m.look) own.seen = { ...m.look, at: Date.now() };
+            if (m.points > 0) own.got = (own.got ?? 0) + m.points;
             save(mine);
           }
           if (m.points > 0) toast(name("points") + plus(m.points), 5000);
         } else {
-          if (m.state === "fallen") toast(name("fallen") + plus(m.points), 7000);
+          const g: Gone = { name: own ? label(own) : name("one"), side: faction ?? "fire", by: m.by, since: own?.since, at: Date.now() };
+          if (m.state === "fallen") toast(takenText(g) + plus(m.points), 7000);
           if (own) {
+            if (m.state === "fallen") {
+              gone = [g, ...gone].slice(0, GONE_MAX);
+              saveJson(GONE_KEY(), gone);
+            }
             forget(m.ticket);
             used = Math.max(0, used - 1);
           }

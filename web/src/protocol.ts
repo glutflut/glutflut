@@ -10,7 +10,7 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "busy" }
   | { "t": "recover", ok: boolean, reason: "unknown" | "wait", }
   | { "t": "pow", c: string, bits: number, }
-  | { "t": "welcome", token: string, faction: Faction, sim: boolean, levels: boolean, abilities: boolean, reach_m: number, supply: boolean, anchor_gap_m: number, reinforce: boolean, keep: boolean, keep_used: number, keep_base: number, keep_per_level: number, keep_gap_m: number, keep_link: boolean, keep_link_keys: number, mottos: Array<MottoItem>, hotspot_m: number, version: string, invite: string, invite_points: number, watch: boolean, indoor: boolean, codes: boolean, claim_m: number, fool: boolean, }
+  | { "t": "welcome", token: string, faction: Faction, sim: boolean, levels: boolean, abilities: boolean, reach_m: number, supply: boolean, anchor_gap_m: number, reinforce: boolean, keep: boolean, keep_used: number, keep_base: number, keep_per_level: number, keep_gap_m: number, keep_points_h: number, keep_link: boolean, keep_link_keys: number, mottos: Array<MottoItem>, hotspot_m: number, version: string, invite: string, invite_points: number, watch: boolean, indoor: boolean, codes: boolean, claim_m: number, fool: boolean, }
   | { "t": "state", nodes: Array<[number, number, number]>, }
   | { "t": "overview", tiles: Array<[number, number, number, number, number, number]>, full: boolean, }
   | { "t": "totals", fire: number, water: number, front: number, }
@@ -57,7 +57,7 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "sources", items: Array<SourceRow>, }
   | { "t": "sourcesdiff", set: Array<SourceRow>, gone: Array<number>, }
   | { "t": "keep", node: number, ok: boolean, reason?: string, ticket?: string, topup: boolean, wait: number, keys?: Array<string>, }
-  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, }
+  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, look?: KeepLook, by?: number, }
   | { "t": "released", ok: boolean, }
   | { "t": "motto", node: number, ok: boolean, reason?: string, }
   | { "t": "peek", via: string, node?: number, reason?: "linked" | "nokey" | "gone" | "linkfar" | "linkdown" | "asleep", lon?: number, lat?: number, }
@@ -153,6 +153,12 @@ export type Mine = { name: string, xp: number, level: number, next: number | nul
  * The streak as the app shows it.
  */
 export type StreakView = { weeks: number, days: number, need: number, spare: number, counts: boolean, };
+
+/**
+ * An own source as its owner sees it (`kept`): shares of its full strength,
+ * and how long it lasts from now at today's pace.
+ */
+export type KeepLook = { now: number, low: number, low_in: number, mark: number, safe?: number, sieged: boolean, };
 
 export type FindItem = { id: number, c: string, name: string, lat: number, lon: number, text?: Record<string, string>, };
 
