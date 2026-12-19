@@ -894,6 +894,26 @@ impl Scores {
             return 0;
         }
         r.points_hour += points;
+        self.credit(slot, points, true)
+    }
+
+    /// Points a permanent source collected earlier (hours or days ago): no
+    /// caps, as they came in slowly, and not for the running chapter.
+    pub fn pay_out(&mut self, slot: u32, points: i64) -> i64 {
+        if points <= 0 {
+            return 0;
+        }
+        self.touch(slot);
+        self.credit(slot, points, false)
+    }
+
+    /// Book points; `chapter`: they also count for a chapter's points goal.
+    fn credit(&mut self, slot: u32, points: i64, chapter: bool) -> i64 {
+        let day = self.today;
+        let now = crate::analytics::now_s();
+        let Some(r) = self.get_mut(slot) else {
+            return 0;
+        };
         let shadow = r.shadow_until > now;
         r.today += points;
         r.total += points;
@@ -908,7 +928,9 @@ impl Scores {
         let f = r.faction.index();
         if !shadow {
             self.fac[f].1 += points;
-            self.earned[f] += points;
+            if chapter {
+                self.earned[f] += points;
+            }
             self.fac_dirty = true;
         }
         self.changed.push(slot);
@@ -2300,6 +2322,20 @@ mod tests {
         let r = s.get(a).unwrap();
         assert!(r.badges.contains("presence-1") && r.badges.contains("presence-3"));
         assert_eq!(s.presence(a), 3);
+    }
+
+    #[test]
+    fn payouts_skip_the_chapter_and_the_hour_cap() {
+        let mut s = scores();
+        let a = s.create("a", Faction::Water);
+        let w = Faction::Water.index();
+        assert_eq!(s.pay_out(a, 1600), 1600, "more than an hour's cap");
+        assert_eq!(s.earned[w], 0, "not for the chapter");
+        assert_eq!(s.mine(a).unwrap().today, 1600, "the player has them");
+        assert_eq!(s.fac[w].1, 1600, "the side too");
+        assert_eq!(s.award(a, 1000), 1000, "playing still counts in full");
+        assert_eq!(s.earned[w], 1000);
+        assert_eq!(s.pay_out(a, 0), 0);
     }
 
     #[test]

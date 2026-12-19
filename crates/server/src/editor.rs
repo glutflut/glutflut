@@ -56,6 +56,10 @@ pub struct Stored {
     pub goal: String,
     pub target: i32,
     pub published: bool,
+    /// The better side's progress (written every few seconds).
+    pub best: i64,
+    /// A side got to the target.
+    pub reached: bool,
 }
 
 /// What may be written, after the checks.
@@ -191,15 +195,23 @@ pub fn check(
     };
     let started = old.is_some_and(|o| o.published && o.starts <= now);
     if started {
-        // Running or over: only the texts.
+        // Running or over: only the texts, and the target while no side is there.
         let o = old.unwrap();
         if o.campaign != c.campaign
             || o.starts != c.starts
             || o.ends != c.ends
             || o.goal != c.goal
-            || o.target != c.target
+            || (o.target != c.target && o.ends <= now)
         {
-            return Err("started: only titles and texts can change");
+            return Err("started: only titles, texts and the target can change");
+        }
+        if o.target != c.target {
+            if o.reached {
+                return Err("target: a side has reached it already");
+            }
+            if i64::from(c.target) <= o.best {
+                return Err("target: above what the sides have now");
+            }
         }
     } else if c.starts < now - 300.0 {
         return Err("starts in the past");
@@ -252,7 +264,10 @@ pub(super) fn bad(msg: &str) -> Response {
 fn stored(c: &mut postgres::Client, region: &str) -> Result<Vec<Stored>, postgres::Error> {
     Ok(c.query(
         "SELECT key, campaign, extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, \
-         goal, target, status = 'published' FROM game.chapters WHERE region = $1 AND kind IS NULL",
+         goal, target, status = 'published', \
+         coalesce((SELECT max(value) FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key), 0), \
+         EXISTS (SELECT 1 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.reached_at IS NOT NULL) \
+         FROM game.chapters ch WHERE region = $1 AND kind IS NULL",
         &[&region],
     )?
     .iter()
@@ -264,6 +279,8 @@ fn stored(c: &mut postgres::Client, region: &str) -> Result<Vec<Stored>, postgre
         goal: r.get(4),
         target: r.get(5),
         published: r.get(6),
+        best: r.get(7),
+        reached: r.get(8),
     })
     .collect())
 }
@@ -562,6 +579,8 @@ mod tests {
             goal: "claims".into(),
             target: 300,
             published,
+            best: 0,
+            reached: false,
         }
     }
 
@@ -631,18 +650,38 @@ mod tests {
     }
 
     #[test]
-    fn a_running_chapter_only_changes_its_texts() {
+    fn a_running_chapter_changes_its_texts_and_target() {
         let now = 1_000_000.0;
-        let others = [stored("advent-2026-1", now - 3600.0, now + 3600.0, true)];
+        let mut others = [stored("advent-2026-1", now - 3600.0, now + 3600.0, true)];
         let mut c = input(Some("advent-2026-1"), now - 3600.0, now + 3600.0);
         assert!(
             check(&c, now, &others, "de").is_ok(),
             "same values, new texts"
         );
         c.target = 500;
+        others[0].best = 499;
+        assert!(check(&c, now, &others, "de").is_ok(), "a new target");
+        others[0].best = 500;
         assert_eq!(
             check(&c, now, &others, "de"),
-            Err("started: only titles and texts can change")
+            Err("target: above what the sides have now")
+        );
+        others[0].best = 100;
+        others[0].reached = true;
+        assert_eq!(
+            check(&c, now, &others, "de"),
+            Err("target: a side has reached it already")
+        );
+        others[0].reached = false;
+        assert_eq!(
+            check(&c, now + 7200.0, &others, "de"),
+            Err("started: only titles, texts and the target can change"),
+            "over"
+        );
+        c.goal = "finds".into();
+        assert_eq!(
+            check(&c, now, &others, "de"),
+            Err("started: only titles, texts and the target can change")
         );
     }
 }

@@ -8,6 +8,12 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Fix: points a permanent source collected earlier (10 an hour, paid out at once
+  when its owner opens the game) no longer count for a running "points" chapter,
+  and no longer use up the hourly cap; what exceeded the cap was lost. They still
+  count for the player and the side. The app's note says what they are for.
+- Editor: the target of a running chapter can change while no side has reached
+  it (above what both have now). The server takes it over within 5 minutes.
 - Dashboard: the tile for short visits names the playing time set with
   `ELEMENTS_ESTABLISH_S` instead of a fixed 10 minutes.
 - Ratings of the same person in different hours count each time, also where

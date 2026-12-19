@@ -408,11 +408,7 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
         game.keeps.clear_slot_if(&player, &h2);
         ("gone", None, 0)
     };
-    let points = if pts > 0 {
-        game.scores.award(slot, pts)
-    } else {
-        0
-    };
+    let points = game.scores.pay_out(slot, pts);
     send(
         out,
         &ServerMsg::Kept {
