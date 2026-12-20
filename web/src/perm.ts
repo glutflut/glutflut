@@ -16,6 +16,8 @@ import { loadJson, saveJson, type StoreKey } from "./store";
 import { ask } from "./ask";
 import { mottoText, setMottos } from "./mottos";
 import { arrivedGift, gifts, showGift } from "./gift";
+import { isAdult, onAdult } from "./consent";
+import { isPic, shrink } from "./keeppic";
 import { emblem, partOf, partsOf, setKit, signSvg, SLOTS, theKit, tintOf, unlocked, withPart, type Slot } from "./looks";
 import { picture, safeFor, strengthOf, toppedUp, type Seen } from "./keeplook";
 
@@ -30,7 +32,8 @@ const REDEEM_GAP_MS = 25_000;
  * Only here, never sent: `nick` (its name), `since` (placed, ms), `got`
  * (points it brought), `seen` (the server's last word on its strength),
  * `look` (how it looks, as last seen on the map or chosen), `crest` and
- * `emblem` (the find whose emblem it carries: the crest, the name). */
+ * `emblem` (the find whose emblem it carries: the crest, the name), `pic` (an own
+ * image; leaves the device only when sent in: `picSent`, `picState`). */
 type Stored = {
   ticket: string;
   node: number;
@@ -45,6 +48,9 @@ type Stored = {
   look?: number;
   crest?: number;
   emblem?: string;
+  pic?: string;
+  picSent?: number;
+  picState?: "pending" | "approved" | "refused";
 };
 /** A fallen source until its owner has read it; `by`: the taker's level (0: unknown; none: nobody took it). */
 type Gone = { name: string; side: Faction; by?: number; since?: number; at: number; emblem?: string };
@@ -148,7 +154,7 @@ export type PermSrc = {
   crest?: number;
 };
 
-export type PermMsg = Extract<ServerMsg, { t: "keep" | "kept" | "released" | "motto" | "look" | "link" | "gift" }>;
+export type PermMsg = Extract<ServerMsg, { t: "keep" | "kept" | "released" | "motto" | "look" | "image" | "link" | "gift" }>;
 
 /** An own linked permanent source in this city, with where its partner is. */
 export type Link = {
@@ -219,6 +225,8 @@ export function setupPerm(
 
   /** A look just chosen, until the source list shows it; `was`: before, if the server says no. */
   const choosing = new Map<number, { look: number; was: number }>();
+  /** Own images are on (server `[keep] images`). */
+  let pics = false;
   /** The look picker is open on the page of a source. */
   let looksOpen = false;
 
@@ -563,6 +571,54 @@ export function setupPerm(
     return box;
   }
 
+  /** The image of a source: only here until it is sent in (from 16) and approved. */
+  function picPart(m: Stored): HTMLElement {
+    const box = el("div", "keep-pic-own");
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/*";
+    file.hidden = true;
+    file.onchange = async () => {
+      const url = file.files?.[0] && (await shrink(file.files[0]));
+      if (!url) return toast(t("perm.pic.bad"), 6000);
+      takeBack(m);
+      m.pic = url;
+      save(mine);
+      drawList();
+    };
+    const row = el("div", "keep-acts");
+    row.append(button("", t(m.pic ? "perm.pic.other" : "perm.pic.choose"), () => file.click()));
+    if (m.pic)
+      row.append(
+        button("", t("perm.pic.remove"), () => {
+          takeBack(m);
+          delete m.pic;
+          save(mine);
+          drawList();
+        }),
+      );
+    box.append(file, row);
+    if (!m.pic) return box;
+    box.append(el("p", "keep-hint", t(m.picState ? `perm.pic.${m.picState}` : "perm.pic.only")));
+    if (m.picState) return box;
+    if (!isAdult()) box.append(el("p", "keep-hint", t("perm.pic.age")));
+    else
+      box.append(
+        button("keep-send", t("perm.pic.send"), async () => {
+          if (!m.pic || !(await ask(t("perm.pic.send.ask")))) return;
+          net.send({ t: "image", node: m.node, ticket: m.ticket, image: m.pic });
+        }),
+      );
+    return box;
+  }
+  /** The server forgets what it has of `m`'s image. */
+  function takeBack(m: Stored) {
+    if (m.picState === "pending" || m.picState === "approved") net.send({ t: "image", node: m.node, ticket: m.ticket });
+    delete m.picSent;
+    delete m.picState;
+  }
+  onAdult(() => drawList());
+
   /** May this player give a tag line now (level 2, or the city's phrases)? */
   const mottoOpen = () => mottos.length > 0 && (!levels || level() >= 2 || mottos.some((x) => x.names && x.side === faction));
 
@@ -640,7 +696,7 @@ export function setupPerm(
     foot.append(el("span", "keep-safe", ring ? `${t("perm.ring")} · ${safe.text}` : safe.text), el("span", "keep-dist", d === null ? "" : dist(d)));
     const body = el("span", "keep-body");
     body.append(head, ...(sub ? [el("span", "keep-sub", sub)] : []), bar(m), foot);
-    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest), body);
+    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest, pics ? m.pic : undefined), body);
     return b;
   }
 
@@ -677,7 +733,7 @@ export function setupPerm(
     const safe = safety(m);
     const ring = inRing(m);
     const back = button("keep-back", `‹ ${t(`perm.title.${faction ?? "fire"}` as Key)}`, () => openPage(null));
-    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest);
+    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest, pics ? m.pic : undefined);
     pic.classList.add("big");
     const nick = document.createElement("input");
     nick.className = "keep-nick";
@@ -723,6 +779,7 @@ export function setupPerm(
     }
     const kit = theKit();
     if (kit) out.push(lookPicker(m, kit));
+    if (pics) out.push(picPart(m));
     const facts = [m.since ? t("perm.since", { d: day(m.since) }) : "", m.got ? t("perm.got", { n: m.got }) : ""].filter(Boolean).join(" · ");
     if (facts) out.push(el("p", "keep-facts", facts));
     return out;
@@ -802,12 +859,13 @@ export function setupPerm(
     },
     drawList,
     onWelcome(
-      m: { keep?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; looks?: LookKit; levels?: boolean },
+      m: { keep?: boolean; images?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; looks?: LookKit; levels?: boolean },
       f: Faction,
     ) {
       mottos = m.mottos ?? [];
       setMottos(mottos);
       setKit(m.looks ?? null);
+      pics = !!m.images;
       levels = !!m.levels;
       on = !!m.keep;
       used = m.keep_used ?? 0;
@@ -838,10 +896,12 @@ export function setupPerm(
           // A move takes the tag line along (the server keeps it on the source).
           const from = moved ? mine.find((x) => x.ticket === moved)?.node : undefined;
           const look = moved ? mine.find((x) => x.ticket === moved)?.look : undefined;
+          const old = moved ? mine.find((x) => x.ticket === moved) : undefined;
+          const picWith = old?.pic ? { pic: old.pic, picSent: old.picSent, picState: old.picState } : {};
           const carried = from === undefined ? "" : (shownMotto.get(from) ?? "");
           if (moved) forget(moved);
           else used++;
-          const placed: Stored = { ticket: m.ticket, node: m.node, since: Date.now(), ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}), ...(look ? { look } : {}) };
+          const placed: Stored = { ticket: m.ticket, node: m.node, since: Date.now(), ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}), ...(look ? { look } : {}), ...picWith };
           mine.push(placed);
           save(mine);
           redeemSoon(placed.ticket);
@@ -881,6 +941,12 @@ export function setupPerm(
             if (m.emblem && m.emblem !== own.emblem) toast(t("perm.emblem.got", { name: m.emblem }), 7000);
             if (m.emblem) own.emblem = m.emblem;
             else delete own.emblem;
+            // Sent in a while ago and not there: refused (and deleted).
+            if (own.picSent && m.image === "none" && Date.now() - own.picSent > 120_000) own.picState = "refused";
+            else if (own.picSent && (m.image === "pending" || m.image === "approved")) {
+              if (m.image === "approved" && own.picState !== "approved") toast(t("perm.pic.approved"), 7000);
+              own.picState = m.image;
+            }
             if (m.look) own.seen = { ...m.look, at: Date.now() };
             if (m.points > 0) own.got = (own.got ?? 0) + m.points;
             save(mine);
@@ -911,6 +977,15 @@ export function setupPerm(
             save(mine);
           }
           toast(t(m.reason === "locked" ? "perm.look.locked" : "perm.failed"));
+        }
+      } else if (m.t === "image") {
+        const own = mine.find((x) => x.node === m.node);
+        if (!m.ok) toast(t(m.reason === "soon" ? "perm.pic.soon" : "perm.failed"));
+        else if (own?.pic && !own.picState) {
+          own.picSent = Date.now();
+          own.picState = "pending";
+          save(mine);
+          toast(t("perm.pic.pending"), 7000);
         }
       } else if (m.t === "gift") {
         if (m.ok && m.key) showGift(region, m.key);
@@ -952,6 +1027,11 @@ export function setupPerm(
         } else toast(t("perm.release.wait"));
       }
       drawList();
+    },
+    /** The own image of the source at `node`, if this device has one. */
+    pic: (node: number) => {
+      const p = pics ? mine.find((m) => m.node === node)?.pic : undefined;
+      return isPic(p) ? p : undefined;
     },
     /** Button state from the position and the sources around. */
     update(me: [number, number] | null, sources: PermSrc[], f: Faction | null) {

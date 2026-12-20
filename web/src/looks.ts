@@ -143,6 +143,7 @@ let kit: LookKit | null = null;
 export const setKit = (k: LookKit | null) => (kit = k);
 export const theKit = () => kit;
 
+const SIDE_COLOR: Record<Faction, string> = { fire: "#e8590c", water: "#1c7ed6" };
 const FIELDS = ["#c92a2a", "#1864ab", "#2b8a3e", "#5f3dc4", "#0b7285", "#862e9c"];
 const SHIELDS = [
   "M0 -7A7 7 0 1 1 0 7A7 7 0 1 1 0 -7Z",
@@ -161,11 +162,16 @@ export function crestSvg(n: number): string {
   return `<g class="crest"><path d="${shield}" fill="${field}" stroke="#ffd43b" stroke-width="1.6"/><g transform="translate(-3.6 -3.6) scale(0.3)">${signSvg(charge, "#ffec99")}</g></g>`;
 }
 
-/** The drawing of a look (inside a viewBox of `0 0 24 34`), with the crest of the find it carries. */
-export function emblem(f: Faction, look: number, crest = 0): string {
+const crestAt = (crest: number, at = "translate(3.5 15) scale(0.9)") => (crest ? `<g transform="${at}">${crestSvg(crest)}</g>` : "");
+
+/** The drawing of a look (inside a viewBox of `0 0 24 34`), with the crest of
+ *  the find it carries; `pic`: its owner's image (a checked URL) instead. */
+export function emblem(f: Faction, look: number, crest = 0, pic?: string): string {
+  if (pic)
+    return `<path d="M8 26L12 33L16 26Z" fill="${SIDE_COLOR[f]}"/><circle cx="12" cy="16" r="12" fill="${SIDE_COLOR[f]}"/><image class="pic" href="${pic}" x="1.6" y="5.6" width="20.8" height="20.8" style="clip-path:circle(50%)"/>${crestAt(crest, "translate(2.5 25) scale(0.68)")}`;
   const key = (slot: Slot) => (kit ? (partsOf(kit, slot)[partOf(look, slot)]?.key ?? "") : "");
   const draw = FORMS[f][key("form")] ?? FORMS[f].classic!;
   const sign = key("sign");
   const badge = SIGNS[sign] ? `<g class="sign"><circle cx="17.6" cy="27.4" r="6.4" fill="${DARK}" stroke="#fff" stroke-width="0.9"/><g transform="translate(13.2 23) scale(0.367)">${signSvg(sign, "#fff")}</g></g>` : "";
-  return draw(tintOf(f, key("tint"))) + badge + (crest ? `<g transform="translate(3.5 15) scale(0.9)">${crestSvg(crest)}</g>` : "");
+  return draw(tintOf(f, key("tint"))) + badge + crestAt(crest);
 }

@@ -273,6 +273,7 @@ async function main() {
     () => progress.mine()?.badges ?? [],
     map,
   );
+  sources.ownPics(perm.pic);
   setupFeedback(toast);
   const news = setupNews((k) => t(k));
   const carry = setupCarry(map, net, sound, () => player.me(), () => faction, (cls, kicker, name, line) => finds.notice(cls, kicker, name, line), () => newcomer);
@@ -435,7 +436,7 @@ async function main() {
     stage: (node, side) => {
       const ll = nodePos.get(node);
       if (!ll) return;
-      const item: SourceItems[number] = [node, side, 540, 540, false, ll[0], ll[1], 0, 0, "", false, null, false, false, 0, 0];
+      const item: SourceItems[number] = [node, side, 540, 540, false, ll[0], ll[1], 0, 0, "", false, null, false, false, 0, null];
       staged.push(item);
       sources.apply([item], [], perm.nodes());
     },
@@ -681,6 +682,7 @@ async function main() {
     released: onKeep,
     motto: onKeep,
     look: onKeep,
+    image: onKeep,
     link: onKeep,
     gift: onKeep,
     found(m) {

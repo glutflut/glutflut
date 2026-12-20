@@ -8,6 +8,8 @@ import * as maplibregl from "maplibre-gl";
 import type { Faction, ServerMsg, SourceKind } from "./net";
 import { COLORS } from "./geo";
 import { mottoText } from "./mottos";
+import { t } from "./i18n";
+import { picUrl, reportPic } from "./keeppic";
 import { emblem } from "./looks";
 
 export type Src = {
@@ -31,12 +33,14 @@ export type Src = {
   look: number;
   /** The emblem of a find it carries (`crestSvg`; 0 none). */
   crest: number;
+  /** Its owner's approved image (`picUrl`). */
+  image: string | null;
 };
 export type SourceItems = Extract<ServerMsg, { t: "sources" }>["items"];
 
 /** A row of `sources`/`sourcesdiff`; `own`: the node of this device's permanent source. */
 function toSrc(
-  [node, faction, left, full, mine, lon, lat, build = 0, ramp = 0, kind = "", nokeep = false, motto = null, sieged = false, linked = false, look = 0, crest = 0]: SourceItems[number],
+  [node, faction, left, full, mine, lon, lat, build = 0, ramp = 0, kind = "", nokeep = false, motto = null, sieged = false, linked = false, look = 0, marks = null]: SourceItems[number],
   own: ReadonlySet<number>,
   now: number,
 ): Src {
@@ -56,12 +60,16 @@ function toSrc(
     sieged,
     linked,
     look,
-    crest,
+    crest: marks?.[0] ?? 0,
+    image: marks?.[1] ?? null,
   };
 }
 
 export const building = (s: Src, now: number) => s.ready > now && s.ramp > 0;
-const srcKey = (s: Src, now: number) => `${s.faction}${s.mine}${building(s, now)}${s.kind}${s.sieged}${s.linked}${s.look}/${s.crest}`;
+/** Images only this device has (own sources), by node. */
+let ownPic: (node: number) => string | undefined = () => undefined;
+const picOf = (s: Src) => (s.mine ? ownPic(s.node) : undefined) ?? picUrl(s.image);
+const srcKey = (s: Src, now: number) => `${s.faction}${s.mine}${building(s, now)}${s.kind}${s.sieged}${s.linked}${s.look}/${s.crest}/${picOf(s) ?? ""}`;
 const ARC_R = 14;
 const ARC_C = 2 * Math.PI * ARC_R;
 
@@ -142,7 +150,7 @@ export function setupSources(map: maplibregl.Map) {
     el.innerHTML =
       // A glow by the life left (draw sets --life); permanent sources get their emblem above.
       `<div class="src-glow"></div>` +
-      (s.kind === "keep" ? keepEmblem(s.faction, s.look, s.crest) : "") +
+      (s.kind === "keep" ? keepEmblem(s.faction, s.look, s.crest, picOf(s)) : "") +
       `<svg viewBox="0 0 40 40" width="40" height="40">` +
       (s.mine ? `<circle cx="20" cy="20" r="18.5" fill="none" stroke="#fff" stroke-width="3"/>` : "") +
       // Linked permanent source: a dotted ring (not with which one).
@@ -156,6 +164,18 @@ export function setupSources(map: maplibregl.Map) {
       centre +
       `</svg>`;
     const marker = new maplibregl.Marker({ element: el }).setLngLat(s.ll).addTo(map);
+    // Someone else's image: a tap reports it.
+    const foreign = s.mine ? null : s.image;
+    if (foreign && picUrl(foreign)) {
+      const b = document.createElement("button");
+      b.className = "pic-report";
+      b.setAttribute("aria-label", t("perm.pic.report.label"));
+      b.onclick = (e) => {
+        e.stopPropagation();
+        void reportPic(foreign);
+      };
+      el.append(b);
+    }
     const glow = el.querySelector<HTMLElement>(".src-glow") ?? undefined;
     return { marker, arc: el.querySelector<SVGCircleElement>(".arc")!, dot: null, secs: null, key: srcKey(s, now), glow };
   }
@@ -208,6 +228,10 @@ export function setupSources(map: maplibregl.Map) {
 
   return {
     all: () => sources,
+    /** Where the images of this device's own sources come from. */
+    ownPics(f: (node: number) => string | undefined) {
+      ownPic = f;
+    },
     draw,
     /** The server's list; `own`: the nodes of this device's permanent sources. */
     set(items: SourceItems, own: ReadonlySet<number>) {
@@ -236,6 +260,6 @@ export function setupSources(map: maplibregl.Map) {
 }
 
 /** Above a permanent source: a flickering flame (Glut) or a faceted crystal (Eis), or its owner's look, with its shadow. */
-function keepEmblem(f: Faction, look: number, crest: number) {
-  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="26" height="37">${emblem(f, look, crest)}</svg></div>`;
+function keepEmblem(f: Faction, look: number, crest: number, pic?: string) {
+  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="26" height="37">${emblem(f, look, crest, pic)}</svg></div>`;
 }

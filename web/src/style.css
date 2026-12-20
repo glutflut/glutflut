@@ -398,6 +398,7 @@ body.watching #gps,
 body.watching #nav-me { display: none; }
 
 .me-marker {
+  pointer-events: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -796,6 +797,10 @@ button, a { touch-action: manipulation; }
 #my-keeps .keep-nick:focus { border-color: var(--line); background: var(--raised); outline: none; }
 #my-keeps .keep-nick:focus::placeholder { opacity: 0.45; }
 #my-keeps .keep-nick + .keep-hint { text-align: center; }
+#my-keeps .keep-pic-own { margin-top: 12px; }
+#my-keeps .keep-pic-own .keep-hint { margin: 8px 0; }
+#my-keeps .keep-send { width: 100%; min-height: 44px; }
+.source .pic-report { position: absolute; left: -2px; bottom: 34px; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
 #my-keeps .keep-emblem-of { text-align: center; font-size: 13.5px; color: #ffd43b; }
 #my-keeps .keep-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 #my-keeps .keep-acts button { min-height: 44px; padding: 8px; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }

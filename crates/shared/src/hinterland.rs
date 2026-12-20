@@ -267,6 +267,9 @@ pub struct Keep {
     /// A source within this of a find its owner has uncovered carries the
     /// find's emblem (one each; goes to who takes the source; 0: off).
     pub emblem_m: f32,
+    /// Owners can give a source an image of their own, seen by others once an
+    /// admin approved it.
+    pub images: bool,
 }
 
 impl Default for Keep {
@@ -302,6 +305,7 @@ impl Default for Keep {
             outlook: true,
             looks: false,
             emblem_m: 0.0,
+            images: false,
         }
     }
 }

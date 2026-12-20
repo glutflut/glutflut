@@ -38,7 +38,7 @@ async function player(faction) {
   const at = (n) => send({ t: "pos", lat: n.lat, lon: n.lon, acc: 5 });
   const claim = async (n) => { at(n); await sleep(300); send({ t: "claim", node: n.id }); return next("claim"); };
   const keep = async (n, ticket) => { send({ t: "keep", node: n.id, ticket }); return next("keep"); };
-  return { ws, seen, finds, send, next, at, claim, keep, token: w.token, crest: (n) => seen.get(n.id)?.[15] };
+  return { ws, seen, finds, send, next, at, claim, keep, token: w.token, crest: (n) => (seen.has(n.id) ? (seen.get(n.id)[15]?.[0] ?? 0) : undefined) };
 }
 
 if (what === "kept") {

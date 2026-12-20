@@ -202,6 +202,9 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         emblem_at(s.0, won, &game.sources, &game.scores, &game.campaign)
     });
     let (t, h1, h2) = crate::keep::new_ticket();
+    if let Some((from, _)) = moving {
+        game.keeps.image_moved(&from, h1);
+    }
     if let Ok((_, mut s)) = game.sources.get_mut(ent) {
         // Still building up: the rest of it, then full from now on.
         let rest = (s.ramp - s.built).max(0.0);
@@ -455,6 +458,7 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
         return;
     }
     let (mut look, mut by, mut emblem) = (None, None, None);
+    let image = game.keeps.image_state(&h1).filter(|_| c.rules.keep.images);
     let (state, node, pts) = if let Some(p) = game.keeps.pot_take(&h1) {
         game.keeps.clear_slot_if(&player, &h2);
         by = p.by;
@@ -487,6 +491,7 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
             points,
             look,
             emblem,
+            image,
             by,
         },
     );
@@ -628,4 +633,34 @@ pub(super) fn motto(
         }
     }
     reply(false, Some("notyours"));
+}
+
+/// An image for an own permanent source (its ticket), to be approved before
+/// others see it; none: remove it.
+pub(super) fn image(
+    game: &mut Game,
+    c: &Ctx,
+    conn: u64,
+    node: i64,
+    ticket: &str,
+    image: Option<String>,
+) {
+    let Some((_, out)) = game.clients.0.get(&conn) else {
+        return;
+    };
+    let reply = |ok: bool, reason: Option<&'static str>| {
+        send(out, &ServerMsg::Image { node, ok, reason });
+    };
+    if !game.keeps.enabled() || (!c.rules.keep.images && image.is_some()) {
+        return reply(false, Some("off"));
+    }
+    let keep = owned(game, node, ticket).and_then(|e| Some(game.keep_info.get(e).ok()?.1.ticket));
+    let Some(keep) = keep else {
+        return reply(false, Some("notyours"));
+    };
+    if game.keeps.set_image(keep, image, c.now) {
+        reply(true, None);
+    } else {
+        reply(false, Some("soon"));
+    }
 }

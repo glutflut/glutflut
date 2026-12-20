@@ -110,6 +110,8 @@ pub enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         looks: Option<LookKit>,
+        /// Own images for permanent sources (`[keep] images`).
+        images: bool,
         /// Hotspot bonus radius (`hotspot_radius_m`), for the "you're here" hint.
         hotspot_m: f32,
         /// Build of the server: an app of another one reloads (web/src/update.ts).
@@ -446,6 +448,11 @@ pub enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         emblem: Option<String>,
+        /// Standing: its image is `pending`, `approved` or `none` (refused, or
+        /// never sent).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        image: Option<&'static str>,
         /// Fallen: the level of who took it (0: unknown; absent: nobody).
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -465,6 +472,14 @@ pub enum ServerMsg<'a> {
     },
     /// Answer to `look`: set, or why not (`off`, `notyours`, `locked`).
     Look {
+        node: i64,
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        reason: Option<&'static str>,
+    },
+    /// Answer to `image`: taken in, or why not (`off`, `notyours`, `soon`).
+    Image {
         node: i64,
         ok: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -626,14 +641,18 @@ pub struct SourceItem {
     pub look: u16,
     /// The emblem of a find it carries (`keep::crest`; 0 none).
     pub crest: u16,
+    /// Its owner's approved image (`/api/keep-image/<name>`).
+    pub image: Option<String>,
 }
 
 impl Serialize for SourceItem {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let i = self;
+        // Together in one place: serde's tuples end at 16.
+        let marks = (i.crest != 0 || i.image.is_some()).then_some((i.crest, &i.image));
         (
             i.node, i.faction, i.left, i.life, i.mine, i.lon, i.lat, i.build, i.ramp, i.kind,
-            i.no_keep, &i.motto, i.sieged, i.linked, i.look, i.crest,
+            i.no_keep, &i.motto, i.sieged, i.linked, i.look, marks,
         )
             .serialize(s)
     }
@@ -741,7 +760,7 @@ struct SourceRow(
     bool,
     bool,
     u16,
-    u16,
+    Option<(u16, Option<String>)>,
 );
 
 // String sets the server sends as `&'static str`, for TS only.
@@ -958,6 +977,15 @@ pub enum ClientMsg {
         ticket: String,
         look: u16,
     },
+    /// Give an own permanent source an image (base64, a small square), seen
+    /// by others once approved; none: remove.
+    Image {
+        node: i64,
+        ticket: String,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        image: Option<String>,
+    },
     /// What a claim through the link of the own source with ticket `via`
     /// would take now (the app asks while standing at it).
     Peek {
@@ -1095,10 +1123,11 @@ mod tests {
             linked: true,
             look: 513,
             crest: 9,
+            image: Some("0f".into()),
         };
         assert_eq!(
             serde_json::to_string(&i).unwrap(),
-            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true,513,9]"#
+            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true,513,[9,"0f"]]"#
         );
     }
 

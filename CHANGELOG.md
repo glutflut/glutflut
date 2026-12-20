@@ -18,6 +18,10 @@ All notable changes to Glut & Flut. Versions follow
   gets the emblem. A crest on the map, the name only for the holder. Off by
   default: `[keep] emblem_m`; never where `ELEMENTS_STEER_OFF` applies.
   **Needs migration V45** (`game.keeps.emblem`).
+- Own pictures for permanent sources: made small on the device and seen only
+  there until sent in (from 16) and approved on the admin page. Others can
+  report one. Deleted with the source. Off by default: `[keep] images`.
+  **Needs migration V46 before the new server** (`game.keep_images`).
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads

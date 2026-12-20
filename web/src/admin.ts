@@ -82,6 +82,8 @@ let regions: (Region & At)[] = [];
 let feedback: (Feedback & At)[] = [];
 let pendMedia: (PendMedia & At)[] = [];
 let pendMottos: (PendMotto & At)[] = [];
+type PendKeep = { id: string; region: string; region_name: string; approved: boolean; reported: number; made: number; image: string };
+let pendKeeps: (PendKeep & At)[] = [];
 let maint: (Maint & At)[] = [];
 let updRegions: (UpdRegion & At)[] = [];
 let updJobs: (UpdJob & At)[] = [];
@@ -262,10 +264,20 @@ async function errText(res: Response | null) {
 }
 
 function renderPending() {
-  const n = pendMedia.length + pendMottos.length;
+  const n = pendMedia.length + pendMottos.length + pendKeeps.length;
   $("badge-pend").textContent = n ? String(n) : "";
   $("pend-media-sum").textContent = pendMedia.length ? `(${pendMedia.length})` : "";
   $("pend-mottos-sum").textContent = pendMottos.length ? `(${pendMottos.length})` : "";
+  $("pend-keeps-sum").textContent = pendKeeps.length ? `(${pendKeeps.length})` : "";
+  $("pend-keeps").innerHTML = pendKeeps.length
+    ? pendKeeps
+        .map((m) => {
+          const k = esc(`${m.shard}:${m.id}`);
+          const rep = m.reported ? `<br><b>${m.reported}× gemeldet</b>${m.approved ? " (weiter sichtbar, schon einmal geprüft)" : ""}` : "";
+          return `<div class="card"><img src="${esc(m.image)}" alt="" /><div><b>${esc(m.region_name)}</b>${many() ? ` · ${esc(m.shard)}` : ""}<br><small>${day(m.made)}</small>${rep}<div class="row"><button data-keep="${k}" data-approve="1">Freigeben</button><button data-keep="${k}" data-approve="0">Ablehnen</button></div></div></div>`;
+        })
+        .join("")
+    : `<p class="empty">Keine Bilder offen.</p>`;
   $("pend-media").innerHTML = pendMedia.length
     ? pendMedia
         .map((m) => {
@@ -310,6 +322,22 @@ $("pend-media").addEventListener("click", async (e) => {
   }
   pendMedia = pendMedia.filter((x) => x !== m);
   msg("");
+  renderPending();
+});
+
+$("pend-keeps").addEventListener("click", async (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-keep]");
+  const m = b && pendKeeps.find((x) => `${x.shard}:${x.id}` === b.dataset.keep);
+  if (!b || !m) return;
+  b.disabled = true;
+  const res = await api(m.base, `/api/ops/keep-images/decide?region=${encodeURIComponent(m.region)}`, { method: "POST", body: JSON.stringify({ id: m.id, approve: b.dataset.approve === "1" }) }).catch(() => null);
+  // 409: the source fell meanwhile, its image is gone.
+  if (!res?.ok && res?.status !== 409) {
+    b.disabled = false;
+    return void msg(`Bild einer Quelle: ${await errText(res)}`);
+  }
+  pendKeeps = pendKeeps.filter((x) => x !== m);
+  msg(res.ok ? "" : "Die Quelle gibt es nicht mehr, das Bild ist schon gelöscht.");
   renderPending();
 });
 
@@ -679,7 +707,7 @@ async function start() {
   const up = (s: Shard) => s.state === "wait" || s.state === "ok";
   const [fbs, pends] = await Promise.all([
     Promise.all(shards.map(async (s) => [s, up(s) ? await load<Feedback[]>(s, "/api/feedback") : null] as const)),
-    Promise.all(shards.map(async (s) => [s, up(s) ? await load<{ media: PendMedia[]; mottos: PendMotto[] }>(s, "/api/ops/pending") : null] as const)),
+    Promise.all(shards.map(async (s) => [s, up(s) ? await load<{ media: PendMedia[]; mottos: PendMotto[]; keeps?: PendKeep[] }>(s, "/api/ops/pending") : null] as const)),
   ]);
   for (const [s, r] of replies) if (r && s.state === "wait") s.state = "ok";
   regions = replies
@@ -688,6 +716,7 @@ async function start() {
     .sort((a, b) => b.players_7d - a.players_7d || b.players_today - a.players_today || a.name.localeCompare(b.name));
   feedback = fbs.flatMap(([s, f]) => (f ?? []).map((x) => ({ ...x, shard: s.shard, base: s.base }))).sort((a, b) => b.day.localeCompare(a.day));
   pendMedia = pends.flatMap(([s, p]) => (p?.media ?? []).map((x) => ({ ...x, shard: s.shard, base: s.base }))).sort((a, b) => a.created - b.created);
+  pendKeeps = pends.flatMap(([s, p]) => (p?.keeps ?? []).map((x) => ({ ...x, shard: s.shard, base: s.base })));
   pendMottos = pends.flatMap(([s, p]) => (p?.mottos ?? []).map((x) => ({ ...x, shard: s.shard, base: s.base })));
   $("shard-name").textContent = many() ? `· ${shards.length} Shards` : first ? `· Shard ${first.shard}` : "";
   drawShards();

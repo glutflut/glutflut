@@ -74,6 +74,7 @@ fn admin_path(p: &str) -> bool {
             | "/api/ops/pending"
             | "/api/ops/media/decide"
             | "/api/ops/mottos"
+            | "/api/ops/keep-images/decide"
             | "/api/ops/maintenance"
             | "/api/ops/updates"
     ) || p.starts_with("/api/ops/feedback/")

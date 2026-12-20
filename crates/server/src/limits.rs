@@ -141,6 +141,8 @@ pub static WISHES: Limiter = Limiter::new(1.0 / 600.0, 3.0);
 pub static LINKS: Limiter = Limiter::new(1.0 / 600.0, 2.0);
 /// Feedback: one per 5 minutes after 3.
 pub static FEEDBACK: Limiter = Limiter::new(1.0 / 300.0, 3.0);
+/// Images reported: one per 5 minutes after 3.
+pub static REPORTS: Limiter = Limiter::new(1.0 / 300.0, 3.0);
 /// Recovery codes tried.
 pub static RECOVER: Limiter = Limiter::new(1.0 / 60.0, 5.0);
 /// Presence codes tried (guessing a 50-bit code is hopeless anyway).
