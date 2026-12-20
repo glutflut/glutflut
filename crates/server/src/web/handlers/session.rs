@@ -175,6 +175,7 @@ pub(super) fn hello(
                 0
             },
             mottos: crate::protocol::MottoItem::all(&game.campaign.mottos),
+            looks: (rules.keep.enabled && rules.keep.looks).then(crate::protocol::LookKit::all),
             hotspot_m: rules.hotspot_radius_m,
             version: crate::gateway::version(),
             invite: if watch {

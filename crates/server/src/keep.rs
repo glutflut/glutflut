@@ -163,6 +163,8 @@ struct Row {
     ticket: Hash,
     /// Tag line (`mottos`, 0 none).
     motto: u16,
+    /// `looks::pack` (0 the usual look).
+    look: u16,
     link: Option<Hash>,
 }
 
@@ -608,6 +610,7 @@ pub fn restore(
                 kind: SourceKind::Keep,
                 supply: 1.0,
                 motto: r.motto,
+                look: r.look,
                 sieged: false,
                 linked: r.link.is_some(),
                 aether: 1.0,
@@ -733,6 +736,7 @@ pub fn tick(
                     points: k.points,
                     ticket: k.ticket,
                     motto: s.motto,
+                    look: s.look,
                     link: k.link,
                 })
             })
@@ -770,7 +774,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
     let moved = |n: i64| moves.get(&n).copied().unwrap_or(n);
     let rows = c
         .query(
-            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link \
+            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look \
              FROM game.keeps WHERE region = $1",
             &[&region],
         )?
@@ -791,6 +795,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
                     .and_then(elements_shared::mottos::parse)
                     .unwrap_or(0),
                 link: r.get::<_, Option<Vec<u8>>>(10).and_then(h),
+                look: r.get::<_, i16>(11).max(0) as u16,
             })
         })
         .collect();
@@ -881,11 +886,12 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
         .iter()
         .map(|r| elements_shared::mottos::key_of(r.motto).map(String::from))
         .collect();
+    let looks: Vec<i16> = k.iter().map(|r| r.look as i16).collect();
     let links: Vec<Option<&[u8]>> = k.iter().map(|r| r.link.as_ref().map(|l| &l[..])).collect();
     t.execute(
-        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link) \
-         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
-           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li)",
+        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look) \
+         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
+           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo)",
         &[
             &region,
             &nodes,
@@ -899,6 +905,7 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
             &tickets,
             &mottos,
             &links,
+            &looks,
         ],
     )?;
     t.execute("DELETE FROM game.keep_pot WHERE region = $1", &[&region])?;
@@ -1150,6 +1157,7 @@ mod tests {
             points,
             ticket: [node as u8; 32],
             motto: 0,
+            look: 0,
             link: None,
         }
     }

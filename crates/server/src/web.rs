@@ -222,6 +222,11 @@ pub(crate) fn source_item(
                 .flatten(),
             sieged: s.sieged,
             linked: s.linked,
+            look: if s.kind == SourceKind::Keep && rules.keep.looks {
+                s.look
+            } else {
+                0
+            },
         })
     }
 }
@@ -723,7 +728,7 @@ pub fn broadcast(
     sources: Query<(&GeoNode, &ElementSource)>,
     slots: Query<&ScoreSlot>,
     rules: Res<crate::sim::GameRules>,
-    mut last: Local<HashMap<i64, (Faction, Option<u32>, f32, &'static str, u16, bool)>>,
+    mut last: Local<HashMap<i64, (Faction, Option<u32>, f32, &'static str, u16, bool, u16)>>,
     mut sparks: ResMut<crate::hinterland::SparkNews>,
     sim: Option<Res<crate::sim::ElementSim>>,
 ) {
@@ -759,6 +764,7 @@ pub fn broadcast(
                         source_kind(s, &rules.0),
                         s.motto,
                         s.sieged,
+                        s.look,
                     ),
                 )
             })
@@ -769,8 +775,15 @@ pub fn broadcast(
         n += 1;
         match last.get_mut(&id) {
             Some(l) => {
-                let (f, by, age, k, mo, sg) = now;
-                if f != l.0 || by != l.1 || age + 0.5 < l.2 || k != l.3 || mo != l.4 || sg != l.5 {
+                let (f, by, age, k, mo, sg, lo) = now;
+                if f != l.0
+                    || by != l.1
+                    || age + 0.5 < l.2
+                    || k != l.3
+                    || mo != l.4
+                    || sg != l.5
+                    || lo != l.6
+                {
                     set.push(id);
                 }
                 *l = now;

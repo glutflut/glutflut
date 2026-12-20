@@ -398,6 +398,7 @@ Permanent player sources. They fade from `strength` to `floor` over `fade_s`; ea
 | `link_key_days` | 7 | – | server | Unused keys are gone after this many days. |
 | `survive` | 0 | 0.6 | server | A campaign start or end clears the map of permanent sources, except those at least this strong (0 = none survive). A link survives only with both ends. |
 | `outlook` | true | – | server | The profile shows how long an own source is safe, a mark where it can be taken and when it can be. Off: only its strength (also by `ELEMENTS_STEER_OFF`). |
+| `looks` | false | – | server | Owners choose how a source looks: form, colour and sign from a kit (`crates/shared/src/looks.rs`), more with each level and some badges. For show only. Needs V44. |
 
 ### `[aether]`
 

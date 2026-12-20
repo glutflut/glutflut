@@ -52,6 +52,8 @@ pub struct Source {
     pub supply: f32,
     /// Permanent sources: the tag line (`mottos::MOTTOS`, 1-based; 0 none).
     pub motto: u16,
+    /// Permanent sources: how it looks (`looks::pack`; 0 the usual one).
+    pub look: u16,
     /// Inside a ring of the other side's players (`Rules::siege`, server).
     pub sieged: bool,
     /// Permanent sources: linked with another of the owner's (`Keep::link`, server).
@@ -76,6 +78,7 @@ impl Source {
             kind: Kind::Claim,
             supply: 1.0,
             motto: 0,
+            look: 0,
             sieged: false,
             linked: false,
             aether: 1.0,
@@ -108,6 +111,7 @@ impl Source {
             kind,
             supply: 1.0,
             motto: 0,
+            look: 0,
             sieged: false,
             linked: false,
             aether: 1.0,
@@ -129,6 +133,7 @@ impl Source {
             kind: Kind::Spark,
             supply: 1.0,
             motto: 0,
+            look: 0,
             sieged: false,
             linked: false,
             aether: 1.0,

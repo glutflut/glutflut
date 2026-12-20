@@ -180,6 +180,13 @@ pub enum FromWeb {
         ticket: String,
         motto: Option<String>,
     },
+    /// A look for an own permanent source.
+    Look {
+        conn: u64,
+        node: i64,
+        ticket: String,
+        look: u16,
+    },
     /// A claim through the link of `via`: what would it take now?
     Peek {
         conn: u64,
@@ -1682,6 +1689,12 @@ async fn handle_socket(
                 node,
                 ticket,
                 motto,
+            },
+            ClientMsg::Look { node, ticket, look } => FromWeb::Look {
+                conn,
+                node,
+                ticket,
+                look,
             },
             ClientMsg::Peek { via, far } => FromWeb::Peek { conn, via, far },
             ClientMsg::Gift { node, ticket } => FromWeb::Gift { conn, node, ticket },

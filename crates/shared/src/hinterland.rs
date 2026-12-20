@@ -262,6 +262,8 @@ pub struct Keep {
     /// Tell owners how long a source is safe and when it can be taken (else
     /// only its strength).
     pub outlook: bool,
+    /// Owners choose how a source looks (form, colour, sign: `looks`).
+    pub looks: bool,
 }
 
 impl Default for Keep {
@@ -295,6 +297,7 @@ impl Default for Keep {
             found_days: 7.0,
             survive: 0.0,
             outlook: true,
+            looks: false,
         }
     }
 }

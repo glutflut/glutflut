@@ -98,6 +98,7 @@ pub fn source(r: &Row, gap_s: f32) -> Option<ElementSource> {
         kind,
         supply: r.supply,
         motto: 0,
+        look: 0,
         sieged: false,
         linked: false,
         aether: 1.0,

@@ -106,6 +106,10 @@ pub enum ServerMsg<'a> {
         keep_link_keys: u32,
         /// Tag lines for permanent sources: all, with what unlocks them.
         mottos: Vec<MottoItem>,
+        /// The kit for permanent sources (`[keep] looks`; absent: off).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        looks: Option<LookKit>,
         /// Hotspot bonus radius (`hotspot_radius_m`), for the "you're here" hint.
         hotspot_m: f32,
         /// Build of the server: an app of another one reloads (web/src/update.ts).
@@ -455,6 +459,14 @@ pub enum ServerMsg<'a> {
         #[ts(optional)]
         reason: Option<&'static str>,
     },
+    /// Answer to `look`: set, or why not (`off`, `notyours`, `locked`).
+    Look {
+        node: i64,
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        reason: Option<&'static str>,
+    },
     /// Answer to `peek`: the junction a claim through the link of `via`
     /// would take now, with its position; none when nothing is to take there.
     Peek {
@@ -606,6 +618,8 @@ pub struct SourceItem {
     pub sieged: bool,
     /// A permanent source linked with another of its owner's (not which).
     pub linked: bool,
+    /// How a permanent source looks (`looks::pack`; 0 the usual one).
+    pub look: u16,
 }
 
 impl Serialize for SourceItem {
@@ -613,7 +627,7 @@ impl Serialize for SourceItem {
         let i = self;
         (
             i.node, i.faction, i.left, i.life, i.mine, i.lon, i.lat, i.build, i.ramp, i.kind,
-            i.no_keep, &i.motto, i.sieged, i.linked,
+            i.no_keep, &i.motto, i.sieged, i.linked, i.look,
         )
             .serialize(s)
     }
@@ -664,6 +678,44 @@ impl MottoItem {
     }
 }
 
+/// A part of the kit for permanent sources (`elements_shared::looks`): the
+/// level it needs, or a badge (prefix).
+#[derive(Serialize, TS)]
+pub struct LookPart {
+    pub key: &'static str,
+    pub level: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub badge: Option<&'static str>,
+}
+
+/// The kit: a look is form + tint * 16 + sign * 256 (places in these lists).
+#[derive(Serialize, TS)]
+pub struct LookKit {
+    pub forms: Vec<LookPart>,
+    pub tints: Vec<LookPart>,
+    pub signs: Vec<LookPart>,
+}
+
+impl LookKit {
+    pub fn all() -> Self {
+        let list = |ps: &[elements_shared::looks::Part]| {
+            ps.iter()
+                .map(|p| LookPart {
+                    key: p.key,
+                    level: p.level,
+                    badge: p.badge,
+                })
+                .collect()
+        };
+        Self {
+            forms: list(elements_shared::looks::FORMS),
+            tints: list(elements_shared::looks::TINTS),
+            signs: list(elements_shared::looks::SIGNS),
+        }
+    }
+}
+
 /// What `SourceItem` serializes to (TS only).
 #[derive(TS)]
 #[allow(dead_code)]
@@ -682,6 +734,7 @@ struct SourceRow(
     Option<String>,
     bool,
     bool,
+    u16,
 );
 
 // String sets the server sends as `&'static str`, for TS only.
@@ -892,6 +945,12 @@ pub enum ClientMsg {
         #[ts(optional = nullable)]
         motto: Option<String>,
     },
+    /// Give an own permanent source a look (`looks::pack`; 0 the usual one).
+    Look {
+        node: i64,
+        ticket: String,
+        look: u16,
+    },
     /// What a claim through the link of the own source with ticket `via`
     /// would take now (the app asks while standing at it).
     Peek {
@@ -958,6 +1017,8 @@ fn typescript() -> String {
         SourceKind,
         SourceRow,
         MottoItem,
+        LookPart,
+        LookKit,
         Age,
         PowSolution,
         Mine,
@@ -1025,10 +1086,11 @@ mod tests {
             motto: Some("f-glows-on".into()),
             sieged: false,
             linked: true,
+            look: 513,
         };
         assert_eq!(
             serde_json::to_string(&i).unwrap(),
-            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true]"#
+            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true,513]"#
         );
     }
 

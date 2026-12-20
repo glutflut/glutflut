@@ -147,8 +147,8 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         reply(false, Some("slot"), None, false, 0.0, Vec::new());
         return;
     }
-    // Moving takes the tag line along.
-    let mut motto = 0u16;
+    // Moving takes the tag line and the look along.
+    let (mut motto, mut look) = (0u16, 0u16);
     if let Some((h1, h2)) = moving {
         let old = game
             .keep_info
@@ -157,7 +157,10 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
             .map(|(oe, k)| (oe, *k));
         let pts = match old {
             Some((oe, k)) => {
-                motto = game.sources.get(oe).map_or(0, |(_, s)| s.motto);
+                (motto, look) = game
+                    .sources
+                    .get(oe)
+                    .map_or((0, 0), |(_, s)| (s.motto, s.look));
                 if let Some(p) = k.link {
                     unlink(&mut game.keep_info, &mut game.sources, &mut game.keeps, &p);
                 }
@@ -189,6 +192,7 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         s.ramp = rest;
         s.built = 0.0;
         s.motto = motto;
+        s.look = look;
     }
     game.commands.entity(ent).insert(crate::keep::KeepInfo {
         ticket: h1,
@@ -449,6 +453,52 @@ pub(super) fn release(game: &mut Game, c: &Ctx, conn: u64, tickets: &[String]) {
     send(out, &ServerMsg::Released { ok });
 }
 
+/// The permanent source at `node`, if `ticket` is its.
+fn owned(game: &Game, node: i64, ticket: &str) -> Option<Entity> {
+    let ent = *game.node_by_id.get(&node)?;
+    let h = crate::keep::hashes(ticket)?;
+    let (_, k) = game.keep_info.get(ent).ok()?;
+    (k.ticket == h.0).then_some(ent)
+}
+
+/// A look for an own permanent source (`[keep] looks`), its parts unlocked by
+/// the player's level (without levels: those of level 2) and badges.
+pub(super) fn look(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: &str, look: u16) {
+    let rules = c.rules;
+    let Some((e, out)) = game.clients.0.get(&conn) else {
+        return;
+    };
+    let Ok((_, _, _, _, slot, _)) = game.players.get(*e) else {
+        return;
+    };
+    let reply = |ok: bool, reason: Option<&'static str>| {
+        send(out, &ServerMsg::Look { node, ok, reason });
+    };
+    if !game.keeps.enabled() || !rules.keep.looks {
+        return reply(false, Some("off"));
+    }
+    let Some(ent) = owned(game, node, ticket) else {
+        return reply(false, Some("notyours"));
+    };
+    let level = slot
+        .filter(|_| rules.progression.enabled)
+        .map_or(2, |s| game.scores.xp(s.0).1);
+    let badges = slot.and_then(|s| game.scores.get(s.0)).map(|r| &r.badges);
+    if !elements_shared::looks::allowed(
+        look,
+        level,
+        badges.into_iter().flatten().map(String::as_str),
+    ) {
+        return reply(false, Some("locked"));
+    }
+    match game.sources.get_mut(ent) {
+        Ok((_, mut s)) if s.kind == SourceKind::Keep => s.look = look,
+        _ => return reply(false, Some("notyours")),
+    }
+    game.keeps.dirty = true;
+    reply(true, None);
+}
+
 /// A tag line for an own permanent source (its ticket), unlocked by the
 /// player's level (without levels: those of level 2) and badges.
 pub(super) fn motto(
@@ -472,17 +522,9 @@ pub(super) fn motto(
     if !game.keeps.enabled() {
         return reply(false, Some("off"));
     }
-    let Some(&ent) = game.node_by_id.get(&node) else {
+    let Some(ent) = owned(game, node, ticket) else {
         return reply(false, Some("notyours"));
     };
-    let h = crate::keep::hashes(ticket);
-    let mine = game
-        .keep_info
-        .get(ent)
-        .is_ok_and(|(_, k)| h.is_some_and(|h| h.0 == k.ticket));
-    if !mine {
-        return reply(false, Some("notyours"));
-    }
     let index = match motto {
         None => 0,
         Some(key) if key.starts_with("c-") => {
