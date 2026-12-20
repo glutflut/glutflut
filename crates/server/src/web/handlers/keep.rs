@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use elements_shared::prelude::*;
+use elements_shared::rules::Rules;
 
 use crate::sim::{ElementSource, SourceKind};
 use crate::web::{send, ServerMsg};
@@ -73,6 +74,13 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         return;
     };
     let here = at(g);
+    let finds = game.finds.as_deref();
+    let emblem_at = |slot, won, sources: &_, scores: &_, campaign: &crate::campaign::Campaign| {
+        let near = finds.map_or_else(Vec::new, |f| {
+            f.near(here, rules.keep.emblem_m, &campaign.running(now), now)
+        });
+        free_emblem(rules, &near, slot, node, won, sources, scores)
+    };
     if here.distance(Vec2::new(pos.0.x, pos.0.z)) > rules.claim_radius_m {
         reply(false, Some("range"), None, false, 0.0, Vec::new());
         return;
@@ -94,14 +102,24 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
             return;
         }
         k.1.wear = 0.0;
+        let kh = k.1.ticket;
+        let had = k.1.emblem;
+        // Without one: a free emblem near here.
+        let emblem = match slot {
+            Some(s) if had == 0 => emblem_at(s.0, 0, &game.sources, &game.scores, &game.campaign),
+            _ => had,
+        };
+        if let Ok((_, mut k)) = game.keep_info.get_mut(ent) {
+            k.emblem = emblem;
+        }
         if let Ok((_, mut s)) = game.sources.get_mut(ent) {
             s.top_up(mult);
+            s.emblem = emblem;
         }
         cd.0 = rules.claim_cooldown_s;
         game.keeps.dirty = true;
         // A link key, at most one per `link_key_every_s` and up to `link_keys` unused.
         let lk = &rules.keep;
-        let kh = k.1.ticket;
         let keys = if lk.link
             && lk.link_keys > 0
             && game.keeps.open_link_keys(&kh, now) < lk.link_keys as usize
@@ -179,6 +197,10 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         }
         game.keeps.clear_slot_if(&player, &h2);
     }
+    let won = game.sources.get(ent).map_or(0, |(_, s)| s.emblem);
+    let emblem = slot.map_or(0, |s| {
+        emblem_at(s.0, won, &game.sources, &game.scores, &game.campaign)
+    });
     let (t, h1, h2) = crate::keep::new_ticket();
     if let Ok((_, mut s)) = game.sources.get_mut(ent) {
         // Still building up: the rest of it, then full from now on.
@@ -193,11 +215,13 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         s.built = 0.0;
         s.motto = motto;
         s.look = look;
+        s.emblem = emblem;
     }
     game.commands.entity(ent).insert(crate::keep::KeepInfo {
         ticket: h1,
         wear: 0.0,
         points: 0.0,
+        emblem,
         link: None,
     });
     game.keeps.add_slot(player, h2);
@@ -212,6 +236,36 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
     // Debug only: a permanent source is a place (log privacy).
     debug!(node, ?faction, "permanent source placed");
     reply(true, None, Some(t), false, cd.0, keys);
+}
+
+/// The emblem for a permanent source at `at` (`[keep] emblem_m`): the one won
+/// with the claim, else of the nearest find there the player has uncovered.
+/// Each is carried once: none that another source has.
+fn free_emblem(
+    rules: &Rules,
+    near: &[&crate::finds::Find],
+    slot: u32,
+    node: i64,
+    won: i64,
+    sources: &Query<(&GeoNode, &mut ElementSource)>,
+    scores: &crate::score::Scores,
+) -> i64 {
+    if rules.keep.emblem_m <= 0.0 {
+        return 0;
+    }
+    let free = |id: i64| {
+        !sources
+            .iter()
+            .any(|(g, s)| g.id != node && s.kind == SourceKind::Keep && s.emblem == id)
+    };
+    if won != 0 && free(won) {
+        return won;
+    }
+    let known = scores.finds(slot).map(|k| k.1).unwrap_or_default();
+    near.iter()
+        .map(|f| f.id)
+        .find(|id| known.contains(id) && free(*id))
+        .unwrap_or(0)
 }
 
 /// Clear the link of the source with ticket hash `h` (its partner went).
@@ -400,7 +454,7 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
     if !game.keeps.enabled() || !game.keeps.redeem_ok(player, now) {
         return;
     }
-    let (mut look, mut by) = (None, None);
+    let (mut look, mut by, mut emblem) = (None, None, None);
     let (state, node, pts) = if let Some(p) = game.keeps.pot_take(&h1) {
         game.keeps.clear_slot_if(&player, &h2);
         by = p.by;
@@ -412,6 +466,11 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
         look = src
             .filter(|(_, s)| s.kind == SourceKind::Keep)
             .map(|(g, s)| crate::keep::look(c.rules, s, k.wear, g.affinity));
+        if c.rules.keep.emblem_m > 0.0 {
+            emblem = src
+                .and_then(|(_, s)| game.finds.as_ref()?.get(s.emblem))
+                .map(|f| f.name.clone());
+        }
         let id = src.map(|(g, _)| g.id);
         ("standing", id, p)
     } else {
@@ -427,6 +486,7 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
             node,
             points,
             look,
+            emblem,
             by,
         },
     );

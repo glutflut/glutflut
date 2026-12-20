@@ -442,6 +442,10 @@ pub enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         look: Option<crate::keep::KeepLook>,
+        /// Standing: the find whose emblem it carries, by name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        emblem: Option<String>,
         /// Fallen: the level of who took it (0: unknown; absent: nobody).
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -620,6 +624,8 @@ pub struct SourceItem {
     pub linked: bool,
     /// How a permanent source looks (`looks::pack`; 0 the usual one).
     pub look: u16,
+    /// The emblem of a find it carries (`keep::crest`; 0 none).
+    pub crest: u16,
 }
 
 impl Serialize for SourceItem {
@@ -627,7 +633,7 @@ impl Serialize for SourceItem {
         let i = self;
         (
             i.node, i.faction, i.left, i.life, i.mine, i.lon, i.lat, i.build, i.ramp, i.kind,
-            i.no_keep, &i.motto, i.sieged, i.linked, i.look,
+            i.no_keep, &i.motto, i.sieged, i.linked, i.look, i.crest,
         )
             .serialize(s)
     }
@@ -734,6 +740,7 @@ struct SourceRow(
     Option<String>,
     bool,
     bool,
+    u16,
     u16,
 );
 
@@ -1087,10 +1094,11 @@ mod tests {
             sieged: false,
             linked: true,
             look: 513,
+            crest: 9,
         };
         assert_eq!(
             serde_json::to_string(&i).unwrap(),
-            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true,513]"#
+            r#"[7,"fire",1,2,true,9.5,47.5,3,4,"keep",false,"f-glows-on",false,true,513,9]"#
         );
     }
 

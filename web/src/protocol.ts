@@ -57,7 +57,7 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "sources", items: Array<SourceRow>, }
   | { "t": "sourcesdiff", set: Array<SourceRow>, gone: Array<number>, }
   | { "t": "keep", node: number, ok: boolean, reason?: string, ticket?: string, topup: boolean, wait: number, keys?: Array<string>, }
-  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, look?: KeepLook, by?: number, }
+  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, look?: KeepLook, emblem?: string, by?: number, }
   | { "t": "released", ok: boolean, }
   | { "t": "motto", node: number, ok: boolean, reason?: string, }
   | { "t": "look", node: number, ok: boolean, reason?: string, }
@@ -130,7 +130,7 @@ export type SourceKind = "" | "spark" | "anchor" | "cut" | "keep";
 /**
  * What `SourceItem` serializes to (TS only).
  */
-export type SourceRow = [number, Faction, number, number, boolean, number, number, number, number, SourceKind, boolean, string | null, boolean, boolean, number];
+export type SourceRow = [number, Faction, number, number, boolean, number, number, number, number, SourceKind, boolean, string | null, boolean, boolean, number, number];
 
 /**
  * A tag line (`elements_shared::mottos`): its key, side, the level it

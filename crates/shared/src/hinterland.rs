@@ -264,6 +264,9 @@ pub struct Keep {
     pub outlook: bool,
     /// Owners choose how a source looks (form, colour, sign: `looks`).
     pub looks: bool,
+    /// A source within this of a find its owner has uncovered carries the
+    /// find's emblem (one each; goes to who takes the source; 0: off).
+    pub emblem_m: f32,
 }
 
 impl Default for Keep {
@@ -298,6 +301,7 @@ impl Default for Keep {
             survive: 0.0,
             outlook: true,
             looks: false,
+            emblem_m: 0.0,
         }
     }
 }

@@ -54,6 +54,9 @@ pub struct Source {
     pub motto: u16,
     /// Permanent sources: how it looks (`looks::pack`; 0 the usual one).
     pub look: u16,
+    /// The emblem of a find it carries (the find's id; 0 none). On a claim: won
+    /// from the permanent source it took, lost unless it becomes one.
+    pub emblem: i64,
     /// Inside a ring of the other side's players (`Rules::siege`, server).
     pub sieged: bool,
     /// Permanent sources: linked with another of the owner's (`Keep::link`, server).
@@ -79,6 +82,7 @@ impl Source {
             supply: 1.0,
             motto: 0,
             look: 0,
+            emblem: 0,
             sieged: false,
             linked: false,
             aether: 1.0,
@@ -112,6 +116,7 @@ impl Source {
             supply: 1.0,
             motto: 0,
             look: 0,
+            emblem: 0,
             sieged: false,
             linked: false,
             aether: 1.0,
@@ -134,6 +139,7 @@ impl Source {
             supply: 1.0,
             motto: 0,
             look: 0,
+            emblem: 0,
             sieged: false,
             linked: false,
             aether: 1.0,

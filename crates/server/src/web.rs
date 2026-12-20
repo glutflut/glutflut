@@ -227,6 +227,11 @@ pub(crate) fn source_item(
             } else {
                 0
             },
+            crest: if s.kind == SourceKind::Keep && rules.keep.emblem_m > 0.0 {
+                crate::keep::crest(s.emblem)
+            } else {
+                0
+            },
         })
     }
 }
@@ -728,7 +733,7 @@ pub fn broadcast(
     sources: Query<(&GeoNode, &ElementSource)>,
     slots: Query<&ScoreSlot>,
     rules: Res<crate::sim::GameRules>,
-    mut last: Local<HashMap<i64, (Faction, Option<u32>, f32, &'static str, u16, bool, u16)>>,
+    mut last: Local<HashMap<i64, (Faction, Option<u32>, f32, &'static str, u16, bool, u16, i64)>>,
     mut sparks: ResMut<crate::hinterland::SparkNews>,
     sim: Option<Res<crate::sim::ElementSim>>,
 ) {
@@ -765,6 +770,7 @@ pub fn broadcast(
                         s.motto,
                         s.sieged,
                         s.look,
+                        s.emblem,
                     ),
                 )
             })
@@ -775,7 +781,7 @@ pub fn broadcast(
         n += 1;
         match last.get_mut(&id) {
             Some(l) => {
-                let (f, by, age, k, mo, sg, lo) = now;
+                let (f, by, age, k, mo, sg, lo, em) = now;
                 if f != l.0
                     || by != l.1
                     || age + 0.5 < l.2
@@ -783,6 +789,7 @@ pub fn broadcast(
                     || mo != l.4
                     || sg != l.5
                     || lo != l.6
+                    || em != l.7
                 {
                     set.push(id);
                 }

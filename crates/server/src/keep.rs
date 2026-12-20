@@ -48,6 +48,8 @@ pub struct KeepInfo {
     pub ticket: Hash,
     pub wear: f32,
     pub points: f32,
+    /// The find whose emblem it carries (`Source::emblem`), for who takes it.
+    pub emblem: i64,
     /// Linked partner's ticket hash (`[keep] link`).
     pub link: Option<Hash>,
 }
@@ -149,6 +151,16 @@ pub fn look(rules: &Rules, s: &ElementSource, wear: f32, affinity: f32) -> KeepL
     }
 }
 
+/// What everyone sees of an emblem: a crest drawn from this number, always the
+/// same for a find, without telling which (0: none).
+pub fn crest(find: i64) -> u16 {
+    if find == 0 {
+        return 0;
+    }
+    let h = Sha256::digest([b"crest:", &find.to_le_bytes()[..]].concat());
+    u16::from_le_bytes([h[0], h[1]]).max(1)
+}
+
 /// One stored permanent source.
 #[derive(Clone)]
 struct Row {
@@ -165,6 +177,7 @@ struct Row {
     motto: u16,
     /// `looks::pack` (0 the usual look).
     look: u16,
+    emblem: i64,
     link: Option<Hash>,
 }
 
@@ -611,6 +624,7 @@ pub fn restore(
                 supply: 1.0,
                 motto: r.motto,
                 look: r.look,
+                emblem: r.emblem,
                 sieged: false,
                 linked: r.link.is_some(),
                 aether: 1.0,
@@ -619,6 +633,7 @@ pub fn restore(
                 ticket: r.ticket,
                 wear: r.wear,
                 points: r.points,
+                emblem: r.emblem,
                 link: r.link,
             },
         ));
@@ -645,6 +660,7 @@ pub fn tick(
     let now = now_s();
     // Taken over, given up or expired: the source is no longer a Keep.
     let mut fallen = Vec::new();
+    let mut won = Vec::new();
     for (e, _, k, s) in &q {
         if s.is_none_or(|s| s.kind != SourceKind::Keep) {
             // Another claim stands there now: someone took it.
@@ -655,8 +671,17 @@ pub fn tick(
                     _ => 0,
                 });
             keeps.pot_add(k.ticket, k.points, by);
+            if by.is_some() && k.emblem != 0 {
+                won.push((e, k.emblem));
+            }
             commands.entity(e).remove::<KeepInfo>();
             fallen.push(k.ticket);
+        }
+    }
+    // The emblem passes to the claim that took it.
+    for (e, emblem) in won {
+        if let Ok((.., Some(mut s))) = q.get_mut(e) {
+            s.emblem = emblem;
         }
     }
     // Their partners lose the link.
@@ -737,6 +762,7 @@ pub fn tick(
                     ticket: k.ticket,
                     motto: s.motto,
                     look: s.look,
+                    emblem: s.emblem,
                     link: k.link,
                 })
             })
@@ -774,7 +800,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
     let moved = |n: i64| moves.get(&n).copied().unwrap_or(n);
     let rows = c
         .query(
-            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look \
+            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem \
              FROM game.keeps WHERE region = $1",
             &[&region],
         )?
@@ -796,6 +822,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
                     .unwrap_or(0),
                 link: r.get::<_, Option<Vec<u8>>>(10).and_then(h),
                 look: r.get::<_, i16>(11).max(0) as u16,
+                emblem: r.get(12),
             })
         })
         .collect();
@@ -886,12 +913,13 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
         .iter()
         .map(|r| elements_shared::mottos::key_of(r.motto).map(String::from))
         .collect();
+    let emblems: Vec<i64> = k.iter().map(|r| r.emblem).collect();
     let looks: Vec<i16> = k.iter().map(|r| r.look as i16).collect();
     let links: Vec<Option<&[u8]>> = k.iter().map(|r| r.link.as_ref().map(|l| &l[..])).collect();
     t.execute(
-        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look) \
-         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
-           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo)",
+        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem) \
+         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo, em FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
+           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[], $14::int8[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo, em)",
         &[
             &region,
             &nodes,
@@ -906,6 +934,7 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
             &mottos,
             &links,
             &looks,
+            &emblems,
         ],
     )?;
     t.execute("DELETE FROM game.keep_pot WHERE region = $1", &[&region])?;
@@ -1158,6 +1187,7 @@ mod tests {
             ticket: [node as u8; 32],
             motto: 0,
             look: 0,
+            emblem: 0,
             link: None,
         }
     }
@@ -1248,6 +1278,33 @@ mod tests {
         assert_eq!(w.get::<ElementSource>(e).unwrap().faction, Faction::Fire);
         let f = w.resource_mut::<Keeps>().pot_take(&[2; 32]).unwrap();
         assert_eq!((f.points, f.by), (10, Some(0)), "taken, level unknown");
+    }
+
+    #[test]
+    fn an_emblem_passes_to_the_claim_that_takes_the_source() {
+        let r = rules();
+        let (mut w, e) = with_keep(&r);
+        w.get_mut::<KeepInfo>(e).unwrap().emblem = 77;
+        let t = w.register_system(tick);
+        w.run_system(t).unwrap();
+        // Fire takes it.
+        let claim = ElementSource::claim(
+            &r,
+            Faction::Fire,
+            SourceKind::Claim,
+            540.0,
+            Some(1),
+            1.0,
+            false,
+            0.0,
+        );
+        w.entity_mut(e).insert(claim);
+        w.run_system(t).unwrap();
+        assert_eq!(w.get::<ElementSource>(e).unwrap().emblem, 77);
+        assert!(w.get::<KeepInfo>(e).is_none());
+        assert_eq!(crest(77), crest(77));
+        assert_ne!(crest(77), crest(78));
+        assert_eq!(crest(0), 0);
     }
 
     #[test]

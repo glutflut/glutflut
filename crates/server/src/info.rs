@@ -189,6 +189,7 @@ mod tests {
             supply: 1.0,
             motto: 0,
             look: 0,
+            emblem: 0,
             sieged: false,
             linked: false,
             aether: 1.0,
