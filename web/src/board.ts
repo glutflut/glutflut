@@ -56,6 +56,15 @@ export function setupBoard(net: Net) {
     const day: Intl.DateTimeFormatOptions = d.toDateString() === new Date().toDateString() ? {} : { weekday: "short" };
     return d.toLocaleTimeString(document.documentElement.lang || undefined, { ...day, hour: "2-digit", minute: "2-digit" });
   };
+  /** The own row with live points (others' are as published), at its place. */
+  function withMine(list: Entry[]): Entry[] {
+    if (!mine || mine.hidden || (tab === "today" && data?.yesterday)) return list;
+    const points = tab === "today" ? mine.today : tab === "campaign" ? mine.campaign : mine.total;
+    const own = list.find((r) => r.name === mine!.name);
+    // Not on the published list (top 10): the line below says the rank.
+    if (!own || points <= own.points) return list;
+    return list.map((r) => (r === own ? { ...own, points } : r)).sort((a, b) => b.points - a.points);
+  }
   function render() {
     if (mine) {
       $("my-name").textContent = mine.name;
@@ -96,7 +105,7 @@ export function setupBoard(net: Net) {
     el.querySelector('.tabs [data-tab="today"]')!.textContent = t(late && data.today.length ? "board.yesterday" : "board.today");
     const [af, aw] = (data.at ?? []).map(clock);
     $("ranks-at").textContent = !af ? "" : `${af === aw ? t("board.asof", { time: af }) : t("board.asof.sides", { fire: af, water: aw })} ${t("board.asof.why")}`;
-    const rows = tab === "today" ? data.today : tab === "campaign" ? (data.campaign ?? []) : data.season;
+    const rows = withMine(tab === "today" ? data.today : tab === "campaign" ? (data.campaign ?? []) : data.season);
     $("ranks").innerHTML = rows.length
       ? rows
           .map(
