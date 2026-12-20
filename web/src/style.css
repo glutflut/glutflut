@@ -801,7 +801,7 @@ button, a { touch-action: manipulation; }
 #my-keeps .keep-pic-own { margin-top: 12px; }
 #my-keeps .keep-pic-own .keep-hint { margin: 8px 0; }
 #my-keeps .keep-send { width: 100%; min-height: 44px; }
-.source .pic-report { position: absolute; left: -2px; bottom: 34px; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.source .pic-report { position: absolute; z-index: 2; left: -2px; bottom: 44px; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
 #my-keeps .keep-emblem-of { text-align: center; font-size: 13.5px; color: #ffd43b; }
 #my-keeps .keep-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 #my-keeps .keep-acts button { min-height: 44px; padding: 8px; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
@@ -1029,10 +1029,10 @@ body.game .maplibregl-ctrl-attrib a { color: #ccd; }
 .source.cut .src-glow { animation: none; opacity: 0.12; }
 @keyframes src-breathe { 50% { filter: brightness(1.35); } }
 /* Permanent source: its emblem stands above the marker, with a shadow on the ground. */
-.source .keep-emblem { position: absolute; left: 7px; bottom: 36px; width: 26px; height: 37px; pointer-events: none; }
+.source .keep-emblem { position: absolute; left: 2px; bottom: 41px; z-index: 1; width: 36px; height: 51px; pointer-events: none; }
 .source .keep-emblem svg { overflow: visible; filter: drop-shadow(0 0 5px rgba(var(--glow), 0.9)); animation: emblem-hover 3.6s ease-in-out infinite; }
 .source .keep-emblem .shadow {
-  position: absolute; left: 4px; bottom: -6px; width: 18px; height: 6px; border-radius: 50%;
+  position: absolute; left: 9px; bottom: -3px; width: 18px; height: 6px; border-radius: 50%;
   background: rgba(0, 0, 0, 0.35); filter: blur(2px);
 }
 @keyframes emblem-hover { 50% { transform: translateY(-3px); } }

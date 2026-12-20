@@ -261,5 +261,5 @@ export function setupSources(map: maplibregl.Map) {
 
 /** Above a permanent source: a flickering flame (Glut) or a faceted crystal (Eis), or its owner's look, with its shadow. */
 function keepEmblem(f: Faction, look: number, crest: number, pic?: string) {
-  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="26" height="37">${emblem(f, look, crest, pic)}</svg></div>`;
+  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="36" height="51">${emblem(f, look, crest, pic)}</svg></div>`;
 }

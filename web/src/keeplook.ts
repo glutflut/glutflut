@@ -40,7 +40,7 @@ export function picture(side: Faction, strength: number, weak: boolean, look = 0
   if (look || crest || pic) {
     // Its owner's look: weaker is smaller too.
     const k = 0.55 + 0.45 * strength;
-    el.innerHTML = `<svg viewBox="-5 0 34 34"><g transform="translate(12 33) scale(${k.toFixed(3)}) translate(-12 -33)">${emblem(side, look, crest, pic)}</g></svg>`;
+    el.innerHTML = `<svg viewBox="${crest ? "-10 0 44 34" : "-5 0 34 34"}"><g transform="translate(12 33) scale(${k.toFixed(3)}) translate(-12 -33)">${emblem(side, look, crest, pic)}</g></svg>`;
     return el;
   }
   const melted = side === "water" && weak;

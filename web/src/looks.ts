@@ -159,16 +159,16 @@ export function crestSvg(n: number): string {
   const charge = CHARGES[n % CHARGES.length]!;
   const field = FIELDS[Math.floor(n / CHARGES.length) % FIELDS.length]!;
   const shield = SHIELDS[Math.floor(n / (CHARGES.length * FIELDS.length)) % SHIELDS.length]!;
-  return `<g class="crest"><path d="${shield}" fill="${field}" stroke="#ffd43b" stroke-width="1.6"/><g transform="translate(-3.6 -3.6) scale(0.3)">${signSvg(charge, "#ffec99")}</g></g>`;
+  return `<g class="crest"><path d="${shield}" fill="${field}" stroke="#ffd43b" stroke-width="1.6"/><g transform="translate(-4.6 -4.6) scale(0.38)">${signSvg(charge, "#ffec99")}</g></g>`;
 }
 
-const crestAt = (crest: number, at = "translate(3.5 15) scale(0.9)") => (crest ? `<g transform="${at}">${crestSvg(crest)}</g>` : "");
+const crestAt = (crest: number, at = "translate(1.5 12) scale(1.2)") => (crest ? `<g transform="${at}">${crestSvg(crest)}</g>` : "");
 
 /** The drawing of a look (inside a viewBox of `0 0 24 34`), with the crest of
  *  the find it carries; `pic`: its owner's image (a checked URL) instead. */
 export function emblem(f: Faction, look: number, crest = 0, pic?: string): string {
   if (pic)
-    return `<path d="M8 26L12 33L16 26Z" fill="${SIDE_COLOR[f]}"/><circle cx="12" cy="16" r="12" fill="${SIDE_COLOR[f]}"/><image class="pic" href="${pic}" x="1.6" y="5.6" width="20.8" height="20.8" style="clip-path:circle(50%)"/>${crestAt(crest, "translate(2.5 25) scale(0.68)")}`;
+    return `<path d="M8 26L12 33L16 26Z" fill="${SIDE_COLOR[f]}"/><circle cx="12" cy="16" r="12" fill="${SIDE_COLOR[f]}"/><image class="pic" href="${pic}" x="1.6" y="5.6" width="20.8" height="20.8" style="clip-path:circle(50%)"/>${crestAt(crest, "translate(0.5 24) scale(1)")}`;
   const key = (slot: Slot) => (kit ? (partsOf(kit, slot)[partOf(look, slot)]?.key ?? "") : "");
   const draw = FORMS[f][key("form")] ?? FORMS[f].classic!;
   const sign = key("sign");
