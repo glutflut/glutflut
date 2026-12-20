@@ -8,6 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- The next date for the calendar: after the third claim a card offers the next
+  chapter's start (while it runs its end) as a calendar file, also in the
+  chapter bar. No account, nothing stored.
+- Page loads and the steps from watching to playing, counted per day without
+  cookie or id, next to the short links (`analytics.link_day`).
 - Privacy: the ranking no longer shows other players' points live, as a name's
   points rising while claims appear on the map told who is where. They appear
   every 15 minutes once at least 5 players (`ELEMENTS_K`) of that side claimed,

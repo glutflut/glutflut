@@ -9,6 +9,7 @@ import { layoutTop } from "./top";
 import { $ } from "./page";
 import type { Media } from "./media";
 import { withRegion } from "./region";
+import { calendarUrl, dateOf } from "./remind";
 import { KEYS, load, loadJson, save, saveJson } from "./store";
 import { fillEnding, markStorySeen, pickLang, showStory, storySeen } from "./story";
 
@@ -132,6 +133,10 @@ export function setupCampaign(
     const chron = $("chapter-chron") as HTMLAnchorElement;
     chron.hidden = !!m.kind;
     chron.href = withRegion("/chronik.html");
+    const cal = $("chapter-cal") as HTMLAnchorElement;
+    const s = Date.now() / 1000;
+    cal.hidden = !!m.kind || !dateOf({ starts: s + startsIn, ends: s + endsIn });
+    if (!cal.hidden) cal.href = calendarUrl(m.key);
     layoutTop();
     $("chapter-title").textContent = name?.title ?? m.key;
     if (startsIn > 0) {
@@ -179,7 +184,7 @@ export function setupCampaign(
     notice("badge", t(last.kind ? "campaign.weather" : "campaign.chapter"), name.title, [name.text, hint(last)].filter(Boolean).join(" "), last.kind ? undefined : ["challenge", last.key]);
   };
   // The link in the bar: not a tap on the bar.
-  $("chapter-chron").onclick = (e) => e.stopPropagation();
+  for (const id of ["chapter-chron", "chapter-cal"]) $(id).onclick = (e) => e.stopPropagation();
   for (const a of document.querySelectorAll<HTMLAnchorElement>(".foot-chron")) a.href = withRegion("/chronik.html");
   $("chapter").onkeydown = (e) => {
     if (e.key === "Enter" || e.key === " ") $("chapter").click();

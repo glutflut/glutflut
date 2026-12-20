@@ -17,6 +17,7 @@ import { setupNews } from "./news";
 import { onNotices } from "./notices";
 import { markStorySeen, showStory, storySeen } from "./story";
 import { checkInstall } from "./install";
+import { remindClaimed } from "./remind";
 import { setupRadar } from "./radar";
 import { setupFinds } from "./finds";
 import { setupPerm, type PermMsg } from "./perm";
@@ -348,6 +349,7 @@ async function main() {
     claimed: () => {
       invite.claimed();
       firstClaimCard();
+      void remindClaimed();
     },
     notes: (node, f) => claimNotes(tiles, state, node, f),
     rate: {

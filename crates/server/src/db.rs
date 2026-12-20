@@ -1082,7 +1082,7 @@ pub fn analytics_summary(
         .query(
             &format!(
                 "SELECT code, sum(hits)::bigint FROM analytics.link_day \
-                 WHERE ({}) AND $1::text IS NOT NULL AND false = ANY($3) GROUP BY code ORDER BY 2 DESC",
+                 WHERE ({}) AND code !~ '^(open|step)' AND $1::text IS NOT NULL AND false = ANY($3) GROUP BY code ORDER BY 2 DESC",
                 period.date("day", false)
             ),
             &[&region, &p, &synthetic],

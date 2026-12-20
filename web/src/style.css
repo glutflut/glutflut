@@ -1388,8 +1388,9 @@ body.outside #actions { display: none; }
 #chapter-water { background: var(--water); }
 #chapter-goal { color: var(--muted); font-size: 12px; margin-top: 2px; }
 /* The chronicle, from the bar (campaign chapters only). */
-#chapter-chron { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--gold); text-decoration: none; }
-#chapter-chron[hidden], #chapter.folded #chapter-chron { display: none; }
+#chapter-chron, #chapter-cal { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--gold); text-decoration: none; }
+#chapter-cal { margin-left: 14px; }
+#chapter-chron[hidden], #chapter-cal[hidden], #chapter.folded #chapter-chron, #chapter.folded #chapter-cal { display: none; }
 .news-chron { margin: 0 0 10px; font-size: 14px; }
 .news-maint { margin: 0 0 10px; padding: 8px 10px; font-size: 14px; border: 1px solid var(--gold); border-radius: 10px; }
 .news-chron a { color: var(--gold); text-decoration: none; font-weight: 600; }
@@ -1552,12 +1553,13 @@ body.outside #actions { display: none; }
 #feedback-send:disabled { opacity: 0.45; }
 #feedback-open, #news-open { align-self: flex-start; }
 
-/* Install hint (install.ts). */
-#install { --card-top: 80px; z-index: 9; border: 2px solid var(--line); background: rgba(22, 24, 29, 0.98); }
-#install p { font-size: 14px; line-height: 1.4; margin: 6px 0 12px; }
-#install .row { display: flex; justify-content: flex-end; gap: 8px; }
-#install button { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
-#install button.primary { background: var(--gold); color: var(--ink); }
+/* Install hint (install.ts), calendar card (remind.ts). */
+#install, #remind { --card-top: 80px; z-index: 9; border: 2px solid var(--line); background: rgba(22, 24, 29, 0.98); }
+#install p, #remind p { font-size: 14px; line-height: 1.4; margin: 6px 0 12px; }
+#install .row, #remind .row { display: flex; justify-content: flex-end; gap: 8px; }
+#install button, #remind button, #remind a { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
+#remind a { text-decoration: none; }
+#install button.primary, #remind a.primary { background: var(--gold); color: var(--ink); }
 
 /* What's new (news.ts). */
 #news {
@@ -1735,6 +1737,8 @@ body.kiosk #nav,
 body.kiosk #intro,
 body.kiosk #news,
 body.kiosk #install,
+body.kiosk #remind,
+body.kiosk #chapter-cal,
 body.kiosk #switch,
 body.kiosk #zoom-hint,
 body.kiosk #hotspot-hint,

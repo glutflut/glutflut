@@ -139,6 +139,10 @@ pub static NEW_PLAYERS: Limiter = Limiter::new(1.0 / 3.0, 200.0);
 pub static WISHES: Limiter = Limiter::new(1.0 / 600.0, 3.0);
 /// Short-link hits counted per client (the redirect works regardless).
 pub static LINKS: Limiter = Limiter::new(1.0 / 600.0, 2.0);
+/// Page loads counted per client: one per 10 minutes after 2.
+pub static OPENS: Limiter = Limiter::new(1.0 / 600.0, 2.0);
+/// Steps towards playing counted per client.
+pub static STEPS: Limiter = Limiter::new(1.0 / 60.0, 8.0);
 /// Feedback: one per 5 minutes after 3.
 pub static FEEDBACK: Limiter = Limiter::new(1.0 / 300.0, 3.0);
 /// Recovery codes tried.

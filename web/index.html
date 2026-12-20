@@ -63,6 +63,7 @@
       </div>
       <div id="chapter-goal"></div>
       <a id="chapter-chron" href="/chronik.html" data-i18n="chapter.chronicle">Zur Chronik</a>
+      <a id="chapter-cal" href="/api/calendar.ics" data-i18n="remind.go" hidden>In den Kalender</a>
     </div>
 
     <nav id="nav">
@@ -408,6 +409,15 @@
       <div class="row">
         <button id="install-later" data-i18n="install.later">Nicht jetzt</button>
         <button id="install-go" class="primary" data-i18n="install.go">Installieren</button>
+      </div>
+    </div>
+
+    <div id="remind" class="card" role="dialog" aria-labelledby="remind-title" hidden>
+      <div class="sheet-title" id="remind-title" data-i18n="remind.title">Nicht verpassen</div>
+      <p id="remind-text"></p>
+      <div class="row">
+        <button id="remind-later" data-i18n="install.later">Nicht jetzt</button>
+        <a id="remind-go" class="primary" href="/api/calendar.ics" data-i18n="remind.go">In den Kalender</a>
       </div>
     </div>
 

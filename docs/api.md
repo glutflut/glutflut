@@ -19,6 +19,8 @@ Common conventions:
 | `GET /api/region/meta` | Region settings and the tile index. |
 | `GET /api/region` | The whole street graph as GeoJSON (large). |
 | `GET /{s,k,m,t,ig,h,p,plan,tv}` | Short links (sticker, card, mystery card, play-day flyer, Instagram, lecture hall, press, ARG, kiosk screen): 302 to `/`, counts one hit per day and code in `analytics.link_day` (no cookie; bots and repeats from one client within 10 minutes left out). |
+| `POST /api/step {step}` | A step from watching to playing (`ask`, `nopos`, `away`, `ready`, `join`), one more for today in `analytics.link_day` as `step:<step>`, in the Instagram or Facebook browser with `:ig`/`:fb`. Loads of `/` count there as `open`, `open:ig`, `open:fb`, `open:press`, `open:search` or `open:other`. No cookie, no id; bots left out. |
+| `GET /api/calendar.ics?region=&key=&lang=` | Calendar file of a campaign chapter: its start, once it runs its last hour. 404 once it is over. |
 | `GET /api/tile/{x}/{y}` | One z15 graph tile `{n, e}` (gzip). |
 | `GET /api/overview[&peek]` | Territory per tile `{z, t}` for the zoomed-out map; `peek`: 204 unless the region is loaded already. |
 | `GET /api/leaderboard` | See below. `max-age=10`; 503 `no scores yet`. |

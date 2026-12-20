@@ -18,6 +18,14 @@ export const watching = (): boolean =>
   params.has("watch") ||
   (!load(KEYS.token) && load(KEYS.joined) !== "1" && !params.has("sim") && !params.has("play"));
 
+/** Where people stop on the way to playing: only a number per day (opens.rs). */
+const sent = new Set<string>();
+function step(name: "ask" | "nopos" | "away" | "ready" | "join") {
+  if (kiosk || sent.has(name)) return;
+  sent.add(name);
+  void fetch("/api/step", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: name }), keepalive: true }).catch(() => {});
+}
+
 let gate: { slug: string; regions: () => RegionInfo[] } | null = null;
 let pending = false;
 /** Indoors: no position to check (a scanned code places the player). */
@@ -37,8 +45,15 @@ export async function tryJoin() {
   const { slug, regions } = gate;
   show("watch.locating", false);
   const pos = await locate(10_000);
-  if (!pos) return show("watch.nopos", true);
-  if (regionAt(regions(), pos)?.slug !== slug) return show("watch.away", false);
+  if (!pos) {
+    step("nopos");
+    return show("watch.nopos", true);
+  }
+  if (regionAt(regions(), pos)?.slug !== slug) {
+    step("away");
+    return show("watch.away", false);
+  }
+  step("ready");
   show("watch.join", true);
   ($("join") as HTMLButtonElement).onclick = join;
 }
@@ -47,7 +62,10 @@ export async function tryJoin() {
  *  Checks at once if the browser already allows the position, else on a tap. */
 export async function joinGate(slug: string, regions: () => RegionInfo[]) {
   gate = { slug, regions };
-  ($("join") as HTMLButtonElement).onclick = () => void tryJoin();
+  ($("join") as HTMLButtonElement).onclick = () => {
+    step("ask");
+    void tryJoin();
+  };
   const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
   if (pending || perm?.state === "granted") void tryJoin();
   else show("watch.locate", true);
@@ -55,6 +73,7 @@ export async function joinGate(slug: string, regions: () => RegionInfo[]) {
 
 /** Join: from now on this browser plays (a new socket says hello as a player). */
 export function join() {
+  step("join");
   save(KEYS.joined, "1");
   const u = new URL(location.href);
   u.searchParams.delete("watch");

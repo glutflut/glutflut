@@ -679,12 +679,15 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                             .delete(editor_keys::withdraw),
                     )
                     .route("/api/chronicle", get(chronicle::chronicle))
+                    .route("/api/calendar.ics", get(calendar::ics))
+                    .route("/api/step", post(opens::step))
                     .route("/api/mood", get(mood::mood))
                     .route("/api/media", get(editor_media::public))
                     .route("/api/media/{id}", get(editor_media::file));
                 for code in LINKS {
                     app = app.route(&format!("/{code}"), get(link_handler));
                 }
+                let opens = axum::middleware::from_fn_with_state(state.clone(), opens::layer);
                 let mut app = app.with_state(state);
                 let web = web_dir.map(|dir| {
                     let index = ServeFile::new(dir.join("index.html"));
@@ -698,6 +701,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                 };
                 let csp = csp(&shard_urls);
                 let app = app
+                    .layer(opens)
                     .layer(axum::middleware::from_fn(cache_headers))
                     .layer(axum::middleware::from_fn_with_state(csp, guard))
                     .layer(axum::middleware::from_fn(crate::admin::cors))
@@ -1839,34 +1843,8 @@ async fn link_handler(
     uri: axum::http::Uri,
 ) -> Response {
     let code = uri.path().trim_start_matches('/').to_string();
-    let ua = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let bot = ua.is_empty()
-        || [
-            "bot",
-            "crawl",
-            "spider",
-            "preview",
-            "facebookexternalhit",
-            "curl",
-            "wget",
-            "python",
-        ]
-        .iter()
-        .any(|b| ua.contains(b));
-    if !bot && limits::LINKS.allow(c) {
-        tokio::task::spawn_blocking(move || {
-            s.with_db(|c| {
-                c.execute(
-                    "INSERT INTO analytics.link_day (day, code, hits) VALUES (current_date, $1, 1) \
-                     ON CONFLICT (day, code) DO UPDATE SET hits = analytics.link_day.hits + 1",
-                    &[&code],
-                )
-            })
-        });
+    if !opens::bot(&headers) && limits::LINKS.allow(c) {
+        opens::count(&s, code);
     }
     (
         StatusCode::FOUND,
@@ -2995,6 +2973,9 @@ mod tests {
 #[path = "areas.rs"]
 mod areas;
 /// The campaigns' chronicle (public).
+#[path = "calendar.rs"]
+mod calendar;
+
 #[path = "chronicle.rs"]
 mod chronicle;
 /// Authoring tools (chapters), with this module's state and token checks.
@@ -3026,6 +3007,9 @@ mod maintenance;
 #[path = "mood.rs"]
 mod mood;
 /// Posts from the game: planned posts, drafts, the card (editor).
+#[path = "opens.rs"]
+mod opens;
+
 #[path = "posts.rs"]
 mod posts;
 /// Before/after report per focus place.
