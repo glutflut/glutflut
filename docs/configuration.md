@@ -398,6 +398,9 @@ Permanent player sources. They fade from `strength` to `floor` over `fade_s`; ea
 | `link_key_days` | 7 | – | server | Unused keys are gone after this many days. |
 | `survive` | 0 | 0.6 | server | A campaign start or end clears the map of permanent sources, except those at least this strong (0 = none survive). A link survives only with both ends. |
 | `outlook` | true | – | server | The profile shows how long an own source is safe, a mark where it can be taken and when it can be. Off: only its strength (also by `ELEMENTS_STEER_OFF`). |
+| `looks` | false | – | server | Owners choose how a source looks: form, colour and sign from a kit (`crates/shared/src/looks.rs`), more with each level and some badges. For show only. Needs V44. |
+| `emblem_m` | 0 (off) | – | server | A source within this many metres of a find its owner has uncovered carries the find's emblem, each once. Who takes the source and keeps it has the emblem; else it is free again. Everyone sees a crest, only the holder reads the find's name. Off with `ELEMENTS_STEER_OFF` (finds are at fixed places). Needs V45. |
+| `images` | false | – | server + app | Owners can give a source a picture of their own. It stays on their device until they send it in (only offered from 16), and others see it once an admin approved it (admin page). Anyone can report one, which hides it until checked again. Stored with the source's ticket hash only, deleted with the source or when refused. Mention it in your privacy policy first. Needs V46. |
 
 ### `[aether]`
 

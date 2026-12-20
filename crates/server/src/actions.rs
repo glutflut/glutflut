@@ -74,6 +74,8 @@ pub fn no_steering(r: &mut Rules) {
     r.progression.discover = false;
     // "Safe for 3 h" calls an owner back to one spot.
     r.keep.outlook = false;
+    // Finds are at fixed places, so their emblems are too.
+    r.keep.emblem_m = 0.0;
 }
 
 /// What the claiming player brings (levels): the

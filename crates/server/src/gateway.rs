@@ -180,6 +180,20 @@ pub enum FromWeb {
         ticket: String,
         motto: Option<String>,
     },
+    /// A look for an own permanent source.
+    Look {
+        conn: u64,
+        node: i64,
+        ticket: String,
+        look: u16,
+    },
+    /// An own image for an own permanent source (none: remove).
+    Image {
+        conn: u64,
+        node: i64,
+        ticket: String,
+        image: Option<String>,
+    },
     /// A claim through the link of `via`: what would it take now?
     Peek {
         conn: u64,
@@ -683,7 +697,11 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/step", post(opens::step))
                     .route("/api/mood", get(mood::mood))
                     .route("/api/media", get(editor_media::public))
-                    .route("/api/media/{id}", get(editor_media::file));
+                    .route("/api/media/{id}", get(editor_media::file))
+                    .route("/api/keep-image/{name}", get(keep_images::file))
+                    .route("/api/keep-image/remove", post(keep_images::remove_own))
+                    .route("/api/keep-image/{name}/report", post(keep_images::report))
+                    .route("/api/ops/keep-images/decide", post(keep_images::decide));
                 for code in LINKS {
                     app = app.route(&format!("/{code}"), get(link_handler));
                 }
@@ -1687,6 +1705,22 @@ async fn handle_socket(
                 ticket,
                 motto,
             },
+            ClientMsg::Look { node, ticket, look } => FromWeb::Look {
+                conn,
+                node,
+                ticket,
+                look,
+            },
+            ClientMsg::Image {
+                node,
+                ticket,
+                image,
+            } => FromWeb::Image {
+                conn,
+                node,
+                ticket,
+                image,
+            },
             ClientMsg::Peek { via, far } => FromWeb::Peek { conn, via, far },
             ClientMsg::Gift { node, ticket } => FromWeb::Gift { conn, node, ticket },
             ClientMsg::Link {
@@ -2472,8 +2506,8 @@ async fn ops_regions(
         .into_response()
 }
 
-/// `GET /api/ops/pending` (admin for all regions): images and campaign
-/// phrases waiting for approval in this shard's regions (admin page).
+/// `GET /api/ops/pending` (admin for all regions): images, campaign phrases
+/// and players' images of sources waiting for approval in this shard's regions (admin page).
 async fn ops_pending(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -2489,7 +2523,8 @@ async fn ops_pending(
         st.with_db(|db| {
             let media = editor_media::pending(db, &shard)?;
             let mottos = editor_mottos::pending(db, &shard)?;
-            Ok(serde_json::json!({ "media": media, "mottos": mottos }))
+            let keeps = keep_images::pending(db, &shard)?;
+            Ok(serde_json::json!({ "media": media, "mottos": mottos, "keeps": keeps }))
         })
     })
     .await
@@ -2998,6 +3033,8 @@ mod editor_places;
 /// The city's questions (editor).
 #[path = "editor_questions.rs"]
 mod editor_questions;
+#[path = "keep_images.rs"]
+pub mod keep_images;
 #[path = "layers.rs"]
 mod layers;
 /// Planned maintenance windows (admin page, app).

@@ -108,6 +108,17 @@ export function save(key: StoreKey, value: string | null) {
   }
 }
 
+/** The per-region keys in use that start with `prefix`. */
+export function keysOf(prefix: "elements.perm."): `elements.perm.${string}`[] {
+  const all = [...mem.keys()];
+  try {
+    for (let i = 0; i < localStorage.length; i++) all.push(localStorage.key(i) ?? "");
+  } catch {
+    // blocked: only this visit's
+  }
+  return [...new Set(all)].filter((k): k is `elements.perm.${string}` => k.startsWith(prefix));
+}
+
 /** Parsed JSON, or `null` if missing or broken. */
 export function loadJson<T>(key: StoreKey): T | null {
   try {

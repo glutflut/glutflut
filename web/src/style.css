@@ -398,6 +398,7 @@ body.watching #gps,
 body.watching #nav-me { display: none; }
 
 .me-marker {
+  pointer-events: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -797,9 +798,25 @@ button, a { touch-action: manipulation; }
 #my-keeps .keep-nick:focus { border-color: var(--line); background: var(--raised); outline: none; }
 #my-keeps .keep-nick:focus::placeholder { opacity: 0.45; }
 #my-keeps .keep-nick + .keep-hint { text-align: center; }
+#my-keeps .keep-pic-own { margin-top: 12px; }
+#my-keeps .keep-pic-own .keep-hint { margin: 8px 0; }
+#my-keeps .keep-send { width: 100%; min-height: 44px; }
+.source .pic-report { position: absolute; left: -2px; bottom: 34px; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+#my-keeps .keep-emblem-of { text-align: center; font-size: 13.5px; color: #ffd43b; }
 #my-keeps .keep-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 #my-keeps .keep-acts button { min-height: 44px; padding: 8px; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
 #my-keeps .keep-facts { font-size: 12.5px; color: var(--muted); text-align: center; }
+#my-keeps .looks summary { min-height: 40px; display: flex; align-items: center; font-size: 14px; font-weight: 700; cursor: pointer; }
+#my-keeps .looks summary::after { content: "▾"; margin-left: 6px; color: var(--muted); }
+#my-keeps .looks[open] summary::after { content: "▴"; }
+#my-keeps .looks .keep-hint { margin: 0 0 8px; }
+#my-keeps .look-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-bottom: 12px; }
+#my-keeps .look-row button { display: grid; place-items: center; height: 48px; padding: 5px; border: 2px solid transparent; border-radius: 10px; background: var(--raised); color: var(--fg); }
+#my-keeps .look-row button[aria-pressed="true"] { border-color: var(--fg); }
+#my-keeps .look-row button.locked { opacity: 0.35; filter: grayscale(0.8); }
+#my-keeps .look-row svg { height: 34px; max-width: 100%; }
+#my-keeps .look-row svg[viewBox="0 0 24 24"] { height: 22px; }
+#my-keeps .look-row i { display: block; width: 28px; height: 28px; border-radius: 50%; }
 #my-keeps .motto-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); }
 #my-keeps select.motto { flex: 1; min-width: 0; padding: 8px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--fg); }
 #perm-pick-list button { width: 100%; text-align: left; padding: 7px 10px; font-size: 14px; border: none; border-radius: 8px; background: var(--raised); color: var(--fg); }
@@ -1013,7 +1030,7 @@ body.game .maplibregl-ctrl-attrib a { color: #ccd; }
 @keyframes src-breathe { 50% { filter: brightness(1.35); } }
 /* Permanent source: its emblem stands above the marker, with a shadow on the ground. */
 .source .keep-emblem { position: absolute; left: 7px; bottom: 36px; width: 26px; height: 37px; pointer-events: none; }
-.source .keep-emblem svg { filter: drop-shadow(0 0 5px rgba(var(--glow), 0.9)); animation: emblem-hover 3.6s ease-in-out infinite; }
+.source .keep-emblem svg { overflow: visible; filter: drop-shadow(0 0 5px rgba(var(--glow), 0.9)); animation: emblem-hover 3.6s ease-in-out infinite; }
 .source .keep-emblem .shadow {
   position: absolute; left: 4px; bottom: -6px; width: 18px; height: 6px; border-radius: 50%;
   background: rgba(0, 0, 0, 0.35); filter: blur(2px);

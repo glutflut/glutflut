@@ -262,6 +262,14 @@ pub struct Keep {
     /// Tell owners how long a source is safe and when it can be taken (else
     /// only its strength).
     pub outlook: bool,
+    /// Owners choose how a source looks (form, colour, sign: `looks`).
+    pub looks: bool,
+    /// A source within this of a find its owner has uncovered carries the
+    /// find's emblem (one each; goes to who takes the source; 0: off).
+    pub emblem_m: f32,
+    /// Owners can give a source an image of their own, seen by others once an
+    /// admin approved it.
+    pub images: bool,
 }
 
 impl Default for Keep {
@@ -295,6 +303,9 @@ impl Default for Keep {
             found_days: 7.0,
             survive: 0.0,
             outlook: true,
+            looks: false,
+            emblem_m: 0.0,
+            images: false,
         }
     }
 }

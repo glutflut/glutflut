@@ -26,6 +26,10 @@ use crate::analytics::now_s;
 use crate::sim::{ElementSource, GameRules, NodeById, SourceKind};
 
 const SAVE_EVERY_S: f64 = 60.0;
+/// How often approvals and reports of images are read.
+const IMAGES_EVERY_S: f64 = 60.0;
+/// A source gets a new image at most this often.
+const IMAGE_GAP_S: f64 = 60.0;
 /// More attempts when the stored sources can't be read.
 const LOAD_TRIES: u32 = 3;
 const POINTS_EVERY_S: f64 = 60.0;
@@ -40,6 +44,7 @@ const REDEEM_EVERY_S: f64 = 20.0;
 const POT_WEEKS: i64 = 8;
 
 pub type Hash = [u8; 32];
+use crate::gateway::keep_images::{self, Pic};
 
 /// What makes a node's `ElementSource` (kind `Keep`) a player's: the ticket
 /// hash, wear from enemy claims (`Keep::hit`) and points not paid out yet.
@@ -48,6 +53,8 @@ pub struct KeepInfo {
     pub ticket: Hash,
     pub wear: f32,
     pub points: f32,
+    /// The find whose emblem it carries (`Source::emblem`), for who takes it.
+    pub emblem: i64,
     /// Linked partner's ticket hash (`[keep] link`).
     pub link: Option<Hash>,
 }
@@ -149,6 +156,16 @@ pub fn look(rules: &Rules, s: &ElementSource, wear: f32, affinity: f32) -> KeepL
     }
 }
 
+/// What everyone sees of an emblem: a crest drawn from this number, always the
+/// same for a find, without telling which (0: none).
+pub fn crest(find: i64) -> u16 {
+    if find == 0 {
+        return 0;
+    }
+    let h = Sha256::digest([b"crest:", &find.to_le_bytes()[..]].concat());
+    u16::from_le_bytes([h[0], h[1]]).max(1)
+}
+
 /// One stored permanent source.
 #[derive(Clone)]
 struct Row {
@@ -163,6 +180,9 @@ struct Row {
     ticket: Hash,
     /// Tag line (`mottos`, 0 none).
     motto: u16,
+    /// `looks::pack` (0 the usual look).
+    look: u16,
+    emblem: i64,
     link: Option<Hash>,
 }
 
@@ -214,6 +234,11 @@ struct Snapshot {
 enum Msg {
     Save(Snapshot),
     Barrier(Sender<()>),
+    /// A source's new image (id, as sent), or none any more.
+    Image(Hash, Option<(i64, String)>),
+    ImageMoved(Hash, Hash),
+    /// Read the images' state again (`pics`).
+    Images,
 }
 
 #[derive(Resource)]
@@ -238,6 +263,13 @@ pub struct Keeps {
     points_at: f64,
     tx: Option<crate::writers::LaneTx<Msg>>,
     rx: Option<Receiver<f64>>,
+    /// Images by ticket hash: id, approved (`keep_images`), as last read.
+    images: HashMap<Hash, (i64, bool)>,
+    images_rx: Option<Receiver<Vec<Pic>>>,
+    images_read: bool,
+    images_at: f64,
+    /// Memory only: last image sent per source.
+    image_sent: HashMap<Hash, f64>,
     /// Local days of the region (weeks of the pot, releases per day).
     pub clock: crate::clock::Clock,
 }
@@ -261,6 +293,11 @@ impl Keeps {
             points_at: 0.0,
             tx: None,
             rx: None,
+            images: HashMap::new(),
+            images_rx: None,
+            images_read: false,
+            images_at: 0.0,
+            image_sent: HashMap::new(),
             clock: Default::default(),
         };
         let Some(db) = db.filter(|_| enabled) else {
@@ -298,15 +335,18 @@ impl Keeps {
             }
         }
         let (btx, brx) = crossbeam_channel::unbounded();
+        let (ptx, prx) = crossbeam_channel::unbounded();
         let key = format!("keeps {region}");
         k.tx = Some(crate::writers::lane(&key, |rx| Writer {
             db,
             region,
             rx,
             boundaries: btx,
+            pics: ptx,
             check_at: Instant::now(),
         }));
         k.rx = Some(brx);
+        k.images_rx = Some(prx);
         k
     }
 
@@ -367,6 +407,42 @@ impl Keeps {
         }
         self.redeemed.insert(player, now);
         true
+    }
+
+    /// `pending`, `approved` or `none`; not known before the first read.
+    pub fn image_state(&self, keep: &Hash) -> Option<&'static str> {
+        match self.images.get(keep) {
+            Some((_, true)) => Some("approved"),
+            Some(_) => Some("pending"),
+            None => self.images_read.then_some("none"),
+        }
+    }
+
+    /// A new image for the source (none: remove it); false: too soon.
+    pub fn set_image(&mut self, keep: Hash, image: Option<String>, now: f64) -> bool {
+        let Some(tx) = &self.tx else { return false };
+        let Some(image) = image else {
+            self.images.remove(&keep);
+            let _ = tx.send(Msg::Image(keep, None));
+            return true;
+        };
+        self.image_sent.retain(|_, t| now - *t < IMAGE_GAP_S);
+        if self.image_sent.contains_key(&keep) {
+            return false;
+        }
+        self.image_sent.insert(keep, now);
+        let id = rand::random_range(1..i64::MAX);
+        self.images.insert(keep, (id, false));
+        let _ = tx.send(Msg::Image(keep, Some((id, image))));
+        true
+    }
+
+    /// The source moved and has a new ticket: its image goes along.
+    pub fn image_moved(&mut self, from: &Hash, to: Hash) {
+        if let (Some(i), Some(tx)) = (self.images.remove(from), &self.tx) {
+            self.images.insert(to, i);
+            let _ = tx.send(Msg::ImageMoved(*from, to));
+        }
     }
 
     /// Points of a fallen source into the pot; `by`: the level of who took it.
@@ -608,6 +684,10 @@ pub fn restore(
                 kind: SourceKind::Keep,
                 supply: 1.0,
                 motto: r.motto,
+                look: r.look,
+                emblem: r.emblem,
+                // Known once `keep_images` is read (`tick`).
+                image: 0,
                 sieged: false,
                 linked: r.link.is_some(),
                 aether: 1.0,
@@ -616,6 +696,7 @@ pub fn restore(
                 ticket: r.ticket,
                 wear: r.wear,
                 points: r.points,
+                emblem: r.emblem,
                 link: r.link,
             },
         ));
@@ -642,6 +723,7 @@ pub fn tick(
     let now = now_s();
     // Taken over, given up or expired: the source is no longer a Keep.
     let mut fallen = Vec::new();
+    let mut won = Vec::new();
     for (e, _, k, s) in &q {
         if s.is_none_or(|s| s.kind != SourceKind::Keep) {
             // Another claim stands there now: someone took it.
@@ -652,8 +734,17 @@ pub fn tick(
                     _ => 0,
                 });
             keeps.pot_add(k.ticket, k.points, by);
+            if by.is_some() && k.emblem != 0 {
+                won.push((e, k.emblem));
+            }
             commands.entity(e).remove::<KeepInfo>();
             fallen.push(k.ticket);
+        }
+    }
+    // The emblem passes to the claim that took it.
+    for (e, emblem) in won {
+        if let Ok((.., Some(mut s))) = q.get_mut(e) {
+            s.emblem = emblem;
         }
     }
     // Their partners lose the link.
@@ -665,6 +756,30 @@ pub fn tick(
                     s.linked = false;
                 }
                 keeps.dirty = true;
+            }
+        }
+    }
+    // Approved images onto their sources (also when one was just removed).
+    if rules.0.keep.images {
+        if now >= keeps.images_at {
+            keeps.images_at = now + IMAGES_EVERY_S;
+            if let Some(tx) = &keeps.tx {
+                let _ = tx.send(Msg::Images);
+            }
+        }
+        let read = keeps.images_rx.as_ref().and_then(|r| r.try_iter().last());
+        if let Some(v) = read {
+            keeps.images_read = true;
+            keeps.images = v.into_iter().map(|(h, id, ok)| (h, (id, ok))).collect();
+        }
+        for (_, _, k, s) in &mut q {
+            let want = keeps
+                .images
+                .get(&k.ticket)
+                .filter(|i| i.1)
+                .map_or(0, |i| i.0);
+            if let Some(mut s) = s.filter(|s| s.kind == SourceKind::Keep && s.image != want) {
+                s.image = want;
             }
         }
     }
@@ -733,6 +848,8 @@ pub fn tick(
                     points: k.points,
                     ticket: k.ticket,
                     motto: s.motto,
+                    look: s.look,
+                    emblem: s.emblem,
                     link: k.link,
                 })
             })
@@ -770,7 +887,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
     let moved = |n: i64| moves.get(&n).copied().unwrap_or(n);
     let rows = c
         .query(
-            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link \
+            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem \
              FROM game.keeps WHERE region = $1",
             &[&region],
         )?
@@ -791,6 +908,8 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
                     .and_then(elements_shared::mottos::parse)
                     .unwrap_or(0),
                 link: r.get::<_, Option<Vec<u8>>>(10).and_then(h),
+                look: r.get::<_, i16>(11).max(0) as u16,
+                emblem: r.get(12),
             })
         })
         .collect();
@@ -869,7 +988,13 @@ fn boundary(c: &mut postgres::Client, region: &str) -> Result<Option<f64>, postg
     .get(0))
 }
 
-fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), postgres::Error> {
+/// `purge`: also delete the images of sources that are gone.
+fn write(
+    c: &mut postgres::Client,
+    region: &str,
+    s: &Snapshot,
+    purge: bool,
+) -> Result<(), postgres::Error> {
     let mut t = c.transaction()?;
     t.execute("DELETE FROM game.keeps WHERE region = $1", &[&region])?;
     let k = &s.keeps;
@@ -881,11 +1006,13 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
         .iter()
         .map(|r| elements_shared::mottos::key_of(r.motto).map(String::from))
         .collect();
+    let emblems: Vec<i64> = k.iter().map(|r| r.emblem).collect();
+    let looks: Vec<i16> = k.iter().map(|r| r.look as i16).collect();
     let links: Vec<Option<&[u8]>> = k.iter().map(|r| r.link.as_ref().map(|l| &l[..])).collect();
     t.execute(
-        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link) \
-         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
-           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li)",
+        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem) \
+         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo, em FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
+           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[], $14::int8[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo, em)",
         &[
             &region,
             &nodes,
@@ -899,8 +1026,13 @@ fn write(c: &mut postgres::Client, region: &str, s: &Snapshot) -> Result<(), pos
             &tickets,
             &mottos,
             &links,
+            &looks,
+            &emblems,
         ],
     )?;
+    if purge {
+        keep_images::purge(&mut t, region, &tickets)?;
+    }
     t.execute("DELETE FROM game.keep_pot WHERE region = $1", &[&region])?;
     let pt: Vec<&[u8]> = s.pot.iter().map(|p| &p.0[..]).collect();
     let pp: Vec<i32> = s.pot.iter().map(|p| p.1.points as i32).collect();
@@ -965,6 +1097,7 @@ struct Writer {
     region: String,
     rx: Receiver<Msg>,
     boundaries: Sender<f64>,
+    pics: Sender<Vec<Pic>>,
     check_at: Instant,
 }
 
@@ -988,6 +1121,8 @@ impl crate::writers::Lane for Writer {
         // Only the newest snapshot matters; barriers after it is written.
         let mut save: Option<Snapshot> = None;
         let mut acks = Vec::new();
+        let mut images = Vec::new();
+        let mut read = false;
         let open = loop {
             match self.rx.try_recv() {
                 Ok(Msg::Save(n)) => {
@@ -995,14 +1130,45 @@ impl crate::writers::Lane for Writer {
                     save = Some(Snapshot { reset, ..n });
                 }
                 Ok(Msg::Barrier(a)) => acks.push(a),
+                Ok(Msg::Images) => read = true,
+                Ok(m) => images.push(m),
                 Err(crossbeam_channel::TryRecvError::Empty) => break true,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => break false,
             }
         };
+        // Images first; then no clearing up with this save, which may be older
+        // than the source of an image.
+        let purge = images.is_empty();
+        for m in images {
+            let Some(c) = pg.get(db) else { continue };
+            let r = &self.region;
+            let res = match &m {
+                Msg::Image(h, Some((id, data))) => match keep_images::process(data) {
+                    Some(jpeg) => keep_images::store(c, r, h, *id, &jpeg),
+                    None => keep_images::remove(c, r, h),
+                },
+                Msg::Image(h, None) => keep_images::remove(c, r, h),
+                Msg::ImageMoved(from, to) => keep_images::rename(c, r, from, to),
+                _ => Ok(()),
+            };
+            if let Err(e) = res {
+                pg.failed(db, "keep images", &crate::db::detail(&e));
+            }
+        }
         if let Some(s) = save {
             if let Some(c) = pg.get(db) {
-                if let Err(e) = write(c, &self.region, &s) {
+                if let Err(e) = write(c, &self.region, &s, purge) {
                     pg.failed(db, "keeps write", &crate::db::detail(&e));
+                }
+            }
+        }
+        if read {
+            if let Some(c) = pg.get(db) {
+                match keep_images::list(c, &self.region) {
+                    Ok(v) => {
+                        let _ = self.pics.send(v);
+                    }
+                    Err(e) => pg.failed(db, "keep images", &crate::db::detail(&e)),
                 }
             }
         }
@@ -1150,6 +1316,8 @@ mod tests {
             points,
             ticket: [node as u8; 32],
             motto: 0,
+            look: 0,
+            emblem: 0,
             link: None,
         }
     }
@@ -1240,6 +1408,33 @@ mod tests {
         assert_eq!(w.get::<ElementSource>(e).unwrap().faction, Faction::Fire);
         let f = w.resource_mut::<Keeps>().pot_take(&[2; 32]).unwrap();
         assert_eq!((f.points, f.by), (10, Some(0)), "taken, level unknown");
+    }
+
+    #[test]
+    fn an_emblem_passes_to_the_claim_that_takes_the_source() {
+        let r = rules();
+        let (mut w, e) = with_keep(&r);
+        w.get_mut::<KeepInfo>(e).unwrap().emblem = 77;
+        let t = w.register_system(tick);
+        w.run_system(t).unwrap();
+        // Fire takes it.
+        let claim = ElementSource::claim(
+            &r,
+            Faction::Fire,
+            SourceKind::Claim,
+            540.0,
+            Some(1),
+            1.0,
+            false,
+            0.0,
+        );
+        w.entity_mut(e).insert(claim);
+        w.run_system(t).unwrap();
+        assert_eq!(w.get::<ElementSource>(e).unwrap().emblem, 77);
+        assert!(w.get::<KeepInfo>(e).is_none());
+        assert_eq!(crest(77), crest(77));
+        assert_ne!(crest(77), crest(78));
+        assert_eq!(crest(0), 0);
     }
 
     #[test]

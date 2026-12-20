@@ -186,6 +186,18 @@ pub fn inbox(
                 ticket,
                 motto,
             } => keep::motto(g, &c, conn, node, &ticket, motto.as_deref()),
+            FromWeb::Look {
+                conn,
+                node,
+                ticket,
+                look,
+            } => keep::look(g, &c, conn, node, &ticket, look),
+            FromWeb::Image {
+                conn,
+                node,
+                ticket,
+                image,
+            } => keep::image(g, &c, conn, node, &ticket, image),
             FromWeb::Peek {
                 conn,
                 via,

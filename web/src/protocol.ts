@@ -10,7 +10,7 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "busy" }
   | { "t": "recover", ok: boolean, reason: "unknown" | "wait", }
   | { "t": "pow", c: string, bits: number, }
-  | { "t": "welcome", token: string, faction: Faction, sim: boolean, levels: boolean, abilities: boolean, reach_m: number, supply: boolean, anchor_gap_m: number, reinforce: boolean, keep: boolean, keep_used: number, keep_base: number, keep_per_level: number, keep_gap_m: number, keep_points_h: number, keep_link: boolean, keep_link_keys: number, mottos: Array<MottoItem>, hotspot_m: number, version: string, invite: string, invite_points: number, watch: boolean, indoor: boolean, codes: boolean, claim_m: number, fool: boolean, }
+  | { "t": "welcome", token: string, faction: Faction, sim: boolean, levels: boolean, abilities: boolean, reach_m: number, supply: boolean, anchor_gap_m: number, reinforce: boolean, keep: boolean, keep_used: number, keep_base: number, keep_per_level: number, keep_gap_m: number, keep_points_h: number, keep_link: boolean, keep_link_keys: number, mottos: Array<MottoItem>, looks?: LookKit, images: boolean, hotspot_m: number, version: string, invite: string, invite_points: number, watch: boolean, indoor: boolean, codes: boolean, claim_m: number, fool: boolean, }
   | { "t": "state", nodes: Array<[number, number, number]>, }
   | { "t": "overview", tiles: Array<[number, number, number, number, number, number]>, full: boolean, }
   | { "t": "totals", fire: number, water: number, front: number, }
@@ -57,9 +57,11 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "sources", items: Array<SourceRow>, }
   | { "t": "sourcesdiff", set: Array<SourceRow>, gone: Array<number>, }
   | { "t": "keep", node: number, ok: boolean, reason?: string, ticket?: string, topup: boolean, wait: number, keys?: Array<string>, }
-  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, look?: KeepLook, by?: number, }
+  | { "t": "kept", ticket: string, state: "standing" | "fallen" | "gone", node?: number, points: number, look?: KeepLook, emblem?: string, image?: string, by?: number, }
   | { "t": "released", ok: boolean, }
   | { "t": "motto", node: number, ok: boolean, reason?: string, }
+  | { "t": "look", node: number, ok: boolean, reason?: string, }
+  | { "t": "image", node: number, ok: boolean, reason?: string, }
   | { "t": "peek", via: string, node?: number, reason?: "linked" | "nokey" | "gone" | "linkfar" | "linkdown" | "asleep", lon?: number, lat?: number, }
   | { "t": "found", origin: "ember" | "bottle", region: string, name: string, key: string, }
   | { "t": "gift", node: number, ok: boolean, key?: string, reason?: "off" | "notyours" | "soon", }
@@ -96,6 +98,8 @@ export type ClientMsg = { "t": "hello", token: string | null, bot?: boolean, til
   | { "t": "cheer", side: Faction, }
   | { "t": "level", level: number, }
   | { "t": "motto", node: number, ticket: string, motto?: string | null, }
+  | { "t": "look", node: number, ticket: string, look: number, }
+  | { "t": "image", node: number, ticket: string, image?: string | null, }
   | { "t": "peek", via: string, far?: Far | null, }
   | { "t": "gift", node: number, ticket: string, }
   | { "t": "link", node: number, ticket: string, to?: number | null, to_ticket?: string | null, key?: string | null, }
@@ -128,7 +132,7 @@ export type SourceKind = "" | "spark" | "anchor" | "cut" | "keep";
 /**
  * What `SourceItem` serializes to (TS only).
  */
-export type SourceRow = [number, Faction, number, number, boolean, number, number, number, number, SourceKind, boolean, string | null, boolean, boolean];
+export type SourceRow = [number, Faction, number, number, boolean, number, number, number, number, SourceKind, boolean, string | null, boolean, boolean, number, [number, string | null] | null];
 
 /**
  * A tag line (`elements_shared::mottos`): its key, side, the level it
@@ -136,6 +140,17 @@ export type SourceRow = [number, Faction, number, number, boolean, number, numbe
  * (`c-<n>`) bring their texts.
  */
 export type MottoItem = { key: string, side: Faction, level: number, badge?: string, names?: Record<string, string>, };
+
+/**
+ * A part of the kit for permanent sources (`elements_shared::looks`): the
+ * level it needs, or a badge (prefix).
+ */
+export type LookPart = { key: string, level: number, badge?: string, };
+
+/**
+ * The kit: a look is form + tint * 16 + sign * 256 (places in these lists).
+ */
+export type LookKit = { forms: Array<LookPart>, tints: Array<LookPart>, signs: Array<LookPart>, };
 
 /**
  * Age group in `profile`.

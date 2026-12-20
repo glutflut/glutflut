@@ -21,6 +21,7 @@ pub mod field;
 pub mod fog;
 pub mod geo;
 pub mod hinterland;
+pub mod looks;
 pub mod mottos;
 pub mod progression;
 pub mod radar;

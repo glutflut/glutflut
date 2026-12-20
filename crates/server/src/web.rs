@@ -222,6 +222,18 @@ pub(crate) fn source_item(
                 .flatten(),
             sieged: s.sieged,
             linked: s.linked,
+            look: if s.kind == SourceKind::Keep && rules.keep.looks {
+                s.look
+            } else {
+                0
+            },
+            crest: if s.kind == SourceKind::Keep && rules.keep.emblem_m > 0.0 {
+                crate::keep::crest(s.emblem)
+            } else {
+                0
+            },
+            image: (s.kind == SourceKind::Keep && rules.keep.images && s.image != 0)
+                .then(|| crate::gateway::keep_images::name(s.image)),
         })
     }
 }
@@ -723,7 +735,22 @@ pub fn broadcast(
     sources: Query<(&GeoNode, &ElementSource)>,
     slots: Query<&ScoreSlot>,
     rules: Res<crate::sim::GameRules>,
-    mut last: Local<HashMap<i64, (Faction, Option<u32>, f32, &'static str, u16, bool)>>,
+    mut last: Local<
+        HashMap<
+            i64,
+            (
+                Faction,
+                Option<u32>,
+                f32,
+                &'static str,
+                u16,
+                bool,
+                u16,
+                i64,
+                i64,
+            ),
+        >,
+    >,
     mut sparks: ResMut<crate::hinterland::SparkNews>,
     sim: Option<Res<crate::sim::ElementSim>>,
 ) {
@@ -759,6 +786,9 @@ pub fn broadcast(
                         source_kind(s, &rules.0),
                         s.motto,
                         s.sieged,
+                        s.look,
+                        s.emblem,
+                        s.image,
                     ),
                 )
             })
@@ -769,8 +799,17 @@ pub fn broadcast(
         n += 1;
         match last.get_mut(&id) {
             Some(l) => {
-                let (f, by, age, k, mo, sg) = now;
-                if f != l.0 || by != l.1 || age + 0.5 < l.2 || k != l.3 || mo != l.4 || sg != l.5 {
+                let (f, by, age, k, mo, sg, lo, em, im) = now;
+                if f != l.0
+                    || by != l.1
+                    || age + 0.5 < l.2
+                    || k != l.3
+                    || mo != l.4
+                    || sg != l.5
+                    || lo != l.6
+                    || em != l.7
+                    || im != l.8
+                {
                     set.push(id);
                 }
                 *l = now;

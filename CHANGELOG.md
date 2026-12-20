@@ -18,6 +18,20 @@ All notable changes to Glut & Flut. Versions follow
   every 15 minutes once at least 5 players (`ELEMENTS_K`) of that side claimed,
   otherwise at midnight; the world ranking always at midnight. Own points and
   the sides stay live.
+- Looks for permanent sources: form, colour and sign from a kit, chosen on the
+  source's page, seen by everyone on the map. More parts with each level; a
+  ribbon for taking part in a campaign chapter, a cup for winning one, a compass
+  for a full collection. For show only. Off by default: `[keep] looks`.
+  **Needs migration V44 before the new server** (`game.keeps.look`).
+- Emblems of finds: a permanent source near a find its owner has uncovered
+  carries that find's emblem, each once. Whoever takes the source and keeps it
+  gets the emblem. A crest on the map, the name only for the holder. Off by
+  default: `[keep] emblem_m`; never where `ELEMENTS_STEER_OFF` applies.
+  **Needs migration V45** (`game.keeps.emblem`).
+- Own pictures for permanent sources: made small on the device and seen only
+  there until sent in (from 16) and approved on the admin page. Others can
+  report one. Deleted with the source. Off by default: `[keep] images`.
+  **Needs migration V46 before the new server** (`game.keep_images`).
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads
