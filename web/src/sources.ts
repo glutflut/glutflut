@@ -29,12 +29,14 @@ export type Src = {
   linked: boolean;
   /** How a permanent source looks (`looks.ts`; 0 the usual). */
   look: number;
+  /** The emblem of a find it carries (`crestSvg`; 0 none). */
+  crest: number;
 };
 export type SourceItems = Extract<ServerMsg, { t: "sources" }>["items"];
 
 /** A row of `sources`/`sourcesdiff`; `own`: the node of this device's permanent source. */
 function toSrc(
-  [node, faction, left, full, mine, lon, lat, build = 0, ramp = 0, kind = "", nokeep = false, motto = null, sieged = false, linked = false, look = 0]: SourceItems[number],
+  [node, faction, left, full, mine, lon, lat, build = 0, ramp = 0, kind = "", nokeep = false, motto = null, sieged = false, linked = false, look = 0, crest = 0]: SourceItems[number],
   own: ReadonlySet<number>,
   now: number,
 ): Src {
@@ -54,11 +56,12 @@ function toSrc(
     sieged,
     linked,
     look,
+    crest,
   };
 }
 
 export const building = (s: Src, now: number) => s.ready > now && s.ramp > 0;
-const srcKey = (s: Src, now: number) => `${s.faction}${s.mine}${building(s, now)}${s.kind}${s.sieged}${s.linked}${s.look}`;
+const srcKey = (s: Src, now: number) => `${s.faction}${s.mine}${building(s, now)}${s.kind}${s.sieged}${s.linked}${s.look}/${s.crest}`;
 const ARC_R = 14;
 const ARC_C = 2 * Math.PI * ARC_R;
 
@@ -139,7 +142,7 @@ export function setupSources(map: maplibregl.Map) {
     el.innerHTML =
       // A glow by the life left (draw sets --life); permanent sources get their emblem above.
       `<div class="src-glow"></div>` +
-      (s.kind === "keep" ? keepEmblem(s.faction, s.look) : "") +
+      (s.kind === "keep" ? keepEmblem(s.faction, s.look, s.crest) : "") +
       `<svg viewBox="0 0 40 40" width="40" height="40">` +
       (s.mine ? `<circle cx="20" cy="20" r="18.5" fill="none" stroke="#fff" stroke-width="3"/>` : "") +
       // Linked permanent source: a dotted ring (not with which one).
@@ -233,6 +236,6 @@ export function setupSources(map: maplibregl.Map) {
 }
 
 /** Above a permanent source: a flickering flame (Glut) or a faceted crystal (Eis), or its owner's look, with its shadow. */
-function keepEmblem(f: Faction, look: number) {
-  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="26" height="37">${emblem(f, look)}</svg></div>`;
+function keepEmblem(f: Faction, look: number, crest: number) {
+  return `<div class="keep-emblem ${f}"><span class="shadow"></span><svg viewBox="0 0 24 34" width="26" height="37">${emblem(f, look, crest)}</svg></div>`;
 }

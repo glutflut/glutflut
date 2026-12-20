@@ -143,11 +143,29 @@ let kit: LookKit | null = null;
 export const setKit = (k: LookKit | null) => (kit = k);
 export const theKit = () => kit;
 
-/** The drawing of a look (inside a viewBox of `0 0 24 34`). */
-export function emblem(f: Faction, look: number): string {
+const FIELDS = ["#c92a2a", "#1864ab", "#2b8a3e", "#5f3dc4", "#0b7285", "#862e9c"];
+const SHIELDS = [
+  "M0 -7A7 7 0 1 1 0 7A7 7 0 1 1 0 -7Z",
+  "M-6.4 -6.6H6.4V0.5C6.4 4.4 3.4 6.8 0 8C-3.4 6.8 -6.4 4.4 -6.4 0.5Z",
+  "M0 -7.6L6.6 -3.8V3.8L0 7.6L-6.6 3.8V-3.8Z",
+  "M0 -8L8 0L0 8L-8 0Z",
+];
+const CHARGES = Object.keys(SIGNS);
+
+/** The emblem of a find (server: `keep::crest`): a golden crest drawn from its
+ *  number, always the same for a find. Inside a box of 18 x 18 around 0/0. */
+export function crestSvg(n: number): string {
+  const charge = CHARGES[n % CHARGES.length]!;
+  const field = FIELDS[Math.floor(n / CHARGES.length) % FIELDS.length]!;
+  const shield = SHIELDS[Math.floor(n / (CHARGES.length * FIELDS.length)) % SHIELDS.length]!;
+  return `<g class="crest"><path d="${shield}" fill="${field}" stroke="#ffd43b" stroke-width="1.6"/><g transform="translate(-3.6 -3.6) scale(0.3)">${signSvg(charge, "#ffec99")}</g></g>`;
+}
+
+/** The drawing of a look (inside a viewBox of `0 0 24 34`), with the crest of the find it carries. */
+export function emblem(f: Faction, look: number, crest = 0): string {
   const key = (slot: Slot) => (kit ? (partsOf(kit, slot)[partOf(look, slot)]?.key ?? "") : "");
   const draw = FORMS[f][key("form")] ?? FORMS[f].classic!;
   const sign = key("sign");
   const badge = SIGNS[sign] ? `<g class="sign"><circle cx="17.6" cy="27.4" r="6.4" fill="${DARK}" stroke="#fff" stroke-width="0.9"/><g transform="translate(13.2 23) scale(0.367)">${signSvg(sign, "#fff")}</g></g>` : "";
-  return draw(tintOf(f, key("tint"))) + badge;
+  return draw(tintOf(f, key("tint"))) + badge + (crest ? `<g transform="translate(3.5 15) scale(0.9)">${crestSvg(crest)}</g>` : "");
 }

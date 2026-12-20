@@ -13,6 +13,11 @@ All notable changes to Glut & Flut. Versions follow
   ribbon for taking part in a campaign chapter, a cup for winning one, a compass
   for a full collection. For show only. Off by default: `[keep] looks`.
   **Needs migration V44 before the new server** (`game.keeps.look`).
+- Emblems of finds: a permanent source near a find its owner has uncovered
+  carries that find's emblem, each once. Whoever takes the source and keeps it
+  gets the emblem. A crest on the map, the name only for the holder. Off by
+  default: `[keep] emblem_m`; never where `ELEMENTS_STEER_OFF` applies.
+  **Needs migration V45** (`game.keeps.emblem`).
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads

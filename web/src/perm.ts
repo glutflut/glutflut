@@ -29,7 +29,8 @@ const REDEEM_GAP_MS = 25_000;
  * `keys`: unused link keys to this source (server `[keep] link_keys`).
  * Only here, never sent: `nick` (its name), `since` (placed, ms), `got`
  * (points it brought), `seen` (the server's last word on its strength),
- * `look` (how it looks, as last seen on the map or chosen). */
+ * `look` (how it looks, as last seen on the map or chosen), `crest` and
+ * `emblem` (the find whose emblem it carries: the crest, the name). */
 type Stored = {
   ticket: string;
   node: number;
@@ -42,9 +43,11 @@ type Stored = {
   got?: number;
   seen?: Seen;
   look?: number;
+  crest?: number;
+  emblem?: string;
 };
 /** A fallen source until its owner has read it; `by`: the taker's level (0: unknown; none: nobody took it). */
-type Gone = { name: string; side: Faction; by?: number; since?: number; at: number };
+type Gone = { name: string; side: Faction; by?: number; since?: number; at: number; emblem?: string };
 const GONE_KEY = () => `elements.keepgone.${region}` as const;
 const GONE_MAX = 3;
 const NICK_MAX = 24;
@@ -142,6 +145,7 @@ export type PermSrc = {
   sieged?: boolean;
   linked?: boolean;
   look?: number;
+  crest?: number;
 };
 
 export type PermMsg = Extract<ServerMsg, { t: "keep" | "kept" | "released" | "motto" | "look" | "link" | "gift" }>;
@@ -631,12 +635,12 @@ export function setupPerm(
     head.append(el("span", "keep-name", label(m)), el("span", "keep-pct", percent(m)));
     const motto = chosen.get(m.node) ?? shownMotto.get(m.node);
     const p = linkOn ? partner(m) : null;
-    const sub = [motto ? `„${mottoText(motto)}“` : "", p ? `↔ ${partnerName(p)}` : ""].filter(Boolean).join(" · ");
+    const sub = [m.emblem ? `⚜ ${m.emblem}` : "", motto ? `„${mottoText(motto)}“` : "", p ? `↔ ${partnerName(p)}` : ""].filter(Boolean).join(" · ");
     const foot = el("span", "keep-foot");
     foot.append(el("span", "keep-safe", ring ? `${t("perm.ring")} · ${safe.text}` : safe.text), el("span", "keep-dist", d === null ? "" : dist(d)));
     const body = el("span", "keep-body");
     body.append(head, ...(sub ? [el("span", "keep-sub", sub)] : []), bar(m), foot);
-    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0), body);
+    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest), body);
     return b;
   }
 
@@ -651,7 +655,7 @@ export function setupPerm(
     head.append(el("span", "keep-name", g.name), el("span", "keep-dist", g.since ? `${day(g.since)} – ${day(g.at)}` : ""));
     body.append(
       head,
-      el("span", "keep-sub", takenText(g)),
+      el("span", "keep-sub", takenText(g) + (g.emblem && g.by !== undefined ? ` ${t("perm.emblem.lost", { name: g.emblem })}` : "")),
       button("keep-ok", t("perm.gone.ok"), () => {
         gone = gone.filter((x) => x !== g);
         saveJson(GONE_KEY(), gone.length ? gone : null);
@@ -673,7 +677,7 @@ export function setupPerm(
     const safe = safety(m);
     const ring = inRing(m);
     const back = button("keep-back", `‹ ${t(`perm.title.${faction ?? "fire"}` as Key)}`, () => openPage(null));
-    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0);
+    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0, m.crest);
     pic.classList.add("big");
     const nick = document.createElement("input");
     nick.className = "keep-nick";
@@ -710,7 +714,7 @@ export function setupPerm(
       acts.append(lb);
     }
     if (linkOn) acts.append(giftButton(m));
-    const out = [back, pic, nick, el("p", "keep-hint", t("perm.nick.note")), bar(m), foot, acts];
+    const out = [back, pic, nick, el("p", "keep-hint", t("perm.nick.note")), ...(m.emblem ? [el("p", "keep-emblem-of", t("perm.emblem", { name: m.emblem }))] : []), bar(m), foot, acts];
     // A tag line from level 2 (without levels: always); the city's for everyone.
     if (mottoOpen()) {
       const lab = el("label", "motto-row", t("perm.motto"));
@@ -874,13 +878,16 @@ export function setupPerm(
         if (m.state === "standing") {
           if (own) {
             if (m.node !== undefined) own.node = m.node;
+            if (m.emblem && m.emblem !== own.emblem) toast(t("perm.emblem.got", { name: m.emblem }), 7000);
+            if (m.emblem) own.emblem = m.emblem;
+            else delete own.emblem;
             if (m.look) own.seen = { ...m.look, at: Date.now() };
             if (m.points > 0) own.got = (own.got ?? 0) + m.points;
             save(mine);
           }
           if (m.points > 0) toast(name("points") + plus(m.points), 5000);
         } else {
-          const g: Gone = { name: own ? label(own) : name("one"), side: faction ?? "fire", by: m.by, since: own?.since, at: Date.now() };
+          const g: Gone = { name: own ? label(own) : name("one"), side: faction ?? "fire", by: m.by, since: own?.since, at: Date.now(), ...(own?.emblem ? { emblem: own.emblem } : {}) };
           if (m.state === "fallen") toast(takenText(g) + plus(m.points), 7000);
           if (own) {
             if (m.state === "fallen") {
@@ -971,6 +978,11 @@ export function setupPerm(
       for (const s of sources) {
         const own = s.kind === "keep" ? mine.find((m) => m.node === s.node) : undefined;
         if (!own) continue;
+        if ((own.crest ?? 0) !== (s.crest ?? 0)) {
+          own.crest = s.crest ?? 0;
+          save(mine);
+          changed = true;
+        }
         const c = choosing.get(s.node);
         if (c?.look === (s.look ?? 0)) choosing.delete(s.node);
         else if (c) continue;
