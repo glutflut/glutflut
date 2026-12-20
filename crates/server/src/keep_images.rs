@@ -22,6 +22,9 @@ const SIDE: u32 = 160;
 /// Largest side the app may send (it sends `SIDE`).
 const MAX_SIDE: u32 = 512;
 const TARGET_BYTES: usize = 10_000;
+/// `made` is the day the source was last seen standing (no time, and not when
+/// it was sent): in a region nobody opens, images go after this many days.
+const UNSEEN_DAYS: i32 = 30;
 /// Waiting for approval per region at most.
 const MAX_PENDING: i64 = 200;
 /// Others' browsers may keep it this long (so a report acts soon).
@@ -74,11 +77,11 @@ pub fn store(
     jpeg: &[u8],
 ) -> Result<(), postgres::Error> {
     c.execute(
-        "INSERT INTO game.keep_images (region, keep, id, image) \
-         SELECT $1, $2, $3, $4 WHERE (SELECT count(*) FROM game.keep_images \
+        "INSERT INTO game.keep_images (region, keep, id, image, made) \
+         SELECT $1, $2, $3, $4, current_date WHERE (SELECT count(*) FROM game.keep_images \
            WHERE region = $1 AND NOT approved AND keep <> $2) < $5 \
          ON CONFLICT (region, keep) DO UPDATE SET id = EXCLUDED.id, image = EXCLUDED.image, \
-           approved = false, reported = 0, checked = false, made = now()",
+           approved = false, reported = 0, checked = false, made = current_date",
         &[&region, &&keep[..], &id, &jpeg, &MAX_PENDING],
     )
     .map(|_| ())
@@ -88,6 +91,29 @@ pub fn remove(c: &mut postgres::Client, region: &str, keep: &Hash) -> Result<(),
     c.execute(
         "DELETE FROM game.keep_images WHERE region = $1 AND keep = $2",
         &[&region, &&keep[..]],
+    )
+    .map(|_| ())
+}
+
+/// With every save of the region's sources (`keeps`: their ticket hashes):
+/// delete the images of sources that are gone, and anywhere those of sources
+/// not seen for long.
+pub fn purge(
+    t: &mut postgres::Transaction,
+    region: &str,
+    keeps: &[&[u8]],
+) -> Result<(), postgres::Error> {
+    t.execute(
+        "DELETE FROM game.keep_images WHERE region = $1 AND keep <> ALL ($2)",
+        &[&region, &keeps],
+    )?;
+    t.execute(
+        "UPDATE game.keep_images SET made = current_date WHERE region = $1 AND made < current_date",
+        &[&region],
+    )?;
+    t.execute(
+        "DELETE FROM game.keep_images WHERE made < current_date - $1::int",
+        &[&UNSEEN_DAYS],
     )
     .map(|_| ())
 }
@@ -178,6 +204,35 @@ pub(super) async fn report(
     }
 }
 
+/// `POST /api/keep-image/remove?region=`: the images of the sources with these
+/// tickets (JSON list), when the player deletes their progress: the server
+/// itself can't tell which sources are theirs.
+pub(super) async fn remove_own(State(s): State<AppState>, body: String) -> Response {
+    let Ok(tickets) = serde_json::from_str::<Vec<String>>(&body) else {
+        return bad("body: a list of tickets");
+    };
+    let keeps: Vec<Vec<u8>> = tickets
+        .iter()
+        .take(50)
+        .filter_map(|t| crate::keep::hashes(t).map(|h| h.0.to_vec()))
+        .collect();
+    let ok = tokio::task::spawn_blocking(move || {
+        s.with_db(|c| {
+            c.execute(
+                "DELETE FROM game.keep_images WHERE keep = ANY ($1)",
+                &[&keeps],
+            )
+        })
+    })
+    .await
+    .ok()
+    .flatten();
+    match ok {
+        Some(_) => StatusCode::NO_CONTENT.into_response(),
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
 /// Waiting for approval, or reported, in this shard's regions (admin page).
 pub(super) fn pending(
     db: &mut postgres::Client,
@@ -186,22 +241,21 @@ pub(super) fn pending(
     Ok(db
         .query(
             "SELECT k.id, k.region, r.name, k.approved, k.reported, \
-               extract(epoch FROM k.made)::float8, k.image \
+               k.image \
              FROM game.keep_images k JOIN geo.regions r ON r.slug = k.region \
              WHERE r.shard = $1 AND (NOT k.approved OR k.reported > 0) \
-             ORDER BY k.reported DESC, k.made LIMIT 100",
+             ORDER BY k.reported DESC, k.id LIMIT 100",
             &[&shard],
         )?
         .iter()
         .map(|r| {
-            let b64 = base64::engine::general_purpose::STANDARD.encode(r.get::<_, &[u8]>(6));
+            let b64 = base64::engine::general_purpose::STANDARD.encode(r.get::<_, &[u8]>(5));
             json!({
                 "id": name(r.get(0)),
                 "region": r.get::<_, String>(1),
                 "region_name": r.get::<_, String>(2),
                 "approved": r.get::<_, bool>(3),
                 "reported": r.get::<_, i32>(4),
-                "made": r.get::<_, f64>(5),
                 "image": format!("data:image/jpeg;base64,{b64}"),
             })
         })

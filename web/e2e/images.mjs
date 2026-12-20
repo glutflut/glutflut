@@ -67,8 +67,9 @@ const open = async (tok, side, adult, stored, size = { width: 360, height: 640 }
   const page = await ctx.newPage();
   page.on("pageerror", (e) => check(false, `page error: ${e.message}`));
   await page.addInitScript(([tok, r, s, adult]) => {
-    if (localStorage.getItem("elements.token")) return;
-    localStorage.setItem("elements.token", tok);
+    if (sessionStorage.getItem("set")) return;
+    sessionStorage.setItem("set", "1");
+    if (tok) localStorage.setItem("elements.token", tok);
     if (adult) localStorage.setItem("elements.adult", "1");
     if (s) localStorage.setItem(`elements.perm.${r}`, JSON.stringify(s));
   }, [tok, R, stored, adult]);
@@ -159,6 +160,24 @@ await page.reload(); await page.waitForTimeout(8000);
 await sheet(page);
 await page.locator(".keep-send").click(); await page.locator("#ask-yes").click();
 check(await until(() => sql("select count(*) from game.keep_images") === "1", 20), "sent in again");
+// A region nobody opens: after 30 days without its source being seen.
+sql("insert into game.keep_images (region, keep, id, image, made) select 'region-asleep', sha256('x'), 5, sha256('a'), current_date - 31 union all select 'region-asleep', sha256('y'), 6, sha256('a'), current_date - 29");
+check(await until(() => sql("select string_agg(id::text, ',') from game.keep_images where region = 'region-asleep'") === "6", 130), "unseen for 30 days: deleted, 29 days: not yet");
+check(sql(`select made = date_trunc('day', made) and made::date = current_date from game.keep_images where region = '${R}'`) === "t", "no time is stored");
+sql("delete from game.keep_images where region = 'region-asleep'");
+// Deleting one's progress takes it along.
+await page.locator("#my-keeps").waitFor();
+await page.evaluate(() => document.getElementById("forget").click());
+await page.locator("#ask-yes").click();
+check(await until(() => sql("select count(*) from game.keep_images") === "0", 15), "progress deleted: the image too");
+await page.waitForTimeout(6000);
+check(!(await page.evaluate((r) => localStorage.getItem(`elements.perm.${r}`) ?? "", R)).includes("data:image"), "and on the device");
+// Once more, for the end of the source.
+const again = await open(null, "water", true, own);
+await sheet(again);
+await again.locator(".keep-pic-own input[type=file]").setInputFiles(PHOTO);
+await again.locator(".keep-send").click(); await again.locator("#ask-yes").click();
+check(await until(() => sql("select count(*) from game.keep_images") === "1", 70), "a third one");
 let got = null;
 for (let i = 0; i < 40 && !got?.ok; i++) { b.send({ t: "claim", node: node.id }); got = await b.next("claim"); if (!got.ok) await sleep(2000); }
 check(got.ok, "the other side takes the source");

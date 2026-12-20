@@ -4,6 +4,7 @@ import { ask } from "./ask";
 import { t } from "./i18n";
 import { withRegion } from "./region";
 import { toast } from "./page";
+import { keysOf, loadJson, saveJson } from "./store";
 
 const SIDE = 160;
 /** A message holds 16 KB. */
@@ -34,6 +35,27 @@ export async function shrink(file: Blob): Promise<string | null> {
 /** Only what `shrink` makes, or an image of the server: it goes into markup. */
 export const isPic = (u: unknown): u is string => typeof u === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u);
 export const picUrl = (name: string | null | undefined) => (name && /^[0-9a-f]{16}$/.test(name) ? withRegion(`/api/keep-image/${name}`) : undefined);
+
+/** "Spielstand löschen": the images of own sources go too, here and on the
+ *  server, which can't tell by itself whose they are. */
+export function dropPics() {
+  const sent: string[] = [];
+  for (const key of keysOf("elements.perm.")) {
+    const v = loadJson<Pic | Pic[]>(key);
+    const list = (Array.isArray(v) ? v : [v]).filter((x): x is Pic => !!x);
+    if (!list.some((x) => x.pic)) continue;
+    for (const x of list) {
+      if (x.picSent) sent.push(x.ticket);
+      delete x.pic;
+      delete x.picSent;
+      delete x.picState;
+    }
+    saveJson(key, list);
+  }
+  // `keepalive`: the page reloads right after.
+  return sent.length ? fetch(withRegion("/api/keep-image/remove"), { method: "POST", body: JSON.stringify(sent), keepalive: true }).catch(() => null) : null;
+}
+type Pic = { ticket: string; pic?: string; picSent?: number; picState?: string };
 
 /** Someone else's image: report it after a question. */
 export async function reportPic(name: string) {

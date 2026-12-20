@@ -82,7 +82,7 @@ let regions: (Region & At)[] = [];
 let feedback: (Feedback & At)[] = [];
 let pendMedia: (PendMedia & At)[] = [];
 let pendMottos: (PendMotto & At)[] = [];
-type PendKeep = { id: string; region: string; region_name: string; approved: boolean; reported: number; made: number; image: string };
+type PendKeep = { id: string; region: string; region_name: string; approved: boolean; reported: number; image: string };
 let pendKeeps: (PendKeep & At)[] = [];
 let maint: (Maint & At)[] = [];
 let updRegions: (UpdRegion & At)[] = [];
@@ -274,7 +274,7 @@ function renderPending() {
         .map((m) => {
           const k = esc(`${m.shard}:${m.id}`);
           const rep = m.reported ? `<br><b>${m.reported}× gemeldet</b>${m.approved ? " (weiter sichtbar, schon einmal geprüft)" : ""}` : "";
-          return `<div class="card"><img src="${esc(m.image)}" alt="" /><div><b>${esc(m.region_name)}</b>${many() ? ` · ${esc(m.shard)}` : ""}<br><small>${day(m.made)}</small>${rep}<div class="row"><button data-keep="${k}" data-approve="1">Freigeben</button><button data-keep="${k}" data-approve="0">Ablehnen</button></div></div></div>`;
+          return `<div class="card"><img src="${esc(m.image)}" alt="" /><div><b>${esc(m.region_name)}</b>${many() ? ` · ${esc(m.shard)}` : ""}${rep}<div class="row"><button data-keep="${k}" data-approve="1">Freigeben</button><button data-keep="${k}" data-approve="0">Ablehnen</button></div></div></div>`;
         })
         .join("")
     : `<p class="empty">Keine Bilder offen.</p>`;

@@ -697,6 +697,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/media", get(editor_media::public))
                     .route("/api/media/{id}", get(editor_media::file))
                     .route("/api/keep-image/{name}", get(keep_images::file))
+                    .route("/api/keep-image/remove", post(keep_images::remove_own))
                     .route("/api/keep-image/{name}/report", post(keep_images::report))
                     .route("/api/ops/keep-images/decide", post(keep_images::decide));
                 for code in LINKS {

@@ -56,6 +56,7 @@ import { setupGpsHelp } from "./gpshelp";
 import { setupArBridge } from "./arbridge";
 import { setupVideo } from "./video";
 import { setupBoard } from "./board";
+import { dropPics } from "./keeppic";
 import { setupInvite } from "./invite";
 import { addGift } from "./gift";
 import { setupBeam } from "./beam";
@@ -732,8 +733,9 @@ async function main() {
       else if (r === "retry" && m.reason === "far") toast(t("presence.far"), 4000);
     },
     busy: () => toast(t("net.busy"), 8000),
-    forgotten() {
+    async forgotten() {
       clearToken();
+      await dropPics();
       location.reload();
     },
     ability: (m) => {

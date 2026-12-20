@@ -1031,10 +1031,7 @@ fn write(
         ],
     )?;
     if purge {
-        t.execute(
-            "DELETE FROM game.keep_images WHERE region = $1 AND keep <> ALL ($2)",
-            &[&region, &tickets],
-        )?;
+        keep_images::purge(&mut t, region, &tickets)?;
     }
     t.execute("DELETE FROM game.keep_pot WHERE region = $1", &[&region])?;
     let pt: Vec<&[u8]> = s.pot.iter().map(|p| &p.0[..]).collect();
