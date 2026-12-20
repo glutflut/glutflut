@@ -4,7 +4,9 @@
 //! No new state: one query per shard (`scope=shard`), merged by the shard
 //! asked and cached for a few minutes. People are the same across shards
 //! by name and side (the passport carries the name); hidden players are
-//! left out, as on the ranking page.
+//! left out, as on the ranking page. Points as of the region's last midnight:
+//! fresh ones next to the live map would tell who is where (`score.rs`,
+//! `publish_batch`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -40,10 +42,13 @@ pub struct Shard {
 pub fn shard(c: &mut postgres::Client, shard: &str) -> Result<Shard, postgres::Error> {
     let players = c
         .query(
-            "SELECT p.name, p.faction, sum(r.points_total)::int8, count(*)::int8 \
-             FROM game.player_region r JOIN game.players p USING (id) \
-             WHERE NOT p.hidden \
-             GROUP BY p.id, p.name, p.faction HAVING sum(r.points_total) > 0 \
+            "SELECT p.name, p.faction, sum(x.pts)::int8, count(*)::int8 \
+             FROM (SELECT r.id, r.points_total - CASE \
+                     WHEN r.day >= (now() AT TIME ZONE g.timezone)::date THEN r.points_day ELSE 0 END AS pts \
+                   FROM game.player_region r JOIN geo.regions g ON g.slug = r.region) x \
+             JOIN game.players p USING (id) \
+             WHERE NOT p.hidden AND x.pts > 0 \
+             GROUP BY p.id, p.name, p.faction \
              ORDER BY 3 DESC, p.name LIMIT $1",
             &[&SHARD_N],
         )?

@@ -8,6 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Privacy: the ranking no longer shows other players' points live, as a name's
+  points rising while claims appear on the map told who is where. They appear
+  every 15 minutes once at least 5 players (`ELEMENTS_K`) of that side claimed,
+  otherwise at midnight; the world ranking always at midnight. Own points and
+  the sides stay live.
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads

@@ -42,6 +42,8 @@ Common conventions:
 {
   "today":  [{"name": "…", "faction": "fire", "points": 120, "title": true, "streak": 3}],
   "season": [ … ],
+  "at":     [1797807600, 1797807600],
+  "yesterday": false,
   "fire":   {"node_minutes": 0, "points": 0, "wins": 0},
   "water":  { … },
   "titles": ["name or null", "name or null"],
@@ -49,7 +51,7 @@ Common conventions:
 }
 ```
 
-`today` and `season` are the top 10 only (hidden and shadowed players left out). `city` is the city streak: `today` is true once at least `need` (k) players scored today; below that, `need - missing` is today's count.
+`today` and `season` are the top 10 only (hidden and shadowed players left out). Names never carry live points, as these next to the live map would tell who is where: a side's points appear in 15-minute steps once at least `ELEMENTS_K` (5) of its players claimed since the last step, otherwise at the region's midnight; `at` says when (fire, water; unix s). `yesterday`: `today` is still yesterday's list. After a restart: the standing of last midnight. The sides' own numbers (`fire`, `water`) are live. `/api/world` is always as of each region's last midnight. `city` is the city streak: `today` is true once at least `need` (k) players scored today; below that, `need - missing` is today's count.
 
 ## With a token
 
