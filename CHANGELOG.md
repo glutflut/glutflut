@@ -8,6 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Looks for permanent sources: form, colour and sign from a kit, chosen on the
+  source's page, seen by everyone on the map. More parts with each level; a
+  ribbon for taking part in a campaign chapter, a cup for winning one, a compass
+  for a full collection. For show only. Off by default: `[keep] looks`.
+  **Needs migration V44 before the new server** (`game.keeps.look`).
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,
   key, tag line, a name only this device knows). When one falls, its owner reads

@@ -3,6 +3,7 @@
 // melts, embers that burn down.
 import type { Faction } from "./net";
 import type { KeepLook } from "./protocol";
+import { emblem } from "./looks";
 
 /** The server's last word on a source, and when it came (ms). */
 export type Seen = KeepLook & { at: number };
@@ -32,10 +33,16 @@ const EMBER =
   '<path d="M50 4Q66 26 76 40Q94 66 76 84Q62 97 50 96Q30 97 20 80Q10 58 28 38Q32 48 38 50Q36 24 50 4Z" fill="#e8590c"/><path d="M52 34Q70 54 68 72Q64 90 50 90Q34 88 34 70Q35 58 44 56Q50 46 52 34Z" fill="#ffa94d"/><path d="M51 60Q61 70 58 79Q55 86 49 85Q41 82 43 73Z" fill="#ffe066"/>';
 
 /** The picture: weaker is smaller, and ice that can be taken lies in its puddle. */
-export function picture(side: Faction, strength: number, weak: boolean): HTMLElement {
+export function picture(side: Faction, strength: number, weak: boolean, look = 0): HTMLElement {
   const el = document.createElement("span");
   el.className = "keep-pic";
   el.setAttribute("aria-hidden", "true");
+  if (look) {
+    // Its owner's look: weaker is smaller too.
+    const k = 0.55 + 0.45 * strength;
+    el.innerHTML = `<svg viewBox="-5 0 34 34"><g transform="translate(12 33) scale(${k.toFixed(3)}) translate(-12 -33)">${emblem(side, look)}</g></svg>`;
+    return el;
+  }
   const melted = side === "water" && weak;
   const k = melted ? 1 : 0.55 + 0.45 * strength;
   const shape = side === "fire" ? EMBER : melted ? MELT : ICE;

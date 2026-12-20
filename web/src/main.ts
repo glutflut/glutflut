@@ -435,7 +435,7 @@ async function main() {
     stage: (node, side) => {
       const ll = nodePos.get(node);
       if (!ll) return;
-      const item: SourceItems[number] = [node, side, 540, 540, false, ll[0], ll[1], 0, 0, "", false, null, false, false];
+      const item: SourceItems[number] = [node, side, 540, 540, false, ll[0], ll[1], 0, 0, "", false, null, false, false, 0];
       staged.push(item);
       sources.apply([item], [], perm.nodes());
     },
@@ -680,6 +680,7 @@ async function main() {
     kept: onKeep,
     released: onKeep,
     motto: onKeep,
+    look: onKeep,
     link: onKeep,
     gift: onKeep,
     found(m) {

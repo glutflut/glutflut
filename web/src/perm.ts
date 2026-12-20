@@ -9,13 +9,14 @@ import type * as maplibregl from "maplibre-gl";
 import { lang, t, type Key } from "./i18n";
 import { COLORS } from "./geo";
 import type { Faction, Net, ServerMsg } from "./net";
-import type { MottoItem } from "./protocol";
+import type { LookKit, LookPart, MottoItem } from "./protocol";
 import { $, plus } from "./page";
 import { listRegions, openRegion, region } from "./region";
 import { loadJson, saveJson, type StoreKey } from "./store";
 import { ask } from "./ask";
 import { mottoText, setMottos } from "./mottos";
 import { arrivedGift, gifts, showGift } from "./gift";
+import { emblem, partOf, partsOf, setKit, signSvg, SLOTS, theKit, tintOf, unlocked, withPart, type Slot } from "./looks";
 import { picture, safeFor, strengthOf, toppedUp, type Seen } from "./keeplook";
 
 const KEY = () => `elements.perm.${region}` as const;
@@ -27,7 +28,8 @@ const REDEEM_GAP_MS = 25_000;
  * `far`: the partner in another region of this server (only this device knows it).
  * `keys`: unused link keys to this source (server `[keep] link_keys`).
  * Only here, never sent: `nick` (its name), `since` (placed, ms), `got`
- * (points it brought), `seen` (the server's last word on its strength). */
+ * (points it brought), `seen` (the server's last word on its strength),
+ * `look` (how it looks, as last seen on the map or chosen). */
 type Stored = {
   ticket: string;
   node: number;
@@ -39,6 +41,7 @@ type Stored = {
   since?: number;
   got?: number;
   seen?: Seen;
+  look?: number;
 };
 /** A fallen source until its owner has read it; `by`: the taker's level (0: unknown; none: nobody took it). */
 type Gone = { name: string; side: Faction; by?: number; since?: number; at: number };
@@ -138,9 +141,10 @@ export type PermSrc = {
   motto?: string | null;
   sieged?: boolean;
   linked?: boolean;
+  look?: number;
 };
 
-export type PermMsg = Extract<ServerMsg, { t: "keep" | "kept" | "released" | "motto" | "link" | "gift" }>;
+export type PermMsg = Extract<ServerMsg, { t: "keep" | "kept" | "released" | "motto" | "look" | "link" | "gift" }>;
 
 /** An own linked permanent source in this city, with where its partner is. */
 export type Link = {
@@ -208,6 +212,11 @@ export function setupPerm(
   const chosen = new Map<number, string>();
   /** Own sources' tag lines as last seen on the map (kept when out of view). */
   const shownMotto = new Map<number, string>();
+
+  /** A look just chosen, until the source list shows it; `was`: before, if the server says no. */
+  const choosing = new Map<number, { look: number; was: number }>();
+  /** The look picker is open on the page of a source. */
+  let looksOpen = false;
 
   const name = (k: string) => t(`perm.${k}.${faction ?? "fire"}` as Key);
 
@@ -500,6 +509,56 @@ export function setupPerm(
     return sel;
   }
 
+  /** Form, colour and sign of a source: chosen with a tap, locked ones say what unlocks them. */
+  function lookPicker(m: Stored, kit: LookKit): HTMLElement {
+    const side = faction ?? "fire";
+    const box = document.createElement("details");
+    box.className = "looks";
+    box.open = looksOpen;
+    box.ontoggle = () => (looksOpen = box.open);
+    const sum = document.createElement("summary");
+    sum.textContent = t("perm.look");
+    const note = el("p", "keep-hint", t("perm.look.note"));
+    note.setAttribute("role", "status");
+    const lvl = levels ? level() : 2;
+    const have = badges();
+    const why = (p: LookPart) =>
+      p.badge ? t(p.badge === "coll:" ? "perm.motto.coll" : p.badge === "chapter:" ? "perm.look.part" : "perm.motto.win") : t("perm.motto.level", { n: p.level });
+    const now = m.look ?? 0;
+    const art = (slot: Slot, i: number, key: string) => {
+      if (slot === "form") return `<svg viewBox="0 0 24 34">${emblem(side, i + partOf(now, "tint") * 16)}</svg>`;
+      if (slot === "tint") return `<i style="background:linear-gradient(135deg,${tintOf(side, key)[1]} 45%,${tintOf(side, key)[0]} 55%)"></i>`;
+      return `<svg viewBox="0 0 24 24">${key === "none" ? '<path d="M5 12H19" stroke="currentColor" stroke-width="2.5"/>' : signSvg(key)}</svg>`;
+    };
+    const rows = SLOTS.map((slot) => {
+      const row = el("div", "look-row");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", t(`perm.look.${slot}`));
+      row.append(
+        ...partsOf(kit, slot).map((p, i) => {
+          const open = unlocked(p, lvl, have);
+          const b = button(open ? "" : "locked", "", () => {
+            if (!open) return void (note.textContent = why(p));
+            const look = withPart(m.look ?? 0, slot, i);
+            if (look === (m.look ?? 0)) return;
+            choosing.set(m.node, { look, was: choosing.get(m.node)?.was ?? m.look ?? 0 });
+            m.look = look;
+            save(mine);
+            net.send({ t: "look", node: m.node, ticket: m.ticket, look });
+            drawList();
+          });
+          b.innerHTML = art(slot, i, p.key);
+          b.setAttribute("aria-label", `${t(`perm.look.${slot}`)} ${i + 1}${open ? "" : ` (${why(p)})`}`);
+          b.setAttribute("aria-pressed", String(partOf(now, slot) === i));
+          return b;
+        }),
+      );
+      return row;
+    });
+    box.append(sum, note, ...rows);
+    return box;
+  }
+
   /** May this player give a tag line now (level 2, or the city's phrases)? */
   const mottoOpen = () => mottos.length > 0 && (!levels || level() >= 2 || mottos.some((x) => x.names && x.side === faction));
 
@@ -577,7 +636,7 @@ export function setupPerm(
     foot.append(el("span", "keep-safe", ring ? `${t("perm.ring")} · ${safe.text}` : safe.text), el("span", "keep-dist", d === null ? "" : dist(d)));
     const body = el("span", "keep-body");
     body.append(head, ...(sub ? [el("span", "keep-sub", sub)] : []), bar(m), foot);
-    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak), body);
+    b.append(picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0), body);
     return b;
   }
 
@@ -614,7 +673,7 @@ export function setupPerm(
     const safe = safety(m);
     const ring = inRing(m);
     const back = button("keep-back", `‹ ${t(`perm.title.${faction ?? "fire"}` as Key)}`, () => openPage(null));
-    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak);
+    const pic = picture(faction ?? "fire", strength(m) ?? 1, safe.weak, theKit() ? m.look : 0);
     pic.classList.add("big");
     const nick = document.createElement("input");
     nick.className = "keep-nick";
@@ -658,6 +717,8 @@ export function setupPerm(
       lab.append(" ", mottoPicker(m));
       out.push(lab);
     }
+    const kit = theKit();
+    if (kit) out.push(lookPicker(m, kit));
     const facts = [m.since ? t("perm.since", { d: day(m.since) }) : "", m.got ? t("perm.got", { n: m.got }) : ""].filter(Boolean).join(" · ");
     if (facts) out.push(el("p", "keep-facts", facts));
     return out;
@@ -737,11 +798,12 @@ export function setupPerm(
     },
     drawList,
     onWelcome(
-      m: { keep?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; levels?: boolean },
+      m: { keep?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; looks?: LookKit; levels?: boolean },
       f: Faction,
     ) {
       mottos = m.mottos ?? [];
       setMottos(mottos);
+      setKit(m.looks ?? null);
       levels = !!m.levels;
       on = !!m.keep;
       used = m.keep_used ?? 0;
@@ -771,10 +833,11 @@ export function setupPerm(
           const spot = lastSources.find((s) => s.node === m.node);
           // A move takes the tag line along (the server keeps it on the source).
           const from = moved ? mine.find((x) => x.ticket === moved)?.node : undefined;
+          const look = moved ? mine.find((x) => x.ticket === moved)?.look : undefined;
           const carried = from === undefined ? "" : (shownMotto.get(from) ?? "");
           if (moved) forget(moved);
           else used++;
-          const placed: Stored = { ticket: m.ticket, node: m.node, since: Date.now(), ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}) };
+          const placed: Stored = { ticket: m.ticket, node: m.node, since: Date.now(), ...(spot ? { ll: spot.ll } : {}), ...(m.keys?.length ? { keys: m.keys } : {}), ...(look ? { look } : {}) };
           mine.push(placed);
           save(mine);
           redeemSoon(placed.ticket);
@@ -831,6 +894,17 @@ export function setupPerm(
       } else if (m.t === "motto") {
         if (!m.ok) chosen.delete(m.node);
         toast(t(m.ok ? "perm.motto.set" : m.reason === "locked" ? "perm.motto.locked" : "perm.failed"));
+      } else if (m.t === "look") {
+        const c = choosing.get(m.node);
+        if (!m.ok) {
+          choosing.delete(m.node);
+          const own = mine.find((x) => x.node === m.node);
+          if (c && own) {
+            own.look = c.was;
+            save(mine);
+          }
+          toast(t(m.reason === "locked" ? "perm.look.locked" : "perm.failed"));
+        }
       } else if (m.t === "gift") {
         if (m.ok && m.key) showGift(region, m.key);
         else toast(t(m.reason === "soon" ? "gift.soon" : "perm.failed"));
@@ -893,6 +967,17 @@ export function setupPerm(
           shownMotto.set(s.node, v);
           changed = true;
         }
+      }
+      for (const s of sources) {
+        const own = s.kind === "keep" ? mine.find((m) => m.node === s.node) : undefined;
+        if (!own) continue;
+        const c = choosing.get(s.node);
+        if (c?.look === (s.look ?? 0)) choosing.delete(s.node);
+        else if (c) continue;
+        if ((own.look ?? 0) === (s.look ?? 0)) continue;
+        own.look = s.look ?? 0;
+        save(mine);
+        changed = true;
       }
       if (changed) drawList();
       drawLinks();

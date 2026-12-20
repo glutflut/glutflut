@@ -799,6 +799,17 @@ button, a { touch-action: manipulation; }
 #my-keeps .keep-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 #my-keeps .keep-acts button { min-height: 44px; padding: 8px; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
 #my-keeps .keep-facts { font-size: 12.5px; color: var(--muted); text-align: center; }
+#my-keeps .looks summary { min-height: 40px; display: flex; align-items: center; font-size: 14px; font-weight: 700; cursor: pointer; }
+#my-keeps .looks summary::after { content: "▾"; margin-left: 6px; color: var(--muted); }
+#my-keeps .looks[open] summary::after { content: "▴"; }
+#my-keeps .looks .keep-hint { margin: 0 0 8px; }
+#my-keeps .look-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-bottom: 12px; }
+#my-keeps .look-row button { display: grid; place-items: center; height: 48px; padding: 5px; border: 2px solid transparent; border-radius: 10px; background: var(--raised); color: var(--fg); }
+#my-keeps .look-row button[aria-pressed="true"] { border-color: var(--fg); }
+#my-keeps .look-row button.locked { opacity: 0.35; filter: grayscale(0.8); }
+#my-keeps .look-row svg { height: 34px; max-width: 100%; }
+#my-keeps .look-row svg[viewBox="0 0 24 24"] { height: 22px; }
+#my-keeps .look-row i { display: block; width: 28px; height: 28px; border-radius: 50%; }
 #my-keeps .motto-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); }
 #my-keeps select.motto { flex: 1; min-width: 0; padding: 8px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--fg); }
 #perm-pick-list button { width: 100%; text-align: left; padding: 7px 10px; font-size: 14px; border: none; border-radius: 8px; background: var(--raised); color: var(--fg); }
