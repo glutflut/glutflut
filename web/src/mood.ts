@@ -1,6 +1,7 @@
 // The mood map (`/api/mood`): how places felt, from "Wie ist es hier?", per
 // H3 cell for one past day; only cells where at least k different people
 // answered. A button in the drawer shows it, a tap on a cell says the shares.
+// On by itself for new visitors, if there is anything to show.
 import * as maplibregl from "maplibre-gl";
 import { cellToBoundary } from "h3-js";
 import { t, type Key } from "./i18n";
@@ -22,7 +23,7 @@ const LOOK: Record<string, [string, string]> = {
   schmutzig: ["#868e96", "🗑"],
 };
 
-export function setupMood(map: maplibregl.Map, slug: () => string) {
+export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean) {
   const btn = $("nav-mood");
   let on = false;
   let mood: Mood | null = null;
@@ -87,7 +88,8 @@ export function setupMood(map: maplibregl.Map, slug: () => string) {
     btn.classList.toggle("on", visible);
   }
 
-  btn.onclick = async () => {
+  /** `quiet`: nobody asked for it, so no word if there is nothing to show. */
+  async function toggle(quiet: boolean) {
     on = !on;
     if (!on) return show(false);
     try {
@@ -101,11 +103,14 @@ export function setupMood(map: maplibregl.Map, slug: () => string) {
     if (!mood?.day || !mood.cells.length) {
       on = false;
       show(false);
+      if (quiet) return;
       return toast(t("mood.none", { k: mood?.k ?? 5 }), 5000);
     }
     draw(mood);
     show(true);
     const day = new Date(`${mood.day}T12:00:00Z`).toLocaleDateString(document.documentElement.lang || undefined, { weekday: "long", day: "numeric", month: "long" });
     toast(t("mood.day", { day }), 4000);
-  };
+  }
+  btn.onclick = () => void toggle(false);
+  if (auto) void toggle(true);
 }

@@ -8,6 +8,7 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- New visitors see the mood map without asking for it, where there is one.
 - A third look for the map in posts, embroidered: streets with both ends of one
   side in orange or blue wool on linen, contested junctions as crosses.
 - In the built-in browsers of Instagram, Threads and Facebook a card before

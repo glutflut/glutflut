@@ -364,7 +364,7 @@ async function main() {
   });
   if (newcomer) perm.quietFirstVisit();
   const lapse = setupTimelapse(map, () => meta.region.slug);
-  setupMood(map, () => meta.region.slug);
+  setupMood(map, () => meta.region.slug, newcomer && !kiosk);
   // Far out the globe, for players too; another city opens for watching there.
   // From the globe: players back to where they stand, watchers to the city.
   setupGlobe(map, knownRegions, meta.region.slug, (r) => void openRegion(r, true), () => !document.body.classList.contains("watching") && player.home());
