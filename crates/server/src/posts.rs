@@ -622,8 +622,8 @@ pub fn fill(
     Some(Value::Object(out))
 }
 
-/// A chapter's title in the city's language, numbers and outcome (`None`
-/// while it runs and nobody has reached the target).
+/// A chapter's title in the city's language, numbers and outcome: who won,
+/// while it runs who is ahead (`tie` when even), `None` before its start.
 struct ChapterNow {
     title: String,
     /// Unix seconds.
@@ -648,7 +648,7 @@ fn chapter_now(
            coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), 0), \
            (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'fire'), \
            (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), \
-           ch.kind IS NULL \
+           ch.kind IS NULL, extract(epoch FROM ch.starts)::float8 \
          FROM game.chapters ch WHERE ch.region = $1 AND ch.key = $2",
         &[&slug, &key],
     )?
@@ -671,9 +671,11 @@ fn chapter_now(
     let targets = [i64::from(r.get::<_, i32>(2)), i64::from(r.get::<_, i32>(3))];
     let progress = [r.get::<_, i64>(4), r.get::<_, i64>(5)];
     let reached = [r.get::<_, Option<f64>>(6), r.get::<_, Option<f64>>(7)];
+    let started = crate::analytics::now_s() >= r.get::<_, f64>(9);
     let outcome = match crate::campaign::decide(progress, reached, targets, ended) {
         Some(f) => Some(f.as_str()),
         None if ended => Some("tie"),
+        None if started => Some(ahead(progress, targets)),
         None => None,
     };
     Ok(Some(ChapterNow {
@@ -683,6 +685,17 @@ fn chapter_now(
         progress,
         outcome,
     }))
+}
+
+/// Who is ahead while a chapter runs, by the share of each side's target.
+fn ahead(progress: [i64; 2], targets: [i64; 2]) -> &'static str {
+    let f = progress[0] * targets[1].max(1);
+    let w = progress[1] * targets[0].max(1);
+    match f.cmp(&w) {
+        std::cmp::Ordering::Greater => "fire",
+        std::cmp::Ordering::Less => "water",
+        std::cmp::Ordering::Equal => "tie",
+    }
 }
 
 struct Planned {
@@ -3201,6 +3214,15 @@ mod tests {
         assert_eq!(number(1234, "en"), "1,234");
         assert_eq!(number(999, "de"), "999");
         assert_eq!(number(-1000, "it"), "-1.000");
+    }
+
+    #[test]
+    fn ahead_by_share_of_the_target() {
+        assert_eq!(ahead([0, 0], [1000, 1000]), "tie");
+        assert_eq!(ahead([12, 3], [1000, 1000]), "fire");
+        assert_eq!(ahead([300, 400], [1000, 1000]), "water");
+        // Water's target is half: 300 of 500 beats 500 of 1000.
+        assert_eq!(ahead([500, 300], [1000, 500]), "water");
     }
 
     #[test]

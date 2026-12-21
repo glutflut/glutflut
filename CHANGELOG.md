@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Posts during a chapter pick their Fire, Water or tie text by who is ahead;
+  the editor shows those tabs only where they apply.
 - Rule `[junction]` (on in `rules/default.toml`): only real junctions can be claimed, where at least
   `min_streets` streets meet; lonely points stay claimable.
 - New visitors see the mood map without asking for it, where there is one. Its

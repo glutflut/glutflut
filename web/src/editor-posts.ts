@@ -132,6 +132,34 @@ function keepShown() {
   texts[shown] = v;
 }
 
+/** Which texts apply: who won (a chapter's end), who is ahead (while it runs), or none (only "any"). */
+function variantMode(): "wins" | "ahead" | null {
+  const tr = $<HTMLSelectElement>("post-trigger").value;
+  const off = Number(input("post-offset").value) || 0;
+  if (tr === "chapter_end") return off >= 0 ? "wins" : "ahead";
+  if (tr === "chapter_start" && off > 0) return "ahead";
+  return null;
+}
+
+/** The outcome tabs only where they matter (or still hold a text); labels to match. */
+function syncVariants() {
+  keepShown();
+  const mode = variantMode();
+  const filled = VARIANTS.some((v) => v !== "any" && (texts[v]?.text || texts[v]?.instagram || texts[v]?.mastodon));
+  const on = !!mode || filled;
+  $("post-variants").style.display = on ? "" : "none";
+  const hint = $("post-variants-hint");
+  hint.style.display = on ? "" : "none";
+  hint.classList.toggle("over", !mode && filled);
+  const ph = { fire: "{fire}", water: "{water}", chapter: "{chapter}" };
+  hint.innerHTML = !mode ? t("po.f.variants.unused") : t(mode === "ahead" ? "po.f.variants.hint.ahead" : "po.f.variants.hint", ph);
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#post-variants button")) {
+    const v = b.dataset.v as Variant;
+    b.textContent = t((mode === "ahead" && (v === "fire" || v === "water") ? `po.v.${v}.ahead` : `po.v.${v}`) as EKey);
+  }
+  if (!on && shown !== "any") showVariant("any");
+}
+
 function showVariant(v: Variant) {
   keepShown();
   shown = v;
@@ -377,6 +405,7 @@ function syncTrigger() {
   // style, not `hidden`: the form's label and row rules would win.
   $("post-at-row").style.display = tr === "at" ? "" : "none";
   $("post-chapter-row").style.display = tr.startsWith("chapter_") ? "" : "none";
+  syncVariants();
   syncAuto();
   syncMaps();
 }
@@ -885,7 +914,10 @@ function drawRun(r: Run): HTMLElement {
   const head = el("div", { className: "map-head" });
   const h = el("h3", { textContent: p?.title ?? `#${r.post}` });
   const meta = el("small", { textContent: fmtDate(r.created) });
-  if (r.outcome) meta.textContent += ` · ${t(OUTCOME[r.outcome])}`;
+  // Drafted before the chapter's end: who was ahead then.
+  const ends = chapters.find((c) => c.key === p?.chapter)?.ends;
+  const during = r.outcome !== "tie" && ends != null && r.created < ends;
+  if (r.outcome) meta.textContent += ` · ${t((during ? `${OUTCOME[r.outcome]}.ahead` : OUTCOME[r.outcome]) as EKey)}`;
   if (r.numbers) meta.textContent += ` · 🔥 ${r.numbers.fire} · 💧 ${r.numbers.water}`;
   if (p?.location && p.channels.includes("instagram")) meta.textContent += ` · 📍 ${p.location.name || p.location.id}`;
   if (r.state !== "draft") meta.textContent += ` · ${t(r.state === "sent" ? "po.st.sent" : "po.st.discarded")}${r.decided_by ? ` (${r.decided_by})` : ""}`;
@@ -1033,8 +1065,6 @@ function drawList() {
 
 export function initPosts(apiFn: Api) {
   api = apiFn;
-  // The placeholders shown as such (t() would fill them).
-  $("post-variants-hint").innerHTML = t("po.f.variants.hint", { fire: "{fire}", water: "{water}", chapter: "{chapter}" });
   $("post-new").onclick = async () => {
     if (await mayLeave("post-form")) open(null);
   };
@@ -1046,6 +1076,7 @@ export function initPosts(apiFn: Api) {
   $("post-save").onclick = () => void save();
   $("post-preview-btn").onclick = () => void preview();
   $("post-trigger").onchange = syncTrigger;
+  input("post-offset").oninput = syncVariants;
   $("post-pic-add").onclick = () => input("post-pic-file").click();
   input("post-pic-file").onchange = () => {
     const f = input("post-pic-file");
