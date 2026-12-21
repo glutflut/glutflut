@@ -3,6 +3,7 @@
 // the server passes on only view, overview and node info). Players with a
 // token play at once; test servers (`?sim`) and `?play` too.
 import { t } from "./i18n";
+import { offerBrowser } from "./inapp";
 import { $ } from "./page";
 import { locate, regionAt, type RegionInfo } from "./region";
 import { KEYS, load, save } from "./store";
@@ -20,7 +21,7 @@ export const watching = (): boolean =>
 
 /** Where people stop on the way to playing: only a number per day (opens.rs). */
 const sent = new Set<string>();
-function step(name: "ask" | "nopos" | "away" | "ready" | "join") {
+function step(name: "ask" | "nopos" | "away" | "ready" | "join" | "leave" | "stay") {
   if (kiosk || sent.has(name)) return;
   sent.add(name);
   void fetch("/api/step", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: name }), keepalive: true }).catch(() => {});
@@ -55,8 +56,11 @@ export async function tryJoin() {
   }
   step("ready");
   show("watch.join", true);
-  ($("join") as HTMLButtonElement).onclick = join;
+  ($("join") as HTMLButtonElement).onclick = () => offerBrowser(join, step);
 }
+
+/** A tap on the way to playing: out of an in-app browser first (inapp.ts). */
+export const wantJoin = () => offerBrowser(() => void tryJoin(), step);
 
 /** "Mitspielen" needs a position in this city: playing means being there.
  *  Checks at once if the browser already allows the position, else on a tap. */
@@ -64,7 +68,7 @@ export async function joinGate(slug: string, regions: () => RegionInfo[]) {
   gate = { slug, regions };
   ($("join") as HTMLButtonElement).onclick = () => {
     step("ask");
-    void tryJoin();
+    wantJoin();
   };
   const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
   if (pending || perm?.state === "granted") void tryJoin();

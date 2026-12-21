@@ -1,0 +1,46 @@
+// The card out of in-app browsers (inapp.ts). Watching only, never joins, and
+// steps are not counted, so any gateway will do:
+//   ELEMENTS_GATEWAY=https://glutflut.com npm run dev
+//   node e2e/inapp.mjs http://127.0.0.1:5173 out-
+import { chromium } from "playwright";
+const base = process.argv[2] ?? "http://127.0.0.1:5173", out = process.argv[3] ?? "";
+let ok = true;
+const check = (good, text) => { ok &&= !!good; console.log(`${good ? "ok  " : "FAIL"} ${text}`); };
+const IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+const AND = "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0 Mobile Safari/537.36";
+const cases = [
+  ["ig-android", `${AND} Instagram 400.0 Android`, /^intent:\/\/.*region=region-konstanz.*#i=0123456789ab#Intent;scheme=https;/, "de"],
+  ["ig-ios", `${IOS} Instagram 400.0`, /^instagram:\/\/extbrowser\/\?url=http.*region-konstanz.*%23i%3D0123456789ab$/, "de"],
+  ["threads-ios", `${IOS} Barcelona 400.0`, /^barcelona:\/\/extbrowser\/\?url=http/, "fr"],
+  ["fb-ios", `${IOS} [FBAN/FBIOS;FBAV/500.0]`, /^x-safari-https:\/\//, "pl"],
+  ["chrome", AND.replace("; wv", "").replace("Version/4.0 ", ""), null, "de"],
+];
+const br = await chromium.launch();
+await Promise.all(cases.map(async ([name, userAgent, href, lang]) => {
+  const c = await br.newContext({ userAgent, viewport: { width: 360, height: 640 } });
+  const p = await c.newPage(), steps = [];
+  p.on("pageerror", (e) => check(false, `${name}: page error ${e.message}`));
+  await p.route("**/api/step", (r) => { steps.push(r.request().postDataJSON().step); return r.fulfill({ status: 204 }); });
+  await p.goto(`${base}/?region=region-konstanz&lang=${lang}#i=0123456789ab`);
+  await p.waitForSelector("body.watching", { timeout: 40_000 });
+  await p.click("#intro-ok");
+  if (!href) return check(await p.isHidden("#inapp"), `${name}: no card`);
+  check(await p.isVisible("#inapp"), `${name}: card before the location`);
+  const got = await p.getAttribute("#inapp-go", "href");
+  check(href.test(got), `${name}: ${got}`);
+  // The scheme itself opens nothing here; only the page's side is checked.
+  await p.evaluate(() => document.getElementById("inapp-go").addEventListener("click", (e) => e.preventDefault()));
+  await p.click("#inapp-go");
+  await p.waitForSelector("#inapp-help:not([hidden])");
+  const fits = await p.evaluate(() => { const r = document.getElementById("inapp").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; });
+  check(fits, `${name}: fits with the help`);
+  await p.screenshot({ path: `${out}${name}.png` });
+  await p.click("#inapp-stay");
+  await p.waitForTimeout(500);
+  await p.waitForFunction(() => !document.getElementById("join").disabled, null, { timeout: 15_000 });
+  await p.click("#join");
+  check(await p.isHidden("#inapp"), `${name}: asked once`);
+  check(steps.includes("leave") && steps.includes("stay") && !steps.includes("join"), `${name}: steps ${steps}`);
+}));
+await br.close();
+process.exit(ok ? 0 : 1);

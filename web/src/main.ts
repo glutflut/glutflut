@@ -68,7 +68,7 @@ import { onProfile, profileClaimed, renderProfiles, sendProfile } from "./profil
 import { COLORS, distM, owner } from "./geo";
 import { $, params, toast } from "./page";
 import { KEYS, blocked, load, save } from "./store";
-import { join, joinFree, joinGate, kiosk, tryJoin, watching } from "./watch";
+import { join, joinFree, joinGate, kiosk, wantJoin, watching } from "./watch";
 import { freshSources, setupLive, startKiosk } from "./live";
 import { setupTimelapse } from "./timelapse";
 import { setupMood } from "./mood";
@@ -821,7 +821,7 @@ const introSeen = () => {
 $("intro-ok").onclick = () => {
   introSeen();
   // Watching: the same way as "Mitspielen" (only with a position here).
-  if (watching()) void tryJoin();
+  if (watching()) wantJoin();
 };
 $("intro-watch").onclick = introSeen;
 $("intro-watch").hidden = !watching();

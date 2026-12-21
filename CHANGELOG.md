@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- In the built-in browsers of Instagram, Threads and Facebook a card before
+  joining offers to open the game in the real browser, where a player may
+  already exist; city and invite come along. Counted as steps `leave` and `stay`.
 - The next date for the calendar: after the third claim a card offers the next
   chapter's start (while it runs its end) as a calendar file, also in the
   chapter bar. No account, nothing stored.
