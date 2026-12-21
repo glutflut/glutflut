@@ -185,6 +185,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Changed
 
+- Ranking: others' points always appear, 15 minutes, 1 hour or 3 hours late by
+  how many of their side play (was: only with 5 of a side, else at midnight);
+  a restart no longer empties the day's list.
 - Website: other cities are "playable"; the game is trialled with a city
   only in Konstanz.
 - Map buttons: sound, rain radar, clouds, time-lapse and whole city fold away

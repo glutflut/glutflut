@@ -123,7 +123,7 @@ export const en: Dict = {
   "board.asof": "As of {time}.",
   "board.asof.sides": "As of: Fire {fire}, Water {water}.",
   "board.asof.why": "Other players’ points appear with a delay, so nobody can tell from them where someone is playing. Yours count at once.",
-  "board.empty.later": "Today’s points appear at midnight at the latest.",
+  "board.empty.later": "Today’s points appear after 15 minutes to three hours, depending on how many are playing.",
   "board.empty.season": "No points yet this season",
   "board.campaign": "Campaign",
   "board.empty.campaign": "No points in this campaign yet",

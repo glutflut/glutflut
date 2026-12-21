@@ -54,7 +54,7 @@ Common conventions:
 }
 ```
 
-`today` and `season` are the top 10 only (hidden and shadowed players left out). Names never carry live points, as these next to the live map would tell who is where: a side's points appear in 15-minute steps once at least `ELEMENTS_K` (5) of its players claimed since the last step, otherwise at the region's midnight; `at` says when (fire, water; unix s). `yesterday`: `today` is still yesterday's list. After a restart: the standing of last midnight. The sides' own numbers (`fire`, `water`) are live. `/api/world` is always as of each region's last midnight. `city` is the city streak: `today` is true once at least `need` (k) players scored today; below that, `need - missing` is today's count.
+`today` and `season` are the top 10 only (hidden and shadowed players left out). Names never carry live points, as these next to the live map would tell who is where: every 15 minutes each side shows its standing of 15 minutes ago if at least `ELEMENTS_K` (5) of its players claimed in the last three hours, of an hour ago with 3 or 4, else of three hours ago; `at` says of when (fire, water; unix s). `yesterday`: `today` is yesterday's list, until today's first points are out. After a restart: the standing of last midnight; today's points follow as late as above, counting everyone who played today as claiming at the restart. The sides' own numbers (`fire`, `water`) are live. `/api/world` is always as of each region's last midnight. `city` is the city streak: `today` is true once at least `need` (k) players scored today; below that, `need - missing` is today's count.
 
 ## With a token
 

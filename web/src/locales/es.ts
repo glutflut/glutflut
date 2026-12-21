@@ -124,7 +124,7 @@ export const es: Dict = {
   "board.asof": "Actualizado: {time}.",
   "board.asof.sides": "Actualizado: Fuego {fire}, Agua {water}.",
   "board.asof.why": "Los puntos de los demás aparecen con retraso, para que nadie pueda deducir dónde está jugando alguien. Los tuyos cuentan al instante.",
-  "board.empty.later": "Los puntos de hoy aparecen a medianoche como muy tarde.",
+  "board.empty.later": "Los puntos de hoy aparecen al cabo de 15 minutos a tres horas, según cuántos estén jugando.",
   "board.empty.season": "Todavía no hay puntos esta temporada",
   "board.campaign": "Campaña",
   "board.empty.campaign": "Aún no hay puntos en esta campaña",

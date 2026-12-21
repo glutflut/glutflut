@@ -123,7 +123,7 @@ export const pl: Dict = {
   "board.asof": "Stan: {time}.",
   "board.asof.sides": "Stan: Ogień {fire}, Woda {water}.",
   "board.asof.why": "Punkty innych pojawiają się z opóźnieniem, żeby nikt nie mógł z nich odczytać, gdzie ktoś właśnie gra. Twoje liczą się od razu.",
-  "board.empty.later": "Dzisiejsze punkty pojawią się najpóźniej o północy.",
+  "board.empty.later": "Dzisiejsze punkty pojawią się po 15 minutach do trzech godzin, zależnie od tego, ile osób gra.",
   "board.empty.season": "W tym sezonie jeszcze brak punktów",
   "board.campaign": "Kampania",
   "board.empty.campaign": "Brak punktów w tej kampanii",

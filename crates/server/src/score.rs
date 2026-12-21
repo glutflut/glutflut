@@ -8,7 +8,7 @@
 //! gateway reads the player row on connect ([`lookup`]), so a region that has
 //! been loaded for days doesn't write back an old XP.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, RwLock};
 
 use bevy::prelude::*;
@@ -32,6 +32,11 @@ const FLUSH_EVERY_S: f64 = 30.0;
 const BOARD_EVERY_S: f64 = 10.0;
 /// Points of others appear in steps of this (s), see `publish_batch`.
 const BATCH_S: f64 = 900.0;
+/// Others' points are this late (s) when at least `k` of their side claimed
+/// in the last [`LAG_MAX_S`], when at least 3 did, and else.
+const LAG_CROWD_S: f64 = 900.0;
+const LAG_FEW_S: f64 = 3600.0;
+const LAG_MAX_S: f64 = 3.0 * 3600.0;
 /// Rows unseen this long are deleted.
 const RETAIN_DAYS: i64 = 30;
 /// Leaderboard length (presentation, not balance).
@@ -177,6 +182,8 @@ pub struct Global {
 #[derive(Default, Clone, Copy)]
 struct Shown {
     today: i64,
+    /// The published day's points before the last day change (yesterday's list).
+    yday: i64,
     total: i64,
     campaign: i64,
     week: i64,
@@ -303,6 +310,13 @@ pub struct StreakView {
     pub counts: bool,
 }
 
+/// One side's standing at a quarter of an hour, waiting to be published.
+struct Snap {
+    day: i64,
+    at: f64,
+    rows: Vec<(u32, Shown)>,
+}
+
 #[derive(Resource)]
 pub struct Scores {
     recs: Vec<Option<Rec>>,
@@ -324,8 +338,14 @@ pub struct Scores {
     board: SharedBoard,
     /// Per side: the day and time (unix s) the published points are of.
     shown: [(i64, f64); 2],
-    /// Per side: who claimed since then.
+    /// Per side: the day `Shown::yday` is of.
+    yday: [i64; 2],
+    /// Per side: who claimed in this quarter of an hour.
     active: [HashSet<u32>; 2],
+    /// Per side: who claimed, per quarter, over the last [`LAG_MAX_S`].
+    claimers: [VecDeque<(i64, HashSet<u32>)>; 2],
+    /// Per side: standings of every quarter, oldest first, until published.
+    snaps: [VecDeque<Snap>; 2],
     /// The last quarter of an hour looked at (`publish_batch`).
     batch: i64,
     pub changed: Vec<u32>,
@@ -387,7 +407,10 @@ impl Scores {
             tx: None,
             board,
             shown: [(0, 0.0); 2],
+            yday: [0; 2],
             active: Default::default(),
+            claimers: Default::default(),
+            snaps: Default::default(),
             batch: (now_s() / BATCH_S).floor() as i64,
             changed: Vec::new(),
             lang: "de".into(),
@@ -1136,6 +1159,7 @@ impl Scores {
         let (xp, level) = self.xp(slot);
         // Own points are live, the others' as published.
         let now = now_s();
+        let listed = self.list_today(now);
         let rank = |list: usize, mine: i64| {
             if r.hidden || r.shadow_until > now || mine <= 0 {
                 return None;
@@ -1143,7 +1167,7 @@ impl Scores {
             let ahead = self.recs.iter().enumerate().filter(|(i, o)| {
                 *i as u32 != slot
                     && o.as_ref()
-                        .and_then(|o| self.on_board(o, now))
+                        .and_then(|o| self.on_board(o, now, listed))
                         .is_some_and(|p| p[list] > mine)
             });
             Some(1 + ahead.count())
@@ -1161,9 +1185,7 @@ impl Scores {
             today,
             total: r.total,
             campaign: r.campaign,
-            rank_today: (self.list_day() == Some(self.today))
-                .then(|| rank(0, today))
-                .flatten(),
+            rank_today: listed.then(|| rank(0, today)).flatten(),
             rank_total: rank(1, r.total),
             rank_campaign: rank(2, r.campaign),
             hidden: r.hidden,
@@ -1197,13 +1219,11 @@ impl Scores {
         } else {
             0
         };
-        // The day's final points. Not after a batch today with only a few
-        // claiming since: the last hours would be theirs alone.
+        // The day's final points, published as late as any others.
+        let at = self.clock.day_start(day);
         for side in 0..2 {
-            let n = self.active[side].len();
-            if n == 0 || n >= crate::analytics::k_min() || self.shown[side].0 != self.today {
-                self.publish(side, self.today, self.clock.day_start(day));
-            }
+            let snap = self.snapshot(side, self.today, at);
+            self.snaps[side].push_back(snap);
         }
         self.today = day;
         self.fac = [(0, 0); 2];
@@ -1277,38 +1297,91 @@ impl Scores {
         })
     }
 
-    /// Publish one side's standing for `day`, as of `at` (unix s).
-    fn publish(&mut self, side: usize, day: i64, at: f64) {
-        for slot in 0..self.recs.len() as u32 {
-            let streak = self.streak_view(slot).map_or(0, |v| v.weeks);
-            if let Some(r) = self.get_mut(slot).filter(|r| r.faction.index() == side) {
-                r.shown = Shown {
-                    today: if r.day == day { r.today } else { 0 },
-                    total: r.total,
-                    campaign: r.campaign,
-                    week: if r.week == week_of(day) {
-                        r.points_week
-                    } else {
-                        0
+    /// One side's standing now, as `day`'s at `at` (unix s).
+    fn snapshot(&self, side: usize, day: i64, at: f64) -> Snap {
+        let rows = (0..self.recs.len() as u32)
+            .filter_map(|slot| {
+                let r = self.get(slot).filter(|r| r.faction.index() == side)?;
+                let streak = self.streak_view(slot).map_or(0, |v| v.weeks);
+                Some((
+                    slot,
+                    Shown {
+                        today: if r.day == day { r.today } else { 0 },
+                        yday: 0,
+                        total: r.total,
+                        campaign: r.campaign,
+                        week: if r.week == week_of(day) {
+                            r.points_week
+                        } else {
+                            0
+                        },
+                        streak,
                     },
-                    streak,
-                };
+                ))
+            })
+            .collect();
+        Snap { day, at, rows }
+    }
+
+    /// Show a standing (never an older one). A new day keeps the last one's
+    /// points as yesterday's list.
+    fn apply(&mut self, side: usize, snap: &Snap) {
+        let (day, at) = self.shown[side];
+        if (snap.day, snap.at) <= (day, at) {
+            return;
+        }
+        let new_day = snap.day > day;
+        if new_day {
+            self.yday[side] = day;
+        }
+        for &(slot, mut shown) in &snap.rows {
+            if let Some(r) = self.get_mut(slot) {
+                shown.yday = if new_day { r.shown.today } else { r.shown.yday };
+                r.shown = shown;
             }
         }
-        self.active[side].clear();
-        self.shown[side] = (day, at);
+        self.shown[side] = (snap.day, snap.at);
+    }
+
+    /// Publish one side's standing now.
+    fn publish(&mut self, side: usize, day: i64, at: f64) {
+        let snap = self.snapshot(side, day, at);
+        self.apply(side, &snap);
+    }
+
+    /// How late a side's points appear: the more of it claimed in the last
+    /// hours, the sooner.
+    fn lag(&self, side: usize) -> f64 {
+        let mut who: HashSet<u32> = self.active[side].clone();
+        for (_, set) in &self.claimers[side] {
+            who.extend(set);
+        }
+        match who.len() {
+            0 => LAG_CROWD_S,
+            n if n >= crate::analytics::k_min() => LAG_CROWD_S,
+            n if n >= 3 => LAG_FEW_S,
+            _ => LAG_MAX_S,
+        }
     }
 
     /// At load only the stored rows are known: show the standing of last
     /// midnight (totals without today's points), so neither a restart nor a
     /// waking region puts fresh points next to a name. Yesterday's list is
-    /// known only while nobody has played today.
+    /// known only while nobody has played today. Who played today counts as
+    /// claiming now: today's points follow as late as theirs would.
     fn publish_loaded(&mut self) {
         let today = self.today;
         let at = self.clock.day_start(today);
         let played = self.recs.iter().flatten().any(|r| r.day == today);
+        self.shown = [(0, 0.0); 2];
         for side in 0..2 {
             self.publish(side, if played { today - 2 } else { today - 1 }, at);
+            self.yday[side] = 0;
+        }
+        for (i, r) in self.recs.iter().enumerate() {
+            if let Some(r) = r.as_ref().filter(|r| r.day == today) {
+                self.active[r.faction.index()].insert(i as u32);
+            }
         }
         let week = week_of(today);
         for r in self.recs.iter_mut().flatten() {
@@ -1324,38 +1397,66 @@ impl Scores {
         }
     }
 
-    /// Every quarter of an hour: a side's points appear if at least k of its
-    /// players claimed since they last did. Otherwise they wait for the end
-    /// of the day (`roll_day`): the map shows claims live, and a name's points
-    /// rising at the same moment would tell who is there.
+    /// Every quarter of an hour, each side's standing of 15 minutes, 1 or
+    /// 3 hours ago ([`Scores::lag`]): the map shows claims live, and a name's
+    /// points rising at the same moment would tell who is there.
     fn publish_batch(&mut self, now: f64) {
-        // On the quarter only: at any other time it would tell when the last
-        // of the crowd claimed.
+        // On the quarter only: at any other time it would tell when someone claimed.
         let quarter = (now / BATCH_S).floor() as i64;
         if quarter <= self.batch {
             return;
         }
         self.batch = quarter;
+        let at = quarter as f64 * BATCH_S;
+        let keep = (LAG_MAX_S / BATCH_S).round() as i64;
         for side in 0..2 {
-            if self.active[side].len() >= crate::analytics::k_min() {
-                self.publish(side, self.today, now);
+            let set = std::mem::take(&mut self.active[side]);
+            if !set.is_empty() {
+                self.claimers[side].push_back((quarter, set));
+            }
+            self.claimers[side].retain(|(q, _)| *q > quarter - keep);
+            let snap = self.snapshot(side, self.today, at);
+            self.snaps[side].push_back(snap);
+            let due = at - self.lag(side) + 1.0;
+            while self.snaps[side].front().is_some_and(|s| s.at <= due) {
+                let s = self.snaps[side].pop_front().unwrap();
+                self.apply(side, &s);
             }
         }
     }
 
-    /// The day of the list "today": of both sides' standings the newer one,
-    /// today or yesterday.
-    fn list_day(&self) -> Option<i64> {
-        let day = self.shown[0].0.max(self.shown[1].0);
-        (day >= self.today - 1).then_some(day)
+    /// Published points on today's list, else on yesterday's (0 where none).
+    fn day_points(&self, r: &Rec) -> (i64, i64) {
+        let side = r.faction.index();
+        let (day, t) = (self.shown[side].0, self.today);
+        if day == t {
+            let y = if self.yday[side] == t - 1 {
+                r.shown.yday
+            } else {
+                0
+            };
+            (r.shown.today, y)
+        } else if day == t - 1 {
+            (0, r.shown.today)
+        } else {
+            (0, 0)
+        }
     }
 
-    /// Published points (today's list, total, campaign) if on the board at all.
-    fn on_board(&self, r: &Rec, now: f64) -> Option<[i64; 3]> {
+    /// The list "today" is today's once anyone's points of today are out,
+    /// until then yesterday's.
+    fn list_today(&self, now: f64) -> bool {
+        self.recs
+            .iter()
+            .flatten()
+            .any(|r| !r.hidden && r.shadow_until <= now && self.day_points(r).0 > 0)
+    }
+
+    /// Published points (the day's list, total, campaign) if on the board at all.
+    fn on_board(&self, r: &Rec, now: f64, today: bool) -> Option<[i64; 3]> {
         (!r.hidden && r.shadow_until <= now).then(|| {
-            let listed = self.list_day() == Some(self.shown[r.faction.index()].0);
-            let today = if listed { r.shown.today } else { 0 };
-            [today, r.shown.total, r.shown.campaign]
+            let (t, y) = self.day_points(r);
+            [if today { t } else { y }, r.shown.total, r.shown.campaign]
         })
     }
 
@@ -1363,13 +1464,14 @@ impl Scores {
     /// and deleting take effect at once.
     fn refresh_board(&mut self) {
         let now = crate::analytics::now_s();
+        let listed = self.list_today(now);
         let week = week_of(self.today);
         // Weekly titles: most points this week per side (visible players).
         let mut titles = [None::<(u32, i64)>; 2];
         let mut rows: Vec<(u32, [i64; 3])> = Vec::new();
         for (i, r) in self.recs.iter().enumerate() {
             let Some(r) = r else { continue };
-            let Some(pts) = self.on_board(r, now) else {
+            let Some(pts) = self.on_board(r, now, listed) else {
                 continue;
             };
             rows.push((i as u32, pts));
@@ -1428,8 +1530,8 @@ impl Scores {
             "campaign": entries(2),
             // Nobody's points are live: the standing of (fire, water), unix s.
             "at": self.shown.map(|(_, at)| at as i64),
-            // The list "today" is yesterday's until a side's first batch.
-            "yesterday": self.list_day() != Some(self.today),
+            // The list "today" is yesterday's until today's first points are out.
+            "yesterday": !listed,
             "fire": side(0),
             "water": side(1),
             "titles": titles.map(|t| t.and_then(|s| self.get(s)).map(|r| r.name.clone())),
@@ -2497,72 +2599,118 @@ mod tests {
         assert_eq!(s.award(b, 20_000), 12_000, "level 3: two steps more");
     }
 
-    #[test]
-    fn others_points_wait_for_a_crowd_on_their_side_or_midnight() {
-        let mut s = scores();
-        let t0 = s.today;
-        let fire: Vec<u32> = (0..5)
-            .map(|i| s.create(&format!("f{i}"), Faction::Fire))
-            .collect();
-        let w = s.create("w", Faction::Water);
-        let board = |s: &mut Scores| -> serde_json::Value {
-            s.refresh_board();
-            serde_json::from_str(s.board.read().unwrap().as_ref().unwrap()).unwrap()
-        };
-        let later = now_s() + BATCH_S;
-        for &p in fire[..4].iter().chain([&w]) {
-            s.award(p, 10 + i64::from(p));
-            s.claimed(p);
+    fn board_of(s: &mut Scores) -> serde_json::Value {
+        s.refresh_board();
+        serde_json::from_str(s.board.read().unwrap().as_ref().unwrap()).unwrap()
+    }
+
+    /// Quarters from the one after now on, each published.
+    fn quarters(s: &mut Scores, from: f64, n: i64) -> f64 {
+        let q0 = (from / BATCH_S).floor() as i64;
+        for q in 1..=n {
+            s.publish_batch((q0 + q) as f64 * BATCH_S + 1.0);
         }
-        s.claimed(fire[0]); // the same people again
-        s.publish_batch(later);
-        let b = board(&mut s);
-        assert!(b["today"].as_array().unwrap().is_empty(), "{b}");
-        assert!(b["season"].as_array().unwrap().is_empty());
-        assert_eq!(b["fire"]["points"], 46, "the sides stay live");
-        assert_eq!(s.mine(w).unwrap().today, 15, "and so do own points");
-        assert_eq!(s.mine(w).unwrap().rank_today, None, "no list of today yet");
-        // Points without a claim (holding) make no crowd; the fifth claim does.
-        s.award(fire[4], 5);
-        s.publish_batch(later + BATCH_S);
-        assert!(board(&mut s)["today"].as_array().unwrap().is_empty());
-        s.claimed(fire[4]);
-        s.publish_batch(later + BATCH_S + 1.0);
-        assert!(
-            board(&mut s)["today"].as_array().unwrap().is_empty(),
-            "not at once, only on the quarter"
-        );
-        s.publish_batch(later + 2.0 * BATCH_S);
-        let b = board(&mut s);
-        assert_eq!(b["today"].as_array().unwrap().len(), 5, "fire only: {b}");
-        assert_eq!(b["yesterday"], false);
+        (q0 + n) as f64 * BATCH_S + 1.0
+    }
+
+    /// Players of a side who claim now (10 points each).
+    fn claim_all(s: &mut Scores, side: Faction, n: usize, tag: &str) -> Vec<u32> {
+        (0..n)
+            .map(|i| {
+                let p = s.create(&format!("{tag}{i}"), side);
+                s.award(p, 10);
+                s.claimed(p);
+                p
+            })
+            .collect()
+    }
+
+    /// Quarters until today's list shows `n` names.
+    fn wait_for(s: &mut Scores, n: usize, max: i64) -> Option<i64> {
+        let mut t = now_s();
+        for q in 1..=max {
+            t = quarters(s, t, 1);
+            if board_of(s)["today"].as_array().unwrap().len() == n {
+                return Some(q);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn others_points_are_late_by_how_many_of_their_side_play() {
+        // 5 of a side: after the next quarter, at most half an hour.
+        let mut s = scores();
+        claim_all(&mut s, Faction::Fire, 5, "f");
+        assert!(board_of(&mut s)["today"].as_array().unwrap().is_empty());
+        assert_eq!(wait_for(&mut s, 5, 20), Some(2));
+        // 3: an hour.
+        let mut s = scores();
+        claim_all(&mut s, Faction::Fire, 3, "f");
+        assert_eq!(wait_for(&mut s, 3, 20), Some(5));
+        // 1: three hours; the other side's crowd doesn't hurry it.
+        let mut s = scores();
+        let w = claim_all(&mut s, Faction::Water, 1, "w");
+        claim_all(&mut s, Faction::Fire, 5, "f");
+        assert_eq!(wait_for(&mut s, 5, 20), Some(2));
+        assert_eq!(s.mine(w[0]).unwrap().today, 10, "own points are live");
+        // Counted from the claim: twelve quarters after the first one.
+        assert_eq!(wait_for(&mut s, 6, 20), Some(13));
         assert_eq!(
-            s.mine(w).unwrap().rank_today,
-            Some(1),
-            "against what is shown"
+            board_of(&mut s)["fire"]["points"],
+            50,
+            "the sides stay live"
         );
-        // One more comes in at once: the next batch needs a crowd again.
-        s.award(fire[0], 100);
-        s.claimed(fire[0]);
-        s.publish_batch(later + 3.0 * BATCH_S);
-        assert_eq!(board(&mut s)["today"][0]["points"], 13);
-        assert_eq!(s.mine(fire[0]).unwrap().today, 110);
-        // Midnight: water's day comes in; fire's last hours had one player.
+    }
+
+    #[test]
+    fn the_wait_ends_three_hours_after_the_last_claim() {
+        let mut s = scores();
+        let w = claim_all(&mut s, Faction::Water, 1, "w")[0];
+        let t = quarters(&mut s, now_s(), 13);
+        assert_eq!(board_of(&mut s)["today"][0]["points"], 10);
+        // Points without a claim (holding) after three quiet hours: a quarter.
+        s.award(w, 5);
+        quarters(&mut s, t, 2);
+        assert_eq!(board_of(&mut s)["today"][0]["points"], 15);
+    }
+
+    #[test]
+    fn yesterdays_list_stays_until_todays_points_are_out() {
+        // Tomorrow from 8 o'clock (whatever the time now).
+        let mut s = scores();
+        let t0 = s.today + 1;
+        s.roll_day(t0);
+        let f = claim_all(&mut s, Faction::Fire, 1, "f")[0];
+        let morning = s.clock.day_start(t0) + 8.0 * 3600.0;
+        quarters(&mut s, morning, 13);
+        // A claim at a quarter to midnight, not yet out when the day ends.
+        let mid = s.clock.day_start(t0 + 1);
+        s.award(f, 7);
+        s.claimed(f);
+        s.publish_batch(mid - BATCH_S + 1.0);
         s.roll_day(t0 + 1);
-        let b = board(&mut s);
+        quarters(&mut s, mid, 1);
+        let b = board_of(&mut s);
         assert_eq!(b["yesterday"], true);
-        assert_eq!(b["today"].as_array().unwrap().len(), 6);
-        assert_eq!(b["today"][0]["points"], 15, "{b}");
+        assert_eq!(b["today"][0]["points"], 10, "{b}");
+        // Three hours on, the day's final points.
+        let t = quarters(&mut s, mid, 13);
+        assert_eq!(board_of(&mut s)["today"][0]["points"], 17);
+        assert_eq!(board_of(&mut s)["yesterday"], true);
+        // Today's first points replace it.
+        s.award(f, 3);
+        s.claimed(f);
+        quarters(&mut s, t, 13);
+        let b = board_of(&mut s);
         assert_eq!(
-            b["at"][1].as_f64().unwrap(),
-            crate::clock::Clock::default().day_start(t0 + 1)
+            (b["yesterday"].clone(), b["today"][0]["points"].clone()),
+            (serde_json::json!(false), serde_json::json!(3)),
+            "{b}"
         );
-        // A quiet day later everything is in.
-        s.roll_day(t0 + 2);
-        assert_eq!(board(&mut s)["season"][0]["points"], 110);
         // Hiding takes effect at once.
-        s.set_hidden(fire[0], true);
-        assert_ne!(board(&mut s)["season"][0]["points"], 110);
+        s.set_hidden(f, true);
+        assert!(board_of(&mut s)["today"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -2587,6 +2735,18 @@ mod tests {
         assert_eq!(b["today"][0]["points"], 12, "{b}");
         assert_eq!(b["yesterday"], true);
         assert_eq!(b["season"][0]["points"], 42);
+    }
+
+    #[test]
+    fn after_a_restart_todays_points_follow_as_late_as_their_players() {
+        let mut s = scores();
+        let a = s.create("a", Faction::Fire);
+        s.award(a, 12);
+        s.publish_loaded();
+        assert!(board_of(&mut s)["today"].as_array().unwrap().is_empty());
+        // One played today: three hours.
+        assert_eq!(wait_for(&mut s, 1, 20), Some(13));
+        assert_eq!(board_of(&mut s)["today"][0]["points"], 12);
     }
 
     #[test]

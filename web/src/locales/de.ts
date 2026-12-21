@@ -122,7 +122,7 @@ export const de = {
   "board.asof": "Stand {time}.",
   "board.asof.sides": "Stand: Feuer {fire}, Wasser {water}.",
   "board.asof.why": "Punkte anderer erscheinen verzögert, damit niemand daraus ablesen kann, wo jemand gerade spielt. Deine zählen sofort.",
-  "board.empty.later": "Die Punkte von heute erscheinen spätestens um Mitternacht.",
+  "board.empty.later": "Die Punkte von heute erscheinen nach 15 Minuten bis drei Stunden, je nachdem wie viele spielen.",
   "board.empty.season": "Noch keine Punkte in dieser Saison",
   "board.campaign": "Kampagne",
   "board.empty.campaign": "Noch keine Punkte in dieser Kampagne",
