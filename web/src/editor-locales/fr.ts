@@ -139,6 +139,7 @@ export const fr: EDict = {
   "po.f.frame.reset": "Automatique",
   "po.f.look.game": "comme dans le jeu",
   "po.f.look.plan": "vieux plan de ville",
+  "po.f.look.stitch": "brodé",
   "po.f.layers": "Couches",
   "po.layer.flow": "Écoulement",
   "po.layer.sources": "Sources",

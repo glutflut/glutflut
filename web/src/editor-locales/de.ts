@@ -138,6 +138,7 @@ export const de = {
   "po.f.frame.reset": "Automatisch",
   "po.f.look.game": "wie im Spiel",
   "po.f.look.plan": "alter Stadtplan",
+  "po.f.look.stitch": "gestickt",
   "po.f.layers": "Ebenen",
   "po.layer.flow": "Fließen",
   "po.layer.sources": "Quellen",

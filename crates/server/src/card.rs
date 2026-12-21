@@ -1,6 +1,7 @@
-//! A picture of the game state for posts, in one of two looks: the city as an
-//! old map (streets in ink on paper, junctions red, blue, violet), or as in
-//! the app's game view (dark, streets glowing by side and strength, sources).
+//! A picture of the game state for posts, in one of three looks: the city as an
+//! old map (streets in ink on paper, junctions red, blue, violet), as in the
+//! app's game view (dark, streets glowing by side and strength, sources), or
+//! embroidered (the sides' streets in orange and blue wool on linen).
 //! Drawn as SVG here, rasterised with resvg, JPEG; 1080×1350 (4:5, Instagram).
 
 use std::collections::HashMap;
@@ -26,11 +27,13 @@ pub enum Look {
     Plan,
     /// As in the app.
     Game,
+    /// Embroidered on linen.
+    Stitch,
 }
 
 impl Look {
     /// Every look, in the editor's order; a new one goes here, in `name` and in `svg`.
-    pub const ALL: [Look; 2] = [Look::Game, Look::Plan];
+    pub const ALL: [Look; 3] = [Look::Game, Look::Plan, Look::Stitch];
 
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.name() == s)
@@ -39,6 +42,7 @@ impl Look {
         match self {
             Self::Plan => "plan",
             Self::Game => "game",
+            Self::Stitch => "stitch",
         }
     }
 }
@@ -264,7 +268,7 @@ fn path_d(pts: &[(f64, f64)], d: &mut String) {
 
 /// A box behind a line of text, its width guessed from the letters
 /// (Garamond: about half an em per letter).
-fn text_width(s: &str, size: f64) -> f64 {
+pub(crate) fn text_width(s: &str, size: f64) -> f64 {
     s.chars().count() as f64 * size * 0.47
 }
 
@@ -273,10 +277,11 @@ pub fn svg(spec: &Spec, geo: &Geo, sides: &Sides) -> String {
     match spec.look {
         Look::Plan => plan_svg(spec, geo, sides),
         Look::Game => crate::card_game::svg(spec, geo, sides),
+        Look::Stitch => crate::card_stitch::svg(spec, geo, sides),
     }
 }
 
-/// Where a point lands in the picture (for the game look).
+/// Where a point lands in the picture (for the other looks).
 pub(crate) fn px(spec: &Spec, lon: f64, lat: f64) -> (f64, f64) {
     spec.px(lon, lat)
 }
@@ -545,6 +550,13 @@ mod tests {
         assert!(svg.contains("&lt;Glut&gt; &amp; Flut"), "texts escaped");
         let jpg = jpeg(&svg).expect("renders");
         assert_eq!(&jpg[..3], &[0xff, 0xd8, 0xff]);
+        let stitch = Spec {
+            look: Look::Stitch,
+            ..s.clone()
+        };
+        let svg = super::svg(&stitch, &geo, &sides);
+        assert!(svg.contains("&lt;Glut&gt; &amp; Flut"));
+        assert_eq!(&jpeg(&svg).expect("renders")[..3], &[0xff, 0xd8, 0xff]);
         let game = Spec {
             look: Look::Game,
             ..s

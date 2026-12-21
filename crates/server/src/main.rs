@@ -24,6 +24,7 @@ mod bench;
 mod campaign;
 mod card;
 mod card_game;
+mod card_stitch;
 mod carry;
 mod cells;
 mod challenge;

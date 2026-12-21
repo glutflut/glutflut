@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- A third look for the map in posts, embroidered: streets with both ends of one
+  side in orange or blue wool on linen, contested junctions as crosses.
 - In the built-in browsers of Instagram, Threads and Facebook a card before
   joining offers to open the game in the real browser, where a player may
   already exist; city and invite come along. Counted as steps `leave` and `stay`.
