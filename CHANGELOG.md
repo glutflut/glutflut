@@ -30,7 +30,8 @@ All notable changes to Glut & Flut. Versions follow
   **Needs migration V45** (`game.keeps.emblem`).
 - Own pictures for permanent sources: made small on the device and seen only
   there until sent in (from 16) and approved on the admin page. Others can
-  report one. Deleted with the source. Off by default: `[keep] images`.
+  report one. Deleted with the source. `[keep] images`, on in
+  `rules/default.toml`.
   **Needs migration V46 before the new server** (`game.keep_images`).
 - Permanent sources in the profile: a card each, weakest first, with strength,
   how long it is safe and where it can be taken; a tap opens its page (map, link,

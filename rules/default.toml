@@ -50,6 +50,8 @@ survive = 0.6
 # find's emblem (never where ELEMENTS_STEER_OFF applies).
 looks = true
 emblem_m = 150.0
+# Own pictures, seen by others once approved on the admin page.
+images = true
 # Linked permanent sources: at one of two linked own sources, claims reach
 # the junctions around the other (0.7 of the strength).
 link = true
