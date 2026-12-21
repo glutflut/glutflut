@@ -30,7 +30,7 @@ fn r6(v: f64) -> f64 {
 }
 
 pub struct Tile {
-    /// `{"n": [[id, lon, lat, elevation_m], ..], "e": [[id, source, target, [lon, lat, ..]], ..],
+    /// `{"n": [[id, lon, lat, elevation_m(, 1: not claimable)], ..], "e": [[id, source, target, [lon, lat, ..]], ..],
     /// "b": [[id, [border node ids], [[lon, lat, ..], ..rings]], ..],
     /// "s": [[id, kind], ..]}` (natural sources of the tile's own nodes, kind 0 fire,
     /// 1 water, 2 spring), gzipped (served as is;
@@ -69,6 +69,7 @@ impl TileSet {
         lines: &[(i64, Vec<(f64, f64)>)],
         blocks: &[crate::area::Block],
         area_share: Option<f32>,
+        closed: &HashSet<i64>,
     ) -> Self {
         let pos: HashMap<i64, (f64, f64)> = nodes.iter().map(|n| (n.id, (n.lat, n.lon))).collect();
         let elev: HashMap<i64, f64> = nodes.iter().map(|n| (n.id, n.elevation_m)).collect();
@@ -142,7 +143,12 @@ impl TileSet {
                 .map(|id| {
                     let (lat, lon) = pos[id];
                     // Height for the app's flow direction (fire uphill, water downhill).
-                    json!([id, r6(lon), r6(lat), (elev[id] * 10.0).round() / 10.0])
+                    let h = (elev[id] * 10.0).round() / 10.0;
+                    if closed.contains(id) {
+                        json!([id, r6(lon), r6(lat), h, 1])
+                    } else {
+                        json!([id, r6(lon), r6(lat), h])
+                    }
                 })
                 .collect();
             let e: Vec<_> = es
@@ -321,6 +327,7 @@ mod tests {
             &[],
             std::slice::from_ref(&block),
             Some(0.9),
+            &HashSet::from([2]),
         );
         let home = tile_of(47.6635, 9.1761);
         assert!(set.tiles[&home].nodes.contains(&3));
@@ -332,11 +339,22 @@ mod tests {
         )
         .unwrap();
         let t: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(t["n"][0].as_array().unwrap().len(), 4);
+        assert_eq!(t["n"][1][4], 1, "closed");
         assert_eq!(t["b"][0][0], 5);
         assert_eq!(t["b"][0][1], json!([1, 2, 3]));
         assert!(set.meta.contains("\"area\":0.9"));
         // Off: no blocks in tiles.
-        let off = TileSet::build(&region, json!({}), &nodes, &[], &[], &[block], None);
+        let off = TileSet::build(
+            &region,
+            json!({}),
+            &nodes,
+            &[],
+            &[],
+            &[block],
+            None,
+            &HashSet::new(),
+        );
         assert!(!off.tiles[&home].nodes.contains(&3));
     }
 }

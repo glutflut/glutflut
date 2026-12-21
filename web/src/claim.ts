@@ -42,6 +42,8 @@ export function setupClaim(d: {
   claimRadius: () => number;
   /** Indoors: the junctions a claim reaches (steps along the paths); null: metres count. */
   reachIds: () => Set<number> | null;
+  /** Points that are no junctions (tiles.ts). */
+  closed: ReadonlySet<number>;
   /** The rules' claim radius (the armed reach aside). */
   baseRadius: () => number;
   supply: () => number | null;
@@ -80,10 +82,12 @@ export function setupClaim(d: {
   const tooStrong = new Map<number, number>();
   const STRONG_MS = 120_000;
   const strong = (id: number) => (tooStrong.get(id) ?? 0) > Date.now();
-  const inReach = (id: number, dist: number) => {
+  const inReach = (id: number, dist: number, src: { has(id: number): boolean }) => {
     const ids = d.reachIds();
-    return ids ? ids.has(id) : dist <= d.claimRadius();
+    return ids ? ids.has(id) : dist <= d.claimRadius() && junction(id, src);
   };
+  /** Something to claim: a junction, or a source on any point (`[junction]`). */
+  const junction = (id: number, src: { has(id: number): boolean }) => !d.closed.has(id) || src.has(id);
   const linkBtn = $("claim-link") as HTMLButtonElement;
   const rateBtn = $("rate") as HTMLButtonElement;
   // The second button: standing at an own linked permanent source, what a
@@ -235,16 +239,16 @@ export function setupClaim(d: {
     const sources = d.sources();
     const supply = d.supply();
     const mine = faction === "fire" ? 1 : 2;
+    const src = new Map(sources.map((s) => [s.node, s]));
     const nearest = (ok: (id: number) => boolean): number | null => {
       let best: [number, number] | null = null;
       for (const [id, c] of nodePos) {
         const dist = distM(p, c);
-        if (!inReach(id, dist) || (best && dist >= best[1]) || !ok(id)) continue;
+        if ((best && dist >= best[1]) || !inReach(id, dist, src) || !ok(id)) continue;
         best = [id, dist];
       }
       return best?.[0] ?? null;
     };
-    const src = new Map(sources.map((s) => [s.node, s]));
     const spark = nearest((id) => src.get(id)?.kind === "spark" && src.get(id)?.faction !== faction);
     if (spark !== null) return { id: spark, anchor: false };
     // Another side's permanent source only wears down: last, like the
@@ -273,7 +277,7 @@ export function setupClaim(d: {
     let best: [number, number] | null = null;
     for (const [id, c] of nodePos) {
       const dist = distM(p, c);
-      if (src.has(id) || !inReach(id, dist) || (best && dist >= best[1])) continue;
+      if (src.has(id) || !inReach(id, dist, src) || (best && dist >= best[1])) continue;
       const [f, w] = state.get(id) ?? [0, 0];
       if (owner(f, w) === mine) best = [id, dist];
     }
@@ -285,10 +289,11 @@ export function setupClaim(d: {
    * another side's permanent source: it only wears down). */
   function nearestFront(p: [number, number], mine: number): [[number, number], number] | null {
     const faction = d.faction();
+    const src = new Set(d.sources().map((s) => s.node));
     const keeps = new Set(d.sources().filter((s) => s.faction === faction || s.kind === "keep").map((s) => s.node));
     let front: [[number, number], number] | null = null;
     for (const [id, c] of nodePos) {
-      if (keeps.has(id) || strong(id)) continue;
+      if (keeps.has(id) || strong(id) || !junction(id, src)) continue;
       const dist = distM(p, c);
       const [f, w] = state.get(id) ?? [0, 0];
       if (owner(f, w) !== mine && (!front || dist < front[1])) front = [c, dist];
@@ -308,7 +313,7 @@ export function setupClaim(d: {
     let any = false;
     for (const [id, c] of nodePos) {
       const dist = distM(p, c);
-      if (inReach(id, dist)) {
+      if (inReach(id, dist, src)) {
         any = true;
         if (!src.has(id)) free = true;
       }

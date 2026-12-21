@@ -38,6 +38,8 @@ pub struct Rules {
     /// Small water sources (fountains, drinking water; `spring_source` from
     /// the import): water, but weaker than the shore.
     pub natural_spring_strength: f32,
+    /// Which points of the street graph can be claimed (`[junction]`).
+    pub junction: crate::junction::Junction,
     /// How a claimed source weakens over its lifetime.
     pub decay: Decay,
     /// Half-life (s) for `Decay::Halflife`.
@@ -575,6 +577,7 @@ impl Default for Rules {
             natural_fire_strength: 1.0,
             natural_water_strength: 1.0,
             natural_spring_strength: 0.8,
+            junction: Default::default(),
             decay: Decay::None,
             decay_halflife_s: 180.0,
             fire_decay: 1.0,

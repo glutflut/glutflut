@@ -219,6 +219,8 @@ pub struct ElementSim {
     /// Node ids on or within `keep.gap_m` of a natural source: no permanent
     /// source there (the app offers none).
     no_keep: std::collections::HashSet<i64>,
+    /// Node ids no claim takes (`[junction]`), unless a source is there.
+    closed: std::collections::HashSet<i64>,
     settle: Settle,
 }
 
@@ -236,6 +238,11 @@ impl ElementSim {
 
     pub fn no_keep(&self) -> &std::collections::HashSet<i64> {
         &self.no_keep
+    }
+
+    /// No junction (`[junction]`): claimable only while a source is there.
+    pub fn closed(&self, id: i64) -> bool {
+        self.closed.contains(&id)
     }
 
     pub fn nodes(&self) -> &[Entity] {
@@ -347,6 +354,16 @@ pub fn setup_elements(
             })
         })
         .collect();
+    // Indoors the graph is made by hand.
+    let closed = if rules.0.indoor.enabled {
+        Default::default()
+    } else {
+        rules.0.junction.closed_ids(
+            list.iter()
+                .filter_map(|&(e, ..)| nodes.get(e).ok().map(|(_, g, _)| g)),
+            edges.iter().chain(pending.iter().flat_map(|p| p.0.iter())),
+        )
+    };
     let field = Field::new(n, &costs, &affinity, &rules.0.field);
     let metres = elements_shared::scoring::node_metres(n, &costs);
     let streets = rules.0.supply.enabled.then(|| Streets::new(n, &costs));
@@ -467,6 +484,7 @@ pub fn setup_elements(
         costs,
         affinity,
         no_keep,
+        closed,
         settle: Settle::default(),
     });
     crate::trim_memory("region loaded");
@@ -666,6 +684,24 @@ mod tests {
         let mut got: Vec<i64> = nk.iter().copied().collect();
         got.sort();
         assert_eq!(got, vec![1, 2, 4, 5]);
+    }
+
+    #[test]
+    fn closed_points_by_the_rule() {
+        let (n, e) = line(5, 100.0, &[(1, "fire_source")]);
+        let closed = |r: Rules| {
+            let w = world(r, n.clone(), e.clone());
+            let sim = w.resource::<ElementSim>();
+            (1..=5).filter(|&i| sim.closed(i)).collect::<Vec<i64>>()
+        };
+        assert!(closed(Rules::default()).is_empty());
+        let mut r = Rules::default();
+        r.junction.min_streets = 3;
+        r.junction.alone_m = 120.0;
+        // The source (1) and the dead end (5) stay open, 3 is far from both.
+        assert_eq!(closed(r.clone()), [2, 4]);
+        r.indoor.enabled = true;
+        assert!(closed(r).is_empty(), "indoors all stay");
     }
 
     #[test]

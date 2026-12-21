@@ -340,6 +340,7 @@ pub(super) fn ask(game: &mut Game, c: &Ctx, a: Ask) {
             &game.nodes,
             &game.sources,
             &game.node_by_id,
+            game.sim.as_deref(),
             c.region,
             rules,
             power,

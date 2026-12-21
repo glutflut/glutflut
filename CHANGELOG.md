@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Rule `[junction]` (off): only real junctions can be claimed, where at least
+  `min_streets` streets meet; lonely points stay claimable.
 - New visitors see the mood map without asking for it, where there is one. Its
   colours lie under the streets now, and a legend names the signs.
 - A third look for the map in posts, embroidered: streets with both ends of one

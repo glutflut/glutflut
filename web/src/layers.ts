@@ -165,6 +165,8 @@ const OWNER: maplibregl.ExpressionSpecification = ["coalesce", ["feature-state",
     id: "nodes",
     type: "circle",
     source: "nodes",
+    // No dot where nothing can be claimed.
+    filter: ["!", ["has", "closed"]],
     paint: gameView
       ? {
           // Only held junctions, as small sparks when close.

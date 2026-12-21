@@ -237,6 +237,15 @@ The server logs the effective values of each region's set, base chain resolved, 
 | `takeover_below` | 1.0 | 0.5 | server | With `takeover_stronger`: the enemy source must be below this fraction of a fresh claim. |
 | `join_weaker` | 0.67 | – | server | Chance a new player joins the weaker side (fewer players today, else less land); 0.5 = coin, 1 = always. |
 
+#### `[junction]` (what can be claimed, `junction.rs`)
+
+The import makes a point wherever a way ends, so about four in ten are no junctions: dead ends, and spots in the middle of a street where only a tag changes. The rule keeps them in the graph (the elements flow through) but closes them to claims and hides their dots. Never closed: natural sources, a point while any source is on it, the point of a place code or a tunnel. Not indoors.
+
+| Key | Default | default.toml | Meaning |
+| --- | --- | --- | --- |
+| `min_streets` | 0 | – | Claimable only where at least this many streets meet (0 = everywhere). |
+| `alone_m` | 50 | – | Others stay claimable where nothing claimable is this close (m); dead ends first, and this far from each other. |
+
 #### `[field]` (spread, `field.rs`)
 
 | Key | Default | default.toml | Meaning |

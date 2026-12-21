@@ -103,7 +103,11 @@ fn front_spot(
                 continue;
             };
             looked += 1;
-            if mine(n) && free(n) && at_front(by_id, Some(sim), nodes, g.id, faction) {
+            if mine(n)
+                && free(n)
+                && !sim.closed(g.id)
+                && at_front(by_id, Some(sim), nodes, g.id, faction)
+            {
                 return Some(g.id);
             }
             queue.push_back((n, ni));
@@ -191,6 +195,7 @@ pub(super) fn link_target(
     nodes: &Query<(&GeoNode, &mut ElementState), Without<Player>>,
     sources: &Query<(&GeoNode, &mut crate::sim::ElementSource)>,
     node_by_id: &crate::sim::NodeById,
+    sim: Option<&crate::sim::ElementSim>,
     region: &RegionInfo,
     rules: &elements_shared::rules::Rules,
     power: actions::Power,
@@ -201,7 +206,7 @@ pub(super) fn link_target(
     // 0 takes, 1 wears down, None refused (own source, too strong).
     let rank = |id: i64| -> Option<u8> {
         let Some((_, ex)) = node_by_id.get(&id).and_then(|&e| sources.get(e).ok()) else {
-            return Some(0);
+            return (!sim.is_some_and(|s| s.closed(id))).then_some(0);
         };
         if ex.faction == faction {
             None
@@ -262,6 +267,7 @@ pub(super) fn peek(game: &mut Game, c: &Ctx, conn: u64, via: &str) {
             &game.nodes,
             &game.sources,
             &game.node_by_id,
+            game.sim.as_deref(),
             c.region,
             c.rules,
             power,
@@ -373,6 +379,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
             &game.nodes,
             &game.sources,
             &game.node_by_id,
+            game.sim.as_deref(),
             region,
             rules,
             link_power(power, rules),
@@ -448,6 +455,15 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
     });
     if indoor_ok == Some(false) {
         return refuse("range");
+    }
+    // No junction (`[junction]`); the app offers none. A code or a tunnel names
+    // the spot itself.
+    if indoor_ok.is_none()
+        && !tunnel
+        && existing.is_none()
+        && game.sim.as_deref().is_some_and(|s| s.closed(node))
+    {
+        return refuse("junction");
     }
     let power = if tunnel || indoor_ok == Some(true) {
         actions::Power {

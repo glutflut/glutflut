@@ -16,7 +16,8 @@ export interface Meta {
 }
 
 type TileData = {
-  n: [number, number, number, number?][];
+  /** id, lon, lat, height, 1: no junction (can't be claimed). */
+  n: [number, number, number, number?, 1?][];
   e: [number, number, number, number[]][];
   /** Blocks: id, border junctions, rings (flat [lon, lat, ..]; the first is the outline). */
   b?: [number, number[], number[][]][];
@@ -67,6 +68,8 @@ export class TileLayer {
   readonly nodePos = new Map<number, [number, number]>();
   /** Node height in metres (0 from an older server). */
   readonly nodeElev = new Map<number, number>();
+  /** No junctions: can't be claimed unless a source is there (`[junction]`). */
+  readonly closed = new Set<number>();
   /** Edge polyline, flat [lon, lat, lon, lat, ..]. */
   readonly edgeLine = new Map<number, number[]>();
   readonly edgeById = new Map<number, Edge>();
@@ -202,15 +205,16 @@ export class TileLayer {
     const fresh: number[] = [];
     for (const [k, t] of tiles) {
       const held: Held = { nodes: [], edges: [], blocks: [], natural: [], count: t.n.length, used: now };
-      for (const [id, lon, lat, elev] of t.n) {
+      for (const [id, lon, lat, elev, closed] of t.n) {
         held.nodes.push(id);
         const r = this.refs.get(id) ?? 0;
         this.refs.set(id, r + 1);
         if (r) continue;
         this.nodePos.set(id, [lon, lat]);
         this.nodeElev.set(id, elev ?? 0);
+        if (closed) this.closed.add(id);
         fresh.push(id);
-        nodes.push({ type: "Feature", id, properties: { id }, geometry: { type: "Point", coordinates: [lon, lat] } });
+        nodes.push({ type: "Feature", id, properties: closed ? { id, closed } : { id }, geometry: { type: "Point", coordinates: [lon, lat] } });
       }
       for (const [id, source, target, flat] of t.e) {
         const e = { id, source, target };
@@ -292,6 +296,7 @@ export class TileLayer {
         this.refs.delete(id);
         this.nodePos.delete(id);
         this.nodeElev.delete(id);
+        this.closed.delete(id);
         this.edgesOf.delete(id);
         this.blocksOf.delete(id);
         goneNodes.push(id);

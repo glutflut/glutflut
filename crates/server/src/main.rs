@@ -532,6 +532,13 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
     if let Some(d) = data.as_mut() {
         if let Some(meta) = d.meta.clone() {
             let share = rules.area.enabled.then_some(rules.area.share);
+            let closed = if rules.indoor.enabled {
+                Default::default()
+            } else {
+                rules
+                    .junction
+                    .closed_ids(d.graph.nodes.iter(), d.graph.edges.iter())
+            };
             let set = tiles::TileSet::build(
                 &d.region,
                 meta,
@@ -540,8 +547,14 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
                 &d.lines,
                 &d.blocks,
                 share,
+                &closed,
             );
-            info!(tiles = set.tiles.len(), z = tiles::TILE_Z, "web tiles");
+            info!(
+                closed = closed.len(),
+                tiles = set.tiles.len(),
+                z = tiles::TILE_Z,
+                "web tiles"
+            );
             d.tiles = Some(Arc::new(set));
         }
     }

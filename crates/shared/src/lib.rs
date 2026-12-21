@@ -8,6 +8,7 @@
 //! - [`rules`]       — game rules as data, claim state
 //! - [`source`]      — a source's life: strength over age, takeover
 //! - [`hinterland`]  — sparks and supply
+//! - [`junction`]    — which points can be claimed
 //! - [`scoring`]     — points
 //! - [`progression`] — levels, XP, abilities, challenges
 //! - [`weather`]     — the day's weather as a rule
@@ -21,6 +22,7 @@ pub mod field;
 pub mod fog;
 pub mod geo;
 pub mod hinterland;
+pub mod junction;
 pub mod looks;
 pub mod mottos;
 pub mod progression;

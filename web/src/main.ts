@@ -289,7 +289,7 @@ async function main() {
     for (const [id, c] of nodePos) {
       const q = map.project(c);
       const d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d <= 28 && (!best || d < best[1])) best = [id, d];
+      if (d <= 28 && (!best || d < best[1]) && (!tiles.closed.has(id) || sources.all().some((s) => s.node === id))) best = [id, d];
     }
     return best?.[0] ?? null;
   };
@@ -329,6 +329,7 @@ async function main() {
     net,
     sound,
     nodePos,
+    closed: tiles.closed,
     state,
     sources: sources.all,
     faction: () => faction,
