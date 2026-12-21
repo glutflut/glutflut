@@ -13,6 +13,8 @@ import { Net, type ServerMsg } from "./net";
 import { TileLayer, loadMeta } from "./tiles";
 import { FlowLayer } from "./flow";
 import { createMap } from "./layers";
+import { setKit } from "./looks";
+import { setMottos } from "./mottos";
 import { setupWorld } from "./world";
 import { setupSources } from "./sources";
 import { setupRadar } from "./radar";
@@ -110,6 +112,8 @@ async function shoot(): Promise<{ blob: Blob; credit: string }> {
         last = Date.now();
         if (m.t === "welcome") {
           welcomed = true;
+          setKit(m.looks ?? null);
+          setMottos(m.mottos ?? []);
           if (lastView.length) net?.send({ t: "view", tiles: lastView });
         } else if (m.t === "state") world.apply(m.nodes, tiles);
         else if (m.t === "areas") world.areas(m.player, m.mine, tiles);

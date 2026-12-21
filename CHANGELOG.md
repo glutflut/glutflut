@@ -169,6 +169,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Fixed
 
+- Watchers see the looks of permanent sources and the city's phrases on them,
+  also on the maps for posts; until now only players did.
 - Hexagon seconds get their own fixed offset (−10 to +10 min per row), so a
   parent minus its published children no longer gives the hidden cells'
   seconds; also in the place report's hour curve.

@@ -72,7 +72,9 @@ import { KEYS, blocked, load, save } from "./store";
 import { join, joinFree, joinGate, kiosk, wantJoin, watching } from "./watch";
 import { freshSources, setupLive, startKiosk } from "./live";
 import { setupTimelapse } from "./timelapse";
+import { setKit } from "./looks";
 import { setupMood } from "./mood";
+import { setMottos } from "./mottos";
 import { lookFromHash, setupGlobe } from "./globe";
 import { openRegion } from "./region";
 import { setupMaintenance } from "./maintenance";
@@ -479,6 +481,9 @@ async function main() {
       }
       // Only watching (watch.ts): the map and the live game, no side, no position.
       if (m.watch) {
+        // How others' sources look and what they say (players: perm.onWelcome).
+        setKit(m.looks ?? null);
+        setMottos(m.mottos ?? []);
         // Without a position: into the centre once, close enough to see streets.
         if (!look && !document.body.classList.contains("watching"))
           map.jumpTo({ center: meta.hotspot ?? meta.region.centroid, zoom: Math.max(map.getZoom(), 15) });
