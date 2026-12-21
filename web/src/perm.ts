@@ -18,7 +18,7 @@ import { mottoText, setMottos } from "./mottos";
 import { arrivedGift, gifts, showGift } from "./gift";
 import { isAdult, onAdult } from "./consent";
 import { isPic, shrink } from "./keeppic";
-import { emblem, partOf, partsOf, setKit, signSvg, SLOTS, theKit, tintOf, unlocked, withPart, type Slot } from "./looks";
+import { emblem, emblemSvg, partOf, partsOf, setKit, signSvg, SLOTS, theKit, tintOf, unlocked, withPart, type Slot } from "./looks";
 import { picture, safeFor, strengthOf, toppedUp, type Seen } from "./keeplook";
 
 const KEY = () => `elements.perm.${region}` as const;
@@ -50,7 +50,7 @@ type Stored = {
   emblem?: string;
   pic?: string;
   picSent?: number;
-  picState?: "pending" | "approved" | "refused";
+  picState?: "pending" | "approved" | "refused" | "lost";
 };
 /** A fallen source until its owner has read it; `by`: the taker's level (0: unknown; none: nobody took it). */
 type Gone = { name: string; side: Faction; by?: number; since?: number; at: number; emblem?: string };
@@ -227,8 +227,6 @@ export function setupPerm(
   const choosing = new Map<number, { look: number; was: number }>();
   /** Own images are on (server `[keep] images`). */
   let pics = false;
-  /** The look picker is open on the page of a source. */
-  let looksOpen = false;
 
   const name = (k: string) => t(`perm.${k}.${faction ?? "fire"}` as Key);
 
@@ -521,17 +519,32 @@ export function setupPerm(
     return sel;
   }
 
-  /** Form, colour and sign of a source: chosen with a tap, locked ones say what unlocks them. */
-  function lookPicker(m: Stored, kit: LookKit): HTMLElement {
+  /** How a source looks: what others see now (and what only this device shows),
+   *  then form, colour, sign (locked ones say what unlocks them) and its image. */
+  function looksPart(m: Stored): HTMLElement {
     const side = faction ?? "fire";
-    const box = document.createElement("details");
-    box.className = "looks";
-    box.open = looksOpen;
-    box.ontoggle = () => (looksOpen = box.open);
-    const sum = document.createElement("summary");
-    sum.textContent = t("perm.look");
-    const note = el("p", "keep-hint", t("perm.look.note"));
-    note.setAttribute("role", "status");
+    const kit = theKit();
+    const box = el("section", "looks");
+    const now = kit ? (m.look ?? 0) : 0;
+    const shot = (text: string, pic?: string) => {
+      const f = el("figure", "");
+      f.innerHTML = emblemSvg(side, now, m.crest, pic);
+      f.append(el("figcaption", "", text));
+      return f;
+    };
+    const pic = pics && isPic(m.pic) ? m.pic : undefined;
+    const shots = el("div", "look-now");
+    // Not approved (yet): others see the source without the image.
+    if (pic && m.picState !== "approved") shots.append(shot(t("perm.look.you"), pic), shot(t("perm.look.all")));
+    else shots.append(shot(t("perm.look.all"), pic));
+    box.append(el("h4", "", t("perm.look")), shots);
+    if (kit) box.append(...lookRows(m, kit), el("p", "keep-hint", t("perm.look.note")));
+    if (pics) box.append(picPart(m));
+    return box;
+  }
+
+  function lookRows(m: Stored, kit: LookKit): HTMLElement[] {
+    const side = faction ?? "fire";
     const lvl = levels ? level() : 2;
     const have = badges();
     const why = (p: LookPart) =>
@@ -542,7 +555,12 @@ export function setupPerm(
       if (slot === "tint") return `<i style="background:linear-gradient(135deg,${tintOf(side, key)[1]} 45%,${tintOf(side, key)[0]} 55%)"></i>`;
       return `<svg viewBox="0 0 24 24">${key === "none" ? '<path d="M5 12H19" stroke="currentColor" stroke-width="2.5"/>' : signSvg(key)}</svg>`;
     };
-    const rows = SLOTS.map((slot) => {
+    return SLOTS.map((slot) => {
+      const part = el("div", "look-part");
+      const head = el("div", "look-head");
+      const note = el("span", "look-why");
+      note.setAttribute("role", "status");
+      head.append(el("b", "", t(`perm.look.${slot}`)), note);
       const row = el("div", "look-row");
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", t(`perm.look.${slot}`));
@@ -565,15 +583,16 @@ export function setupPerm(
           return b;
         }),
       );
-      return row;
+      part.append(head, row);
+      return part;
     });
-    box.append(sum, note, ...rows);
-    return box;
   }
 
   /** The image of a source: only here until it is sent in (from 16) and approved. */
   function picPart(m: Stored): HTMLElement {
-    const box = el("div", "keep-pic-own");
+    const box = el("div", "look-part keep-pic-own");
+    const head = el("div", "look-head");
+    head.append(el("b", "", t("perm.pic")));
     const file = document.createElement("input");
     file.type = "file";
     file.accept = "image/*";
@@ -597,10 +616,10 @@ export function setupPerm(
           drawList();
         }),
       );
-    box.append(file, row);
+    box.append(head, file, row);
     if (!m.pic) return box;
     box.append(el("p", "keep-hint", t(m.picState ? `perm.pic.${m.picState}` : "perm.pic.only")));
-    if (m.picState) return box;
+    if (m.picState && m.picState !== "lost") return box;
     if (!isAdult()) box.append(el("p", "keep-hint", t("perm.pic.age")));
     else
       box.append(
@@ -777,9 +796,7 @@ export function setupPerm(
       lab.append(" ", mottoPicker(m));
       out.push(lab);
     }
-    const kit = theKit();
-    if (kit) out.push(lookPicker(m, kit));
-    if (pics) out.push(picPart(m));
+    if (theKit() || pics) out.push(looksPart(m));
     const facts = [m.since ? t("perm.since", { d: day(m.since) }) : "", m.got ? t("perm.got", { n: m.got }) : ""].filter(Boolean).join(" · ");
     if (facts) out.push(el("p", "keep-facts", facts));
     return out;
@@ -942,7 +959,8 @@ export function setupPerm(
             if (m.emblem) own.emblem = m.emblem;
             else delete own.emblem;
             // Sent in a while ago and not there: refused (and deleted).
-            if (own.picSent && m.image === "none" && Date.now() - own.picSent > 120_000) own.picState = "refused";
+            // Approved before: it got lost (no refusal), and can be sent again.
+            if (own.picSent && m.image === "none" && Date.now() - own.picSent > 120_000) own.picState = own.picState === "approved" || own.picState === "lost" ? "lost" : "refused";
             else if (own.picSent && (m.image === "pending" || m.image === "approved")) {
               if (m.image === "approved" && own.picState !== "approved") toast(t("perm.pic.approved"), 7000);
               own.picState = m.image;
@@ -981,7 +999,7 @@ export function setupPerm(
       } else if (m.t === "image") {
         const own = mine.find((x) => x.node === m.node);
         if (!m.ok) toast(t(m.reason === "soon" ? "perm.pic.soon" : "perm.failed"));
-        else if (own?.pic && !own.picState) {
+        else if (own?.pic && (!own.picState || own.picState === "lost")) {
           own.picSent = Date.now();
           own.picState = "pending";
           save(mine);

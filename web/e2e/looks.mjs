@@ -54,16 +54,16 @@ if (what === "pick") {
   await page.locator("#me").click();
   await page.locator('#board .seg [data-pane="me"]').click();
   await page.locator("#my-keeps button.keep-card", { hasText: "Am Hafen" }).click();
-  await page.locator(".looks summary").click();
+  await page.locator(".looks").waitFor();
   const row = (i) => page.locator(".look-row").nth(i).locator("button");
   await row(0).nth(1).click(); await page.waitForTimeout(400);
   await row(1).nth(1).click(); await page.waitForTimeout(400);
   await row(2).nth(2).click(); await page.waitForTimeout(1500);
-  check(await page.locator(".looks").evaluate((e) => e.open), "the picker stays open while choosing");
+  check((await page.locator(".look-now figure").count()) === 1, "one preview without an own picture");
   check(other.seen.get(st.keeps[0].node)?.[14] === 1 + 16 + 2 * 256, `others see it (${other.seen.get(st.keeps[0].node)?.[14]})`);
   // A locked part says why and changes nothing.
   await page.locator(".look-row button.locked").last().click();
-  check((await page.locator(".looks .keep-hint").innerText()).length > 5 && (await page.locator('.look-row button[aria-pressed="true"]').count()) === 3, `locked: "${await page.locator(".looks .keep-hint").innerText()}"`);
+  check((await page.locator(".look-why").last().innerText()).length > 5 && (await page.locator('.look-row button[aria-pressed="true"]').count()) === 3, `locked: "${await page.locator(".look-why").last().innerText()}"`);
   check(await page.$eval("#board", (b) => b.scrollWidth <= b.clientWidth && [...b.querySelectorAll("#my-keeps *")].every((e) => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1)), "fits 360 px");
   const small = await page.$$eval(".look-row button", (bs) => bs.filter((b) => b.getBoundingClientRect().width < 44 || b.getBoundingClientRect().height < 44).length);
   check(small === 0, "buttons at least 44 px");

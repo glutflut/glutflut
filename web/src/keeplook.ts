@@ -3,7 +3,7 @@
 // melts, embers that burn down.
 import type { Faction } from "./net";
 import type { KeepLook } from "./protocol";
-import { emblem } from "./looks";
+import { emblemSvg } from "./looks";
 
 /** The server's last word on a source, and when it came (ms). */
 export type Seen = KeepLook & { at: number };
@@ -40,7 +40,8 @@ export function picture(side: Faction, strength: number, weak: boolean, look = 0
   if (look || crest || pic) {
     // Its owner's look: weaker is smaller too.
     const k = 0.55 + 0.45 * strength;
-    el.innerHTML = `<svg viewBox="${crest ? "-10 0 44 34" : "-5 0 34 34"}"><g transform="translate(12 33) scale(${k.toFixed(3)}) translate(-12 -33)">${emblem(side, look, crest, pic)}</g></svg>`;
+    el.innerHTML = emblemSvg(side, look, crest, pic);
+    el.querySelector("svg")!.style.cssText = `transform:scale(${k.toFixed(3)});transform-origin:50% 97%`;
     return el;
   }
   const melted = side === "water" && weak;

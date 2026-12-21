@@ -38,6 +38,12 @@ All notable changes to Glut & Flut. Versions follow
   that the other side took it and at which level, until then it had "gone out".
   `[keep] outlook` / `ELEMENTS_STEER_OFF`: only the strength, no countdown.
   **Needs migration V43 before the new server** (`game.keep_pot.by_level`).
+- The look of a permanent source is chosen in one place, all open: what everyone
+  sees now, form, colour, sign and the own picture. A picture sits in a frame of
+  the chosen colour with form and sign around it instead of replacing them.
+- Fix: strong permanent sources that stay at a chapter's start or end
+  (`[keep] survive`) keep their link keys and own picture; the save right after
+  the reset left them out, which deleted both.
 - Fix: without a readable `game.keeps` at the start, permanent sources are off
   until the next load; before, the next save deleted the stored ones.
 - Fix: points a permanent source collected are paid in full when it is moved
