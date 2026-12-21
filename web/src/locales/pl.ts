@@ -337,6 +337,7 @@ export const pl: Dict = {
   "perm.release.wait": "Możliwe tylko raz dziennie",
   "inapp.title": "Lepiej w przeglądarce",
   "inapp.text": "To przeglądarka wbudowana w aplikację. Twoje postępy zostają tylko tutaj, a lokalizacja nie zawsze działa. Jeśli grasz już w swojej przeglądarce, tutaj zaczniesz od nowa.",
+  "inapp.text.player": "To przeglądarka wbudowana w aplikację. Grasz już w zwykłej przeglądarce? Tam twoja gra trwa dalej. To, co zdobyto tutaj, zostaje tutaj; aby to przenieść, użyj kodu z „Zachowaj postęp” w profilu.",
   "inapp.help": "Nic się nie otworzyło? Stuknij menu u góry (⋯ lub ⋮) i wybierz „Otwórz w zewnętrznej przeglądarce”. Albo skopiuj link i wklej go w przeglądarce.",
   "inapp.go": "Otwórz w przeglądarce",
   "inapp.stay": "Zostań tutaj",

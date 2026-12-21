@@ -337,6 +337,7 @@ export const it: Dict = {
   "perm.release.wait": "Si può solo una volta al giorno",
   "inapp.title": "Meglio nel tuo browser",
   "inapp.text": "Sei nel browser integrato di un’app. I tuoi progressi restano solo qui, e la posizione non sempre funziona. Se giochi già nel tuo browser, qui ripartiresti da zero.",
+  "inapp.text.player": "Sei nel browser integrato di un’app. Giochi già nel tuo browser normale? Lì la tua partita continua. Quello che hai ottenuto qui resta qui; per portarlo con te usa il codice in «Salva i progressi» nel tuo profilo.",
   "inapp.help": "Non si è aperto nulla? Tocca il menu in alto (⋯ o ⋮) e scegli «Apri nel browser esterno». Oppure copia il link e incollalo nel browser.",
   "inapp.go": "Apri nel browser",
   "inapp.stay": "Continua qui",

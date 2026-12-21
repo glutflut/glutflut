@@ -337,6 +337,7 @@ export const en: Dict = {
   "perm.release.wait": "That works only once a day",
   "inapp.title": "Better in your browser",
   "inapp.text": "You’re in an app’s built-in browser. Your progress stays only in here, and location doesn’t always work. If you already play in your browser, you’d be a new player here.",
+  "inapp.text.player": "You’re in an app’s built-in browser. Already playing in your real browser? Your progress there continues. What you earned here stays here; to take it along, use the code under “Keep your progress” in your profile.",
   "inapp.help": "Nothing opened? Tap the menu at the top (⋯ or ⋮) and choose “Open in external browser”. Or copy the link and paste it into your browser.",
   "inapp.go": "Open in browser",
   "inapp.stay": "Continue here",

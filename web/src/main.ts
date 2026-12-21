@@ -16,6 +16,7 @@ import { setupWeather } from "./weather";
 import { setupNews } from "./news";
 import { onNotices } from "./notices";
 import { markStorySeen, showStory, storySeen } from "./story";
+import { offerPlayer } from "./inapp";
 import { checkInstall } from "./install";
 import { remindClaimed } from "./remind";
 import { setupRadar } from "./radar";
@@ -536,7 +537,7 @@ async function main() {
       perm.onWelcome(m, m.faction);
       // What's new: in the app of the new version, not just before it reloads.
       if (!update.onServerVersion(m.version)) {
-        news.check();
+        if (!offerPlayer()) news.check();
         checkInstall();
         void campaign.catchUp();
       }

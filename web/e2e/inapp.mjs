@@ -1,5 +1,6 @@
 // The card out of in-app browsers (inapp.ts). Watching only, never joins, and
-// steps are not counted, so any gateway will do:
+// steps are not counted, so any gateway will do (the player is staged on a
+// watching socket):
 //   ELEMENTS_GATEWAY=https://glutflut.com npm run dev
 //   node e2e/inapp.mjs http://127.0.0.1:5173 out-
 import { chromium } from "playwright";
@@ -21,13 +22,13 @@ await Promise.all(cases.map(async ([name, userAgent, href, lang]) => {
   const p = await c.newPage(), steps = [];
   p.on("pageerror", (e) => check(false, `${name}: page error ${e.message}`));
   await p.route("**/api/step", (r) => { steps.push(r.request().postDataJSON().step); return r.fulfill({ status: 204 }); });
-  await p.goto(`${base}/?region=region-konstanz&lang=${lang}#i=0123456789ab`);
+  await p.goto(`${base}/?region=region-konstanz&lang=${lang}&watch#i=0123456789ab`);
   await p.waitForSelector("body.watching", { timeout: 40_000 });
   await p.click("#intro-ok");
   if (!href) return check(await p.isHidden("#inapp"), `${name}: no card`);
   check(await p.isVisible("#inapp"), `${name}: card before the location`);
   const got = await p.getAttribute("#inapp-go", "href");
-  check(href.test(got), `${name}: ${got}`);
+  check(href.test(got) && !got.includes("watch"), `${name}: ${got}`);
   // The scheme itself opens nothing here; only the page's side is checked.
   await p.evaluate(() => document.getElementById("inapp-go").addEventListener("click", (e) => e.preventDefault()));
   await p.click("#inapp-go");
@@ -42,5 +43,44 @@ await Promise.all(cases.map(async ([name, userAgent, href, lang]) => {
   check(await p.isHidden("#inapp"), `${name}: asked once`);
   check(steps.includes("leave") && steps.includes("stay") && !steps.includes("join"), `${name}: steps ${steps}`);
 }));
+
+async function player(userAgent, lang) {
+  const c = await br.newContext({ userAgent, viewport: { width: 360, height: 640 } });
+  const p = await c.newPage(), name = `player ${lang}`;
+  p.on("pageerror", (e) => check(false, `${name}: page error ${e.message}`));
+  await p.addInitScript(() => { localStorage.setItem("elements.token", "staged"); localStorage.setItem("elements.intro", "1"); });
+  for (const u of ["step", "session"]) await p.route(`**/api/${u}`, (r) => r.fulfill({ status: 204 }));
+  await p.routeWebSocket(/\/ws/, (ws) => {
+    const s = ws.connectToServer();
+    ws.onMessage((d) => {
+      const m = JSON.parse(d);
+      if (m.t === "hello") s.send(JSON.stringify({ t: "hello", token: null, tiles: true, watch: true }));
+      else if (["view", "ping"].includes(m.t)) s.send(d);
+    });
+    s.onMessage((d) => {
+      const m = JSON.parse(d);
+      ws.send(m.t === "welcome" ? JSON.stringify({ ...m, token: "staged", watch: false, faction: "fire" }) : d);
+    });
+  });
+  await p.goto(`${base}/?region=region-konstanz&lang=${lang}`);
+  await p.waitForSelector("body[data-side]", { timeout: 40_000 });
+  await p.waitForTimeout(500);
+  return { p, name };
+}
+await Promise.all([
+  ...["de", "en", "fr", "es", "it", "pl", "pt"].map(async (lang) => {
+    const { p, name } = await player(cases[0][1], lang);
+    check(await p.isVisible("#inapp") && await p.isHidden("#news"), `${name}: card, no news over it`);
+    await p.evaluate(() => (document.getElementById("inapp-help").hidden = false));
+    check(await p.evaluate(() => { const r = document.getElementById("inapp").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }), `${name}: fits with the help`);
+    await p.screenshot({ path: `${out}player-${lang}.png` });
+    await p.click("#inapp-stay");
+    await p.reload();
+    await p.waitForSelector("body[data-side]", { timeout: 40_000 });
+    await p.waitForTimeout(500);
+    check(await p.isHidden("#inapp"), `${name}: only once`);
+  }),
+  player(cases[4][1], "de").then(async ({ p }) => check(await p.isHidden("#inapp"), "player in chrome: no card")),
+]);
 await br.close();
 process.exit(ok ? 0 : 1);

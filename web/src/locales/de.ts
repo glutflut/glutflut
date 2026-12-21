@@ -336,6 +336,7 @@ export const de = {
   "perm.release.wait": "Das geht nur einmal am Tag",
   "inapp.title": "Besser im Browser spielen",
   "inapp.text": "Du bist im eingebauten Browser einer App. Dein Spielstand bleibt nur hier drin, und der Standort klappt nicht immer. Spielst du schon im Browser, wärst du hier neu.",
+  "inapp.text.player": "Du bist im eingebauten Browser einer App. Spielst du schon im richtigen Browser? Dort geht es mit deinem Spielstand weiter. Was du hier erspielt hast, bleibt hier; mitnehmen kannst du es mit dem Code unter „Spielstand sichern“ im Profil.",
   "inapp.help": "Hat sich nichts geöffnet? Tipp oben auf das Menü (⋯ oder ⋮) und wähle „Im externen Browser öffnen“. Oder kopiere den Link und füge ihn im Browser ein.",
   "inapp.go": "Im Browser öffnen",
   "inapp.stay": "Hier weiter",

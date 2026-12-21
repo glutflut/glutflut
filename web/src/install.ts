@@ -5,6 +5,7 @@
 // now" hides it for 14 days; an installed app never sees it. Installed apps
 // also keep their storage (token, tickets) more reliably.
 import { t } from "./i18n";
+import { inApp } from "./inapp";
 import { $ } from "./page";
 import { KEYS, load, save } from "./store";
 
@@ -45,7 +46,7 @@ let checked = false;
 export function checkInstall() {
   if (checked) return;
   checked = true;
-  if (installed() || !matchMedia("(pointer: coarse)").matches) return;
+  if (inApp || installed() || !matchMedia("(pointer: coarse)").matches) return;
   const s = state();
   if (today() <= s.since || Date.now() < s.until) return;
   setTimeout(() => {

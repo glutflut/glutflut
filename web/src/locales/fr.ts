@@ -337,6 +337,7 @@ export const fr: Dict = {
   "perm.release.wait": "Possible une seule fois par jour",
   "inapp.title": "Mieux dans ton navigateur",
   "inapp.text": "Tu es dans le navigateur intégré d’une appli. Ta progression reste uniquement ici, et la position ne marche pas toujours. Si tu joues déjà dans ton navigateur, tu serais ici un nouveau joueur.",
+  "inapp.text.player": "Tu es dans le navigateur intégré d’une appli. Tu joues déjà dans ton vrai navigateur ? Ta partie y continue. Ce que tu as gagné ici reste ici ; pour l’emporter, utilise le code sous « Sauvegarder ta progression » dans ton profil.",
   "inapp.help": "Rien ne s’est ouvert ? Touche le menu en haut (⋯ ou ⋮) et choisis « Ouvrir dans un navigateur externe ». Ou copie le lien et colle-le dans ton navigateur.",
   "inapp.go": "Ouvrir dans le navigateur",
   "inapp.stay": "Continuer ici",

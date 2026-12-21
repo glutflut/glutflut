@@ -62,6 +62,8 @@ export const KEYS = {
   dashboardData: "elements.dashboard.data",
   /** Install hint (install.ts): first day seen, hidden until. */
   install: "elements.install",
+  /** The way out of an in-app browser was offered (inapp.ts). */
+  inapp: "elements.inapp",
   /** Calendar card (remind.ts): claims so far, chapters offered. */
   remind: "elements.remind",
   /** Rain radar layer on (radar.ts). */
