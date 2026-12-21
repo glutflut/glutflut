@@ -11,10 +11,37 @@ import { paragraphs } from "./story";
 import { withRegion } from "./region";
 
 type Text = { title: string; items: string[] };
-/** `regions`: only shown there (slugs); without it, everywhere. */
-type Entry = { id: string; rules?: boolean; regions?: string[]; text: Record<string, Text> };
+/** `regions`: only shown there (slugs); `not`: not there; without both, everywhere. */
+type Entry = { id: string; rules?: boolean; regions?: string[]; not?: string[]; text: Record<string, Text> };
 
 export const NEWS: Entry[] = [
+  {
+    id: "2026-12-21b",
+    rules: true,
+    // Emblems are off there (`ELEMENTS_STEER_OFF`).
+    not: ["region-konstanz"],
+    text: {
+      de: { title: "Neu: Zeichen von Fundstücken", items: ["Hast du ein Fundstück aufgedeckt und legst in seiner Nähe eine dauerhafte Glut oder ein dauerhaftes Eis an, trägt deine Quelle sein Zeichen, ein goldenes Wappen auf der Karte. Jedes Zeichen gibt es nur einmal.", "Erobert die andere Seite deine Quelle und macht sie dauerhaft, geht das Zeichen mit. Du kannst es dir zurückholen."] },
+      en: { title: "New: emblems of finds", items: ["If you have uncovered a find and place permanent embers or permanent ice near it, your source carries its emblem, a golden crest on the map. Each emblem exists only once.", "If the other side takes your source and makes it permanent, the emblem goes with it. You can win it back."] },
+      fr: { title: "Nouveau : les emblèmes des trouvailles", items: ["Si tu as découvert une trouvaille et que tu places une braise ou une glace permanente à proximité, ta source porte son emblème, un blason doré sur la carte. Chaque emblème n’existe qu’une fois.", "Si l’autre camp prend ta source et la rend permanente, l’emblème part avec. Tu peux le reconquérir."] },
+      es: { title: "Nuevo: emblemas de los hallazgos", items: ["Si has descubierto un hallazgo y colocas cerca una brasa o un hielo permanente, tu fuente lleva su emblema, un escudo dorado en el mapa. Cada emblema existe una sola vez.", "Si el otro bando toma tu fuente y la hace permanente, el emblema se va con ella. Puedes recuperarlo."] },
+      it: { title: "Novità: gli emblemi dei ritrovamenti", items: ["Se hai scoperto un ritrovamento e lì vicino crei una brace o un ghiaccio permanente, la tua sorgente porta il suo emblema, uno stemma dorato sulla mappa. Ogni emblema esiste una volta sola.", "Se l’altra squadra prende la tua sorgente e la rende permanente, l’emblema va con lei. Puoi riconquistarlo."] },
+      pl: { title: "Nowość: godła znalezisk", items: ["Jeśli masz odkryte znalezisko i w jego pobliżu założysz stały żar lub stały lód, twoje źródło nosi jego godło, złoty herb na mapie. Każde godło istnieje tylko raz.", "Gdy druga strona zdobędzie twoje źródło i uczyni je stałym, godło przechodzi razem z nim. Możesz je odzyskać."] },
+      pt: { title: "Novo: emblemas dos achados", items: ["Se você já revelou um achado e coloca uma brasa ou um gelo permanente perto dele, sua fonte leva o emblema dele, um brasão dourado no mapa. Cada emblema existe só uma vez.", "Se o outro time toma sua fonte e a torna permanente, o emblema vai junto. Você pode reconquistá-lo."] },
+    },
+  },
+  {
+    id: "2026-12-21",
+    text: {
+      de: { title: "Neu: eigenes Aussehen und neue Gebiete", items: ["Gib deiner dauerhaften Glut oder deinem dauerhaften Eis ein eigenes Aussehen: Form, Farbe und Zeichen wählst du im Profil auf der Seite der Quelle. Mit höherer Stufe kommen mehr dazu. Alle sehen es auf der Karte, stärker wird die Quelle dadurch nicht.", "Willkommen, 17 neue Gebiete! Rund um den Bodensee und in der Ostschweiz: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. Und an der Mosel: Trier.", "Winterthur und St. Gallen sind größer geworden."] },
+      en: { title: "New: your own look, and new areas", items: ["Give your permanent embers or ice a look of its own: choose shape, colour and sign in your profile, on the source's page. Higher levels unlock more. Everyone sees it on the map; it doesn't make the source stronger.", "Welcome, 17 new areas! Around Lake Constance and in eastern Switzerland: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. And on the Moselle: Trier.", "Winterthur and St. Gallen have grown."] },
+      fr: { title: "Nouveau : ta propre apparence et de nouvelles zones", items: ["Donne à ta braise ou à ta glace permanente sa propre apparence : choisis la forme, la couleur et le signe dans ton profil, sur la page de la source. Les niveaux supérieurs en débloquent d’autres. Tout le monde la voit sur la carte ; la source n’en devient pas plus forte.", "Bienvenue à 17 nouvelles zones ! Autour du lac de Constance et en Suisse orientale : Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. Et sur la Moselle : Trèves (Trier).", "Winterthour et Saint-Gall se sont agrandies."] },
+      es: { title: "Nuevo: aspecto propio y nuevas zonas", items: ["Dale a tu brasa o hielo permanente un aspecto propio: elige forma, color y signo en tu perfil, en la página de la fuente. Con niveles más altos hay más. Todos lo ven en el mapa; la fuente no se hace más fuerte.", "¡Bienvenidas, 17 zonas nuevas! Alrededor del lago de Constanza y en el este de Suiza: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. Y a orillas del Mosela: Tréveris (Trier).", "Winterthur y San Galo han crecido."] },
+      it: { title: "Novità: un aspetto tutto tuo e nuove zone", items: ["Dai alla tua brace o al tuo ghiaccio permanente un aspetto tutto suo: scegli forma, colore e segno nel profilo, nella pagina della sorgente. Con i livelli più alti ce ne sono altri. Tutti lo vedono sulla mappa; la sorgente non diventa più forte.", "Benvenute, 17 nuove zone! Intorno al lago di Costanza e nella Svizzera orientale: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. E sulla Mosella: Treviri (Trier).", "Winterthur e San Gallo sono cresciute."] },
+      pl: { title: "Nowość: własny wygląd i nowe obszary", items: ["Nadaj swojemu stałemu żarowi lub lodowi własny wygląd: kształt, kolor i znak wybierzesz w profilu, na stronie źródła. Wyższe poziomy odblokowują kolejne. Wszyscy widzą go na mapie; źródło nie staje się przez to silniejsze.", "Witamy 17 nowych obszarów! Wokół Jeziora Bodeńskiego i we wschodniej Szwajcarii: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. A nad Mozelą: Trewir (Trier).", "Winterthur i Sankt Gallen są teraz większe."] },
+      pt: { title: "Novo: aparência própria e novas áreas", items: ["Dê à sua brasa ou ao seu gelo permanente uma aparência própria: escolha forma, cor e sinal no perfil, na página da fonte. Níveis mais altos liberam mais. Todos veem no mapa; a fonte não fica mais forte.", "Bem-vindas, 17 novas áreas! Em volta do lago de Constança e no leste da Suíça: Frauenfeld, Weinfelden, Arbon, Wil, Schaffhausen, Rheintal, Appenzell, Toggenburg, Bülach, Uster, Rapperswil, Lindau, Bregenz, Zürcher Weinland, Zürcher Oberland, Wangen – March. E às margens do Mosela: Trier.", "Winterthur e St. Gallen cresceram."] },
+    },
+  },
   {
     id: "2026-12-04b",
     regions: ["region-konstanz"],
@@ -889,8 +916,8 @@ export const NEWS: Entry[] = [
 
 const KEY = KEYS.newsSeen;
 
-/** Entries for this city: those without `regions`, and its own. */
-const here = () => NEWS.filter((e) => !e.regions || e.regions.includes(citySlug));
+/** Entries for this city: those for all, and its own. */
+const here = () => NEWS.filter((e) => (!e.regions || e.regions.includes(citySlug)) && !e.not?.includes(citySlug));
 
 function seen(id: string) {
   save(KEY, id);

@@ -21,12 +21,12 @@ All notable changes to Glut & Flut. Versions follow
 - Looks for permanent sources: form, colour and sign from a kit, chosen on the
   source's page, seen by everyone on the map. More parts with each level; a
   ribbon for taking part in a campaign chapter, a cup for winning one, a compass
-  for a full collection. For show only. Off by default: `[keep] looks`.
+  for a full collection. For show only. `[keep] looks`, on in `rules/default.toml`.
   **Needs migration V44 before the new server** (`game.keeps.look`).
 - Emblems of finds: a permanent source near a find its owner has uncovered
   carries that find's emblem, each once. Whoever takes the source and keeps it
-  gets the emblem. A crest on the map, the name only for the holder. Off by
-  default: `[keep] emblem_m`; never where `ELEMENTS_STEER_OFF` applies.
+  gets the emblem. A crest on the map, the name only for the holder.
+  `[keep] emblem_m`, 150 m in `rules/default.toml`; never where `ELEMENTS_STEER_OFF` applies.
   **Needs migration V45** (`game.keeps.emblem`).
 - Own pictures for permanent sources: made small on the device and seen only
   there until sent in (from 16) and approved on the admin page. Others can
