@@ -11,15 +11,13 @@ import { paragraphs } from "./story";
 import { withRegion } from "./region";
 
 type Text = { title: string; items: string[] };
-/** `regions`: only shown there (slugs); `not`: not there; without both, everywhere. */
-type Entry = { id: string; rules?: boolean; regions?: string[]; not?: string[]; text: Record<string, Text> };
+/** `regions`: only shown there (slugs); without it, everywhere. */
+type Entry = { id: string; rules?: boolean; regions?: string[]; text: Record<string, Text> };
 
 export const NEWS: Entry[] = [
   {
     id: "2026-12-21b",
     rules: true,
-    // Emblems are off there (`ELEMENTS_STEER_OFF`).
-    not: ["region-konstanz"],
     text: {
       de: { title: "Neu: Zeichen von Fundstücken", items: ["Hast du ein Fundstück aufgedeckt und legst in seiner Nähe eine dauerhafte Glut oder ein dauerhaftes Eis an, trägt deine Quelle sein Zeichen, ein goldenes Wappen auf der Karte. Jedes Zeichen gibt es nur einmal.", "Erobert die andere Seite deine Quelle und macht sie dauerhaft, geht das Zeichen mit. Du kannst es dir zurückholen."] },
       en: { title: "New: emblems of finds", items: ["If you have uncovered a find and place permanent embers or permanent ice near it, your source carries its emblem, a golden crest on the map. Each emblem exists only once.", "If the other side takes your source and makes it permanent, the emblem goes with it. You can win it back."] },
@@ -916,8 +914,8 @@ export const NEWS: Entry[] = [
 
 const KEY = KEYS.newsSeen;
 
-/** Entries for this city: those for all, and its own. */
-const here = () => NEWS.filter((e) => (!e.regions || e.regions.includes(citySlug)) && !e.not?.includes(citySlug));
+/** Entries for this city: those without `regions`, and its own. */
+const here = () => NEWS.filter((e) => !e.regions || e.regions.includes(citySlug));
 
 function seen(id: string) {
   save(KEY, id);

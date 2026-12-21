@@ -47,7 +47,7 @@ per_level = 1
 # A campaign start or end keeps the strong ones (topped up within ~10 h).
 survive = 0.6
 # Owners choose a source's look; near a find they have uncovered it carries the
-# find's emblem (never where ELEMENTS_STEER_OFF applies).
+# find's emblem (off for one region: the set no-emblems).
 looks = true
 emblem_m = 150.0
 # Own pictures, seen by others once approved on the admin page.

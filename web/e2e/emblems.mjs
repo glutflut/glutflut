@@ -91,7 +91,7 @@ if (what === "kept") {
   let k = null;
   for (let i = 0; i < 10 && !k?.ok; i++) { await sleep(1500); k = await b.keep(first.n); }
   await sleep(1500);
-  check(k.ok && b.crest(first.n) === crest, `the emblem went with it (${b.crest(first.n)}, ${k.reason ?? "kept"})`);
+  check(k.ok && b.crest(first.n) === crest, `the emblem went with it (${b.crest(first.n)}, ${k.reason ?? "kept"}, kind "${b.seen.get(first.n.id)?.[9] ?? ""}")`);
   check(!JSON.stringify([...b.seen.values()]).includes(a.finds[0].name), "the map names no find");
   await sleep(20_000);
   a.send({ t: "redeem", ticket: first.ticket });

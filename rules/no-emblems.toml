@@ -1,0 +1,7 @@
+# The default without emblems of finds, for a region where nothing should draw
+# players to fixed places: geo.regions.rules = 'no-emblems', then reload it.
+name = "no-emblems"
+base = "default.toml"
+
+[keep]
+emblem_m = 0.0

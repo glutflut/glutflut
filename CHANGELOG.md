@@ -26,7 +26,8 @@ All notable changes to Glut & Flut. Versions follow
 - Emblems of finds: a permanent source near a find its owner has uncovered
   carries that find's emblem, each once. Whoever takes the source and keeps it
   gets the emblem. A crest on the map, the name only for the holder.
-  `[keep] emblem_m`, 150 m in `rules/default.toml`; never where `ELEMENTS_STEER_OFF` applies.
+  `[keep] emblem_m`, 150 m in `rules/default.toml`; off for a
+  single region with the rule set `no-emblems`.
   **Needs migration V45** (`game.keeps.emblem`).
 - Own pictures for permanent sources: made small on the device and seen only
   there until sent in (from 16) and approved on the admin page. Others can

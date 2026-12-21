@@ -948,6 +948,18 @@ mod shipped {
         assert_eq!(r.name, "default");
         assert!(r.keep.enabled && r.weather.enabled && r.streak.enabled);
     }
+
+    /// The set for a region without emblems changes only them.
+    #[test]
+    fn no_emblems_only_turns_off_emblems() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules");
+        let on = super::Rules::from_file(root.join("default.toml")).unwrap();
+        let mut off = super::Rules::from_file(root.join("no-emblems.toml")).unwrap();
+        assert!(on.keep.emblem_m > 0.0 && off.keep.emblem_m == 0.0);
+        off.name = on.name.clone();
+        off.keep.emblem_m = on.keep.emblem_m;
+        assert_eq!(format!("{off:?}"), format!("{on:?}"));
+    }
 }
 
 #[cfg(test)]
