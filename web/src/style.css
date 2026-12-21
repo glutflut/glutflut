@@ -200,6 +200,37 @@ body.indoor #gps { max-width: calc(100vw - 32px); overflow: hidden; text-overflo
   background: var(--bg);
 }
 
+/* The mood map's legend (mood.ts). Tunnels and the node card beat it; a
+   challenge only if the map came on by itself. */
+#mood-key {
+  box-sizing: border-box;
+  width: min(100%, 420px);
+  padding: 6px 10px 8px;
+  background: var(--bg);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.mood-key-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#mood-key-close {
+  flex: none;
+  width: 32px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--soft);
+  font-size: 20px;
+  line-height: 1;
+}
+#mood-key-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 0; padding: 0; list-style: none; }
+#mood-key-list li { padding: 2px 8px; border: 1.5px solid var(--c); border-radius: 999px; white-space: nowrap; }
+#toast:not([hidden]) ~ #mood-key,
+#actions:has(#node-card:not([hidden]), #tunnel:not([hidden])) #mood-key,
+#actions:has(#challenge:not([hidden])) #mood-key.auto,
+#mood-key:not([hidden], .auto) ~ #challenge,
+#mood-key:not([hidden]) ~ #hotspot-hint { display: none; }
+
 /* One box above the buttons: a toast takes the place for a moment; a find
    nearby beats the challenge, a running challenge the hotspot distance, and
    the hotspot distance a finished or waiting challenge. */

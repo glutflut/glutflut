@@ -1,6 +1,7 @@
 // The mood map (`/api/mood`): how places felt, from "Wie ist es hier?", per
 // H3 cell for one past day; only cells where at least k different people
 // answered. A button in the drawer shows it, a tap on a cell says the shares.
+// The colours lie under the streets, the signs on top; a legend names them.
 // On by itself for new visitors, if there is anything to show.
 import * as maplibregl from "maplibre-gl";
 import { cellToBoundary } from "h3-js";
@@ -25,6 +26,7 @@ const LOOK: Record<string, [string, string]> = {
 
 export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean) {
   const btn = $("nav-mood");
+  const key = $("mood-key");
   let on = false;
   let mood: Mood | null = null;
 
@@ -61,8 +63,10 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
     const src = map.getSource("mood") as maplibregl.GeoJSONSource | undefined;
     if (src) return src.setData(data);
     map.addSource("mood", { type: "geojson", data });
-    map.addLayer({ id: "mood", type: "fill", source: "mood", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.35 } });
-    map.addLayer({ id: "mood-line", type: "line", source: "mood", paint: { "line-color": ["get", "color"], "line-width": 1.5 } });
+    // Under everything of the game: who holds what stays readable.
+    const under = map.getLayer("overview") ? "overview" : undefined;
+    map.addLayer({ id: "mood", type: "fill", source: "mood", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.35 } }, under);
+    map.addLayer({ id: "mood-line", type: "line", source: "mood", paint: { "line-color": ["get", "color"], "line-width": 1.5 } }, under);
     map.addLayer({
       id: "mood-sign",
       type: "symbol",
@@ -75,13 +79,33 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       if (!shares) return;
       const text = Object.entries(shares)
         .sort((a, b) => b[1] - a[1])
-        .map(([c, p]) => `${label(c)} ${p} %`)
+        .map(([c, p]) => `${LOOK[c]?.[1] ?? ""} ${label(c)} ${p} %`.trim())
         .join(" · ");
       toast(text, 4000);
     });
   }
 
+  /** The signs on the map in words, the most frequent first, under the day. */
+  function legend(m: Mood, day: string) {
+    const n = new Map<string, number>();
+    for (const [, shares] of m.cells) {
+      const c = top(shares);
+      if (LOOK[c]) n.set(c, (n.get(c) ?? 0) + 1);
+    }
+    $("mood-key-day").textContent = t("mood.day", { day });
+    $("mood-key-list").replaceChildren(
+      ...[...n].sort((a, b) => b[1] - a[1]).map(([c]) => {
+        const li = document.createElement("li");
+        li.style.setProperty("--c", LOOK[c][0]);
+        li.textContent = `${LOOK[c][1]} ${label(c)}`;
+        return li;
+      }),
+    );
+  }
+  $("mood-key-close").onclick = () => (key.hidden = true);
+
   function show(visible: boolean) {
+    key.hidden = !visible;
     for (const id of ["mood", "mood-line", "mood-sign"]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
@@ -107,9 +131,11 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       return toast(t("mood.none", { k: mood?.k ?? 5 }), 5000);
     }
     draw(mood);
-    show(true);
     const day = new Date(`${mood.day}T12:00:00Z`).toLocaleDateString(document.documentElement.lang || undefined, { weekday: "long", day: "numeric", month: "long" });
-    toast(t("mood.day", { day }), 4000);
+    legend(mood, day);
+    // Asked for: before a running challenge; by itself: after it.
+    key.classList.toggle("auto", quiet);
+    show(true);
   }
   btn.onclick = () => void toggle(false);
   if (auto) void toggle(true);
