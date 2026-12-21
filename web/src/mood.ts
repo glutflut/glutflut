@@ -85,16 +85,17 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
     });
   }
 
-  /** The signs on the map in words, the most frequent first, under the day. */
+  /** The signs on the map in words, the most frequent first (ties as in LOOK), under the day. */
   function legend(m: Mood, day: string) {
     const n = new Map<string, number>();
     for (const [, shares] of m.cells) {
       const c = top(shares);
       if (LOOK[c]) n.set(c, (n.get(c) ?? 0) + 1);
     }
+    const rank = Object.keys(LOOK);
     $("mood-key-day").textContent = t("mood.day", { day });
     $("mood-key-list").replaceChildren(
-      ...[...n].sort((a, b) => b[1] - a[1]).map(([c]) => {
+      ...[...n].sort((a, b) => b[1] - a[1] || rank.indexOf(a[0]) - rank.indexOf(b[0])).map(([c]) => {
         const li = document.createElement("li");
         li.style.setProperty("--c", LOOK[c][0]);
         li.textContent = `${LOOK[c][1]} ${label(c)}`;

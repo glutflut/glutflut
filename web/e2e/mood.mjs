@@ -7,7 +7,7 @@ const base = process.argv[2] ?? "http://127.0.0.1:5173", out = process.argv[3] ?
 let ok = true;
 const check = (good, text) => { ok &&= !!good; console.log(`${good ? "ok  " : "FAIL"} ${text}`); };
 const br = await chromium.launch();
-async function visit(name, { data, token = false, query = "" }) {
+async function visit(name, { data, cells, token = false, query = "" }) {
   const c = await br.newContext({ viewport: { width: 360, height: 640 } });
   const p = await c.newPage(), asked = [];
   p.on("pageerror", (e) => check(false, `${name}: page error ${e.message}`));
@@ -17,6 +17,7 @@ async function visit(name, { data, token = false, query = "" }) {
   // Staged from the region's demo day.
   await p.route("**/api/mood?*", async (r) => {
     asked.push(1);
+    if (cells) return r.fulfill({ json: { day: "2025-12-06", k: 5, cells } });
     if (!data) return r.fulfill({ json: { day: null, k: 5, cells: [] } });
     return r.fulfill({ response: await r.fetch({ url: `${r.request().url()}&demo=1` }) });
   });
@@ -27,6 +28,15 @@ async function visit(name, { data, token = false, query = "" }) {
   return { p, asked, on, toast: () => p.evaluate(() => { const t = document.getElementById("toast"); return t.hidden ? "" : t.textContent; }) };
 }
 await Promise.all([
+(async () => {
+  // Equally common signs: the same order however the server lists the cells.
+  const cells = [["891f8e813cbffff", { voll: 100 }], ["891f8e8ac93ffff", { ruhig: 100 }], ["891f8e81223ffff", { leer: 100 }]];
+  const texts = await Promise.all([cells, [...cells].reverse()].map(async (c) => {
+    const v = await visit("order", { cells: c });
+    return v.p.evaluate(() => [...document.querySelectorAll("#mood-key-list li")].map((l) => l.textContent).join(" | "));
+  }));
+  check(texts[0] && texts[0] === texts[1], `legend order is fixed: ${texts[0]} / ${texts[1]}`);
+})(),
 (async () => {
   const v = await visit("new", { data: true });
   check(await v.on(), "new visitor: on by itself");
