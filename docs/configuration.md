@@ -243,7 +243,7 @@ The import makes a point wherever a way ends, so about four in ten are no juncti
 
 | Key | Default | default.toml | Meaning |
 | --- | --- | --- | --- |
-| `min_streets` | 0 | – | Claimable only where at least this many streets meet (0 = everywhere). |
+| `min_streets` | 0 | 3 | Claimable only where at least this many streets meet (0 = everywhere). |
 | `alone_m` | 50 | – | Others stay claimable where nothing claimable is this close (m); dead ends first, and this far from each other. |
 
 #### `[field]` (spread, `field.rs`)

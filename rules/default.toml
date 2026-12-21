@@ -17,6 +17,11 @@ decay = "linear"
 takeover_stronger = true
 takeover_below = 0.5
 
+# Only real junctions can be claimed, where at least three streets meet, not
+# dead ends or spots in the middle of a street (lonely ones stay).
+[junction]
+min_streets = 3
+
 # Spread: fire cheaper uphill, water downhill; water climbing 5 m or fire
 # dropping 5 m keeps 1/e of its transmission.
 [field]

@@ -16,6 +16,19 @@ type Entry = { id: string; rules?: boolean; regions?: string[]; text: Record<str
 
 export const NEWS: Entry[] = [
   {
+    id: "2026-12-21c",
+    rules: true,
+    text: {
+      de: { title: "Neu: Nur noch echte Kreuzungen", items: ["Erobern kannst du jetzt dort, wo mindestens drei Straßen oder Wege zusammenkommen. Punkte mitten auf der Straße und die meisten Sackgassen fallen weg.", "Glut und Flut fließen dort weiter durch. Abgelegene Punkte ohne Kreuzung in der Nähe bleiben, und Quellen, die schon stehen, kannst du weiter erobern."] },
+      en: { title: "New: only real junctions", items: ["You can now claim where at least three streets or paths meet. Points in the middle of a street and most dead ends are gone.", "Fire and water still flow through them. Remote points with no junction nearby stay, and you can still take sources that already stand."] },
+      fr: { title: "Nouveau : seulement de vrais carrefours", items: ["Tu peux désormais conquérir là où au moins trois rues ou chemins se rejoignent. Les points au milieu d’une rue et la plupart des impasses disparaissent.", "Le feu et l’eau continuent d’y passer. Les points isolés sans carrefour à proximité restent, et tu peux toujours conquérir les sources déjà en place."] },
+      es: { title: "Nuevo: solo cruces de verdad", items: ["Ahora puedes conquistar donde se juntan al menos tres calles o caminos. Desaparecen los puntos en medio de una calle y la mayoría de los callejones sin salida.", "El fuego y el agua siguen pasando por ellos. Los puntos apartados sin un cruce cerca se quedan, y puedes seguir conquistando las fuentes que ya existen."] },
+      it: { title: "Novità: solo veri incroci", items: ["Ora puoi conquistare dove si incontrano almeno tre strade o sentieri. Spariscono i punti in mezzo a una strada e quasi tutti i vicoli ciechi.", "Il fuoco e l’acqua continuano a passarci. I punti isolati senza un incrocio vicino restano, e puoi ancora conquistare le sorgenti già presenti."] },
+      pl: { title: "Nowość: tylko prawdziwe skrzyżowania", items: ["Teraz możesz zdobywać tam, gdzie spotykają się co najmniej trzy ulice lub ścieżki. Znikają punkty w środku ulicy i większość ślepych zaułków.", "Ogień i woda nadal przez nie płyną. Odległe punkty bez skrzyżowania w pobliżu zostają, a istniejące źródła nadal możesz zdobywać."] },
+      pt: { title: "Novo: só cruzamentos de verdade", items: ["Agora você conquista onde pelo menos três ruas ou caminhos se encontram. Somem os pontos no meio da rua e a maioria das ruas sem saída.", "O fogo e a água continuam passando por eles. Pontos isolados sem cruzamento por perto ficam, e você ainda pode conquistar as fontes que já existem."] },
+    },
+  },
+  {
     id: "2026-12-21b",
     rules: true,
     text: {
