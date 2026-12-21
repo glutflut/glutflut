@@ -3,9 +3,11 @@
 //! address stored; the in-app browsers of Instagram and Facebook apart, as
 //! the location often fails there.
 //!
-//! Codes: `open[:from]` (the page itself), `step:<step>[:app]`.
+//! Codes: `open[:from]` (the page itself), `step:<step>[:app]`; for visits
+//! through an ad link `/a/<city>/<ad>` also `open:ad:<city>.<ad>` and
+//! `step:<step>:ad:<city>.<ad>`.
 
-use axum::extract::{Extension, Request, State};
+use axum::extract::{Extension, Path, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -101,6 +103,42 @@ pub(super) fn count(s: &AppState, code: String) {
     });
 }
 
+/// An ad link's mark `<city>.<ad>`: a region of ours and one letter or digit,
+/// so nobody can fill the table with codes.
+pub(super) fn ad_ok(mark: &str, known: impl Fn(&str) -> bool) -> bool {
+    mark.split_once('.').is_some_and(|(city, ad)| {
+        matches!(ad.as_bytes(), [b'a'..=b'z' | b'0'..=b'9']) && known(&format!("region-{city}"))
+    })
+}
+
+/// The mark in the page's address (`c=`, set by the ad link).
+fn ad_in(query: &str) -> Option<&str> {
+    query.split('&').find_map(|p| p.strip_prefix("c="))
+}
+
+/// `GET /a/<city>/<ad>`: the game in that city, marked for the counts.
+/// Unknown: just the game.
+pub(super) async fn ad_link(
+    State(s): State<AppState>,
+    Path((city, ad)): Path<(String, String)>,
+) -> Response {
+    let mark = format!("{city}.{ad}").to_ascii_lowercase();
+    let to = if ad_ok(&mark, |r| s.host.listing(r).is_some()) {
+        let city = mark.split('.').next().unwrap_or("");
+        format!("/?region=region-{city}&c={mark}")
+    } else {
+        "/".into()
+    };
+    (
+        StatusCode::FOUND,
+        [
+            (header::LOCATION, to),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+    )
+        .into_response()
+}
+
 /// Counts loads of the game's page.
 pub(super) async fn layer(State(s): State<AppState>, req: Request, next: Next) -> Response {
     if req.method() == Method::GET
@@ -111,6 +149,11 @@ pub(super) async fn layer(State(s): State<AppState>, req: Request, next: Next) -
             let known = req.extensions().get::<Client>().copied();
             if known.is_none_or(|c| limits::OPENS.allow(c)) {
                 count(&s, code.into());
+                if let Some(ad) = req.uri().query().and_then(ad_in) {
+                    if ad_ok(ad, |r| s.host.listing(r).is_some()) {
+                        count(&s, format!("open:ad:{ad}"));
+                    }
+                }
             }
         }
     }
@@ -120,6 +163,9 @@ pub(super) async fn layer(State(s): State<AppState>, req: Request, next: Next) -
 #[derive(Deserialize)]
 pub(super) struct Step {
     step: String,
+    /// The ad link's mark, if the visit came through one.
+    #[serde(default)]
+    ad: Option<String>,
 }
 
 /// `POST /api/step {step}`: a step towards playing, counted for today.
@@ -135,6 +181,9 @@ pub(super) async fn step(
     if !bot(&headers) && limits::STEPS.allow(c) {
         let of = app(&headers).map_or(String::new(), |a| format!(":{a}"));
         count(&s, format!("step:{}{of}", b.step));
+        if let Some(ad) = b.ad.filter(|a| ad_ok(a, |r| s.host.listing(r).is_some())) {
+            count(&s, format!("step:{}:ad:{ad}", b.step));
+        }
     }
     (
         StatusCode::NO_CONTENT,
@@ -166,6 +215,24 @@ mod tests {
             opened(&h(&[("user-agent", "Mozilla/5.0 Instagram 300.0")])),
             Some("open:ig")
         );
+    }
+
+    #[test]
+    fn ad_marks() {
+        let known = |r: &str| r == "region-konstanz";
+        assert!(ad_ok("konstanz.a", known) && ad_ok("konstanz.1", known));
+        for bad in [
+            "konstanz",
+            "konstanz.",
+            "konstanz.ab",
+            "konstanz.A",
+            "nope.a",
+            ".a",
+        ] {
+            assert!(!ad_ok(bad, known), "{bad}");
+        }
+        assert_eq!(ad_in("region=x&c=konstanz.a&fbclid=y"), Some("konstanz.a"));
+        assert_eq!(ad_in("region=x&abc=1"), None);
     }
 
     #[test]

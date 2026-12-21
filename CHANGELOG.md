@@ -12,6 +12,9 @@ All notable changes to Glut & Flut. Versions follow
   joining offers to open the game in the real browser, where a player may
   already exist; city and invite come along. Counted as steps `leave` and `stay`.
   Who already plays there sees it once. No install hint in these browsers.
+  Also on the page without a location.
+- Ad links `/a/<city>/<ad>`: open the city at once, and page loads and steps to
+  playing are counted per ad and day (`tools/ads.sh`), without cookie or id.
 - The next date for the calendar: after the third claim a card offers the next
   chapter's start (while it runs its end) as a calendar file, also in the
   chapter bar. No account, nothing stored.

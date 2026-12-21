@@ -695,6 +695,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/chronicle", get(chronicle::chronicle))
                     .route("/api/calendar.ics", get(calendar::ics))
                     .route("/api/step", post(opens::step))
+                    .route("/a/{city}/{ad}", get(opens::ad_link))
                     .route("/api/mood", get(mood::mood))
                     .route("/api/media", get(editor_media::public))
                     .route("/api/media/{id}", get(editor_media::file))

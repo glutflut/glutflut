@@ -4,7 +4,8 @@
 import { inCity, lang, t } from "./i18n";
 import { distanceKm, listRegions, locate, openRegion, region, regionAt, setRegion, wish, type RegionInfo } from "./region";
 import { $ } from "./page";
-import { watching } from "./watch";
+import { offerBrowser } from "./inapp";
+import { step, watching } from "./watch";
 
 const params = new URLSearchParams(location.search);
 
@@ -47,6 +48,8 @@ function show(pos: [number, number] | null) {
   $("intro").hidden = true;
   $("outside").hidden = false;
   document.body.classList.add("outside");
+  // The location often fails in in-app browsers.
+  offerBrowser(() => {}, step);
   // Beta cities (not listed) only by link or location.
   const listed = regions.filter((r) => r.listed !== false);
   const nearest = pos ? [...listed].sort((a, b) => distanceKm(a, pos) - distanceKm(b, pos)) : listed;

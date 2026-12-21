@@ -1582,6 +1582,7 @@ body.outside #actions { display: none; }
 #install button, #remind button, #remind a, #inapp button, #inapp a { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
 #remind a, #inapp a { text-decoration: none; }
 #install button.primary, #remind a.primary, #inapp a.primary { background: var(--gold); color: var(--ink); }
+#inapp { z-index: 21; }
 #inapp-help { margin-bottom: 12px; }
 #inapp-url { overflow-wrap: anywhere; user-select: all; }
 #inapp-url:empty { display: none; }

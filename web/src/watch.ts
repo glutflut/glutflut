@@ -21,10 +21,12 @@ export const watching = (): boolean =>
 
 /** Where people stop on the way to playing: only a number per day (opens.rs). */
 const sent = new Set<string>();
-function step(name: "ask" | "nopos" | "away" | "ready" | "join" | "leave" | "stay") {
+/** Came through an ad link (`/a/<city>/<ad>`): its mark, kept in the address. */
+const ad = params.get("c");
+export function step(name: "ask" | "nopos" | "away" | "ready" | "join" | "leave" | "stay") {
   if (kiosk || sent.has(name)) return;
   sent.add(name);
-  void fetch("/api/step", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: name }), keepalive: true }).catch(() => {});
+  void fetch("/api/step", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: name, ...(ad ? { ad } : {}) }), keepalive: true }).catch(() => {});
 }
 
 let gate: { slug: string; regions: () => RegionInfo[] } | null = null;

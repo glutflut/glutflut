@@ -82,5 +82,32 @@ await Promise.all([
   }),
   player(cases[4][1], "de").then(async ({ p }) => check(await p.isHidden("#inapp"), "player in chrome: no card")),
 ]);
+
+// An ad link's page: the mark goes with every step and out to the real browser.
+{
+  const c = await br.newContext({ userAgent: cases[0][1], viewport: { width: 360, height: 640 } });
+  const p = await c.newPage(), ads = [];
+  await p.route("**/api/step", (r) => { ads.push(r.request().postDataJSON().ad); return r.fulfill({ status: 204 }); });
+  await p.goto(`${base}/?region=region-konstanz&c=konstanz.a&lang=de`);
+  await p.waitForSelector("body.watching", { timeout: 40_000 });
+  await p.click("#intro-ok");
+  check((await p.getAttribute("#inapp-go", "href")).includes("c=konstanz.a"), "ad: mark in the way out");
+  await p.click("#inapp-stay");
+  await p.waitForTimeout(500);
+  check(ads.length && ads.every((a) => a === "konstanz.a"), `ad: mark in the steps ${ads}`);
+}
+// No city and no location: the city list, with the card on top.
+for (const [ua, card] of [[cases[0][1], true], [cases[4][1], false]]) {
+  const c = await br.newContext({ userAgent: ua, viewport: { width: 360, height: 640 } });
+  const p = await c.newPage();
+  await p.route("**/api/step", (r) => r.fulfill({ status: 204 }));
+  await p.goto(`${base}/?lang=de`);
+  await p.waitForSelector("#outside:not([hidden])", { timeout: 40_000 });
+  check((await p.isVisible("#inapp")) === card, `city list: card ${card}`);
+  if (!card) continue;
+  await p.screenshot({ path: `${out}outside.png` });
+  await p.click("#inapp-stay");
+  check(await p.isHidden("#inapp") && await p.isVisible("#out-cities button"), "city list: usable after staying");
+}
 await br.close();
 process.exit(ok ? 0 : 1);
