@@ -797,9 +797,9 @@ pub fn tick(
     }
     // A campaign started or ended since the last reset: a clean field.
     let boundary = keeps.rx.as_ref().and_then(|rx| rx.try_iter().last());
+    let mut gone = std::collections::HashSet::new();
     if let Some(b) = boundary.filter(|&b| b > keeps.last_reset) {
         let mut n = 0;
-        let mut gone = Vec::new();
         for (e, _, k, s) in &q {
             let Some(s) = s.filter(|s| s.kind == SourceKind::Keep) else {
                 continue;
@@ -815,7 +815,7 @@ pub fn tick(
                 .entity(e)
                 .remove::<KeepInfo>()
                 .remove::<ElementSource>();
-            gone.push(k.ticket);
+            gone.insert(k.ticket);
             n += 1;
         }
         for (_, _, mut k, s) in &mut q {
@@ -831,10 +831,11 @@ pub fn tick(
         keeps.dirty = true;
         info!(n, "campaign boundary: permanent sources reset");
     }
-    let rows = |q: &Query<(Entity, &GeoNode, &mut KeepInfo, Option<&mut ElementSource>)>,
-                reset: bool| {
+    // Without those just reset (the commands run later). The strong ones must be
+    // in: what a save doesn't list loses its image and keys.
+    let rows = |q: &Query<(Entity, &GeoNode, &mut KeepInfo, Option<&mut ElementSource>)>| {
         q.iter()
-            .filter(|_| !reset)
+            .filter(|(_, _, k, _)| !gone.contains(&k.ticket))
             .filter_map(|(_, g, k, s)| {
                 let s = s.filter(|s| s.kind == SourceKind::Keep)?;
                 Some(Row {
@@ -858,8 +859,7 @@ pub fn tick(
     use std::sync::atomic::Ordering::Relaxed;
     if crate::gateway::SHUTDOWN.load(Relaxed) || stop.0.load(Relaxed) {
         *done = true;
-        let resetting = keeps.reset_pending.is_some();
-        let ok = keeps.save_wait(rows(&q, resetting));
+        let ok = keeps.save_wait(rows(&q));
         info!(written = ok, "permanent sources saved");
         return;
     }
@@ -867,8 +867,7 @@ pub fn tick(
     if keeps.reset_pending.is_some() || now >= keeps.save_at {
         keeps.save_at = now + SAVE_EVERY_S;
         let reset = keeps.reset_pending.take();
-        let r = rows(&q, reset.is_some());
-        keeps.save(r, reset);
+        keeps.save(rows(&q), reset);
     }
 }
 
@@ -1320,6 +1319,56 @@ mod tests {
             emblem: 0,
             link: None,
         }
+    }
+
+    struct Forward(Receiver<Msg>, Sender<Msg>);
+
+    impl crate::writers::Lane for Forward {
+        fn run(&mut self, _: &mut crate::writers::Db) -> bool {
+            loop {
+                match self.0.try_recv() {
+                    Ok(m) => drop(self.1.send(m)),
+                    Err(crossbeam_channel::TryRecvError::Empty) => return true,
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+                }
+            }
+        }
+    }
+
+    /// The save at a campaign boundary lists the strong sources (without that
+    /// their images and link keys were deleted), and not the reset ones.
+    #[test]
+    fn strong_sources_keep_image_and_keys_at_a_boundary() {
+        let mut r = rules();
+        r.keep.survive = 0.6;
+        let (n, e) = line(3, 100.0, &[]);
+        let mut w = world(r, n, e);
+        let mut k = Keeps::new(None, "test".into(), true);
+        let mut weak = row(3, 0.0);
+        weak.age = 9_000_000.0;
+        weak.wear = 1.0;
+        k.pending = Some(vec![row(2, 0.0), weak]);
+        let now = now_s();
+        k.mint_link_keys(&[2; 32], 1, now, 7.0);
+        let (sink, saved) = crossbeam_channel::unbounded();
+        let (btx, brx) = crossbeam_channel::unbounded();
+        k.tx = Some(crate::writers::lane("test-boundary", |rx| {
+            Forward(rx, sink)
+        }));
+        k.rx = Some(brx);
+        btx.send(now).unwrap();
+        w.insert_resource(k);
+        w.insert_resource(crate::Stop(Default::default()));
+        w.run_system_once(restore).unwrap();
+        w.run_system_once(tick).unwrap();
+        let s = loop {
+            if let Msg::Save(s) = saved.recv_timeout(Duration::from_secs(5)).unwrap() {
+                break s;
+            }
+        };
+        assert!(s.reset.is_some());
+        assert_eq!(s.keeps.iter().map(|r| r.node).collect::<Vec<_>>(), [2]);
+        assert_eq!(s.keys.len(), 1);
     }
 
     fn strength(w: &World, e: Entity) -> Option<f32> {
