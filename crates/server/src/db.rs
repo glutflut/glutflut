@@ -902,6 +902,15 @@ pub fn analytics_summary(
             ])
         })
         .collect();
+    // Centres of the areas among them (`analytics::AREA`), by id.
+    let areas: serde_json::Map<String, serde_json::Value> = perception
+        .iter()
+        .filter_map(|v| {
+            let id = v[0].as_str()?;
+            let ll = h3o::LatLng::from(crate::analytics::area_cell(id)?);
+            Some((id.to_string(), json!([ll.lng(), ll.lat()])))
+        })
+        .collect();
     // With those from before V42 (real players only).
     let mut perception_old = None;
     if rel {
@@ -1100,7 +1109,7 @@ pub fn analytics_summary(
                "perception_by_hour": perception_by_hour,
                "perception_old": perception_old,
                "experiment": experiment, "crowd": crowd, "min_ratings": crate::analytics::MIN_RATERS,
-               "zones": zones, "flows": flows, "daily": daily,
+               "zones": zones, "areas": areas, "flows": flows, "daily": daily,
                "profiles": profiles,
                "suppressed": {"kept": sup.get::<_, i64>(0), "dropped": sup.get::<_, i64>(1)},
                "dwell_bounds": dwell_bounds }),

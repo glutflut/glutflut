@@ -249,6 +249,7 @@ export const pl: Dict = {
   "nav.mood": "Nastrój",
   "mood.none": "Jeszcze brak nastroju: miejsce pojawi się, gdy co najmniej {k} różne osoby w ciągu tygodnia powiedzą, jak tam jest.",
   "mood.day": "Jak było: {day}",
+  "mood.around": "Okolice: {name}",
   "mood.title": "Jak tu jest",
   "mood.span.1": "Ostatni dzień",
   "mood.span.7": "7 dni",

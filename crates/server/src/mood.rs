@@ -3,7 +3,8 @@
 //! dashboard (`analytics.rating`: each from `MIN_RATERS` different persons on,
 //! pooled hour -> day -> week). Only shares in steps of 10 %: no counts, no
 //! hours, nothing of today. The last day, 7 and 28 days, and everything so
-//! far. Real players only, and never the answers from before V42 (they counted
+//! far. Where places had too few persons in a week, they count together for
+//! a hexagon around them (`area`). Real players only, and never the answers from before V42 (they counted
 //! answers, not persons); `?demo=1` shows the synthetic ones of the region's
 //! demo day instead (`elements-server demo`, as in the dashboard; for the
 //! pitch). Answers to the city's questions are the city's, not shown here.
@@ -18,13 +19,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::AppState;
-use crate::analytics::{MIN_RATERS, ZONE_R_M};
+use crate::analytics::{area_cell, MIN_RATERS, ZONE_R_M};
 use crate::db::row_end;
 
 /// Periods in days; 0 = everything so far.
 const SPANS: [i32; 4] = [1, 7, 28, 0];
-/// Corners of a place's area.
+/// Corners of a place's circle, and its least and largest radius (m).
 const CORNERS: usize = 48;
+const R_MIN: f64 = 60.0;
+const R_MAX: f64 = 150.0;
 
 #[derive(Deserialize)]
 pub(super) struct MoodQ {
@@ -123,21 +126,39 @@ fn load(
         .collect()
     };
     t.commit()?;
-    let places: Vec<Value> = zones
-        .iter()
-        .enumerate()
-        .filter_map(|(i, z)| {
-            let spans: serde_json::Map<String, Value> = SPANS
-                .iter()
-                .zip(by.get(&z.id)?)
-                .filter(|(_, m)| !m.is_empty())
-                .map(|(d, m)| (d.to_string(), json!(shares(m))))
-                .collect();
-            (!spans.is_empty())
-                .then(|| json!({ "name": z.name, "ring": area(&zones, i), "spans": spans }))
-        })
-        .collect();
+    // Areas first: places lie on top of them.
+    let areas = by.iter().filter_map(|(id, m)| {
+        let cell = area_cell(id)?;
+        let mut ring: Vec<[f64; 2]> = cell.boundary().iter().map(|l| [l.lng(), l.lat()]).collect();
+        ring.push(*ring.first()?);
+        let ll = h3o::LatLng::from(cell);
+        let name = nearest(&zones, ll.lat(), ll.lng())?;
+        Some(json!({ "name": name, "area": true, "ring": ring, "spans": spans(m)? }))
+    });
+    let named = zones.iter().enumerate().filter_map(|(i, z)| {
+        Some(json!({ "name": z.name, "ring": circle(&zones, i), "spans": spans(by.get(&z.id)?)? }))
+    });
+    let places: Vec<Value> = areas.chain(named).collect();
     Ok(json!({ "day": day, "k": MIN_RATERS, "places": places }))
+}
+
+/// Shares per period with data; `None` without any.
+fn spans(by: &[BTreeMap<String, i64>; SPANS.len()]) -> Option<serde_json::Map<String, Value>> {
+    let spans: serde_json::Map<String, Value> = SPANS
+        .iter()
+        .zip(by)
+        .filter(|(_, m)| !m.is_empty())
+        .map(|(d, m)| (d.to_string(), json!(shares(m))))
+        .collect();
+    (!spans.is_empty()).then_some(spans)
+}
+
+/// Name of the zone nearest to a point.
+fn nearest(zones: &[Zone], lat: f64, lon: f64) -> Option<&str> {
+    let kx = lat.to_radians().cos();
+    let d = |z: &Zone| ((z.lon - lon) * kx).hypot(z.lat - lat);
+    let z = zones.iter().min_by(|a, b| d(a).total_cmp(&d(b)))?;
+    Some(&z.name)
 }
 
 /// Shares in steps of 10 %, those that round to 0 left out.
@@ -149,32 +170,24 @@ fn shares(m: &BTreeMap<String, i64>) -> BTreeMap<&str, i64> {
         .collect()
 }
 
-/// Where ratings count for zone `i`: its circle, up to halfway to the zones
-/// around it (a rating counts for the nearest). Closed ring, `[lon, lat]`.
-fn area(zones: &[Zone], i: usize) -> Vec<[f64; 2]> {
+/// The circle drawn for zone `i`: half the way to the nearest zone, so that
+/// circles don't overlap, between `R_MIN` and `R_MAX`. A sign for the place, not
+/// the reach of its ratings (up to its radius, for the nearest place). Closed
+/// ring, `[lon, lat]`.
+fn circle(zones: &[Zone], i: usize) -> Vec<[f64; 2]> {
     const M: f64 = 111_320.0;
     let z = &zones[i];
     let kx = M * z.lat.to_radians().cos().max(0.01);
-    let others: Vec<(f64, f64)> = zones
+    let r = zones
         .iter()
-        .map(|o| ((o.lon - z.lon) * kx, (o.lat - z.lat) * M))
-        .filter(|(x, y)| {
-            let d = x.hypot(*y);
-            d > 1.0 && d < 2.0 * z.r
-        })
-        .collect();
-    let round = |v: f64| (v * 1e5).round() / 1e5;
+        .map(|o| ((o.lon - z.lon) * kx).hypot((o.lat - z.lat) * M) / 2.0)
+        .filter(|&d| d > 1.0)
+        .fold(R_MAX.min(z.r), f64::min)
+        .max(R_MIN);
+    let round = |v: f64| (v * 1e6).round() / 1e6;
     (0..=CORNERS)
         .map(|n| {
             let (s, c) = ((n % CORNERS) as f64 / CORNERS as f64 * std::f64::consts::TAU).sin_cos();
-            let r = others.iter().fold(z.r, |r, (x, y)| {
-                let along = x * c + y * s;
-                if along > 0.0 {
-                    r.min((x * x + y * y) / (2.0 * along))
-                } else {
-                    r
-                }
-            });
             [round(z.lon + r * c / kx), round(z.lat + r * s / M)]
         })
         .collect()
@@ -201,16 +214,26 @@ mod tests {
     }
 
     #[test]
-    fn areas_of_neighbours_meet_halfway() {
-        // 0.004 degrees at the equator: 445 m apart.
-        let z = [zone("a", 0.0, 400.0), zone("b", 0.004, 400.0)];
-        let (a, b) = (area(&z, 0), area(&z, 1));
-        assert_eq!(a.first(), a.last());
-        let max = a.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
-        let min = b.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
-        assert!((max - 0.002).abs() < 2e-5 && (min - 0.002).abs() < 2e-5);
-        // Away from the neighbour: the full radius.
-        let west = a.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
-        assert!((west + 400.0 / 111_320.0).abs() < 2e-5);
+    fn places_are_circles_that_do_not_overlap() {
+        // 0.002 degrees at the equator: 223 m apart; the third stands alone.
+        let z = [
+            zone("a", 0.0, 400.0),
+            zone("b", 0.002, 400.0),
+            zone("c", 0.1, 400.0),
+        ];
+        let r = |i: usize| {
+            let ring = circle(&z, i);
+            assert_eq!(ring.first(), ring.last());
+            let d: Vec<f64> = ring
+                .iter()
+                .map(|p| (p[0] - z[i].lon).hypot(p[1] - z[i].lat) * 111_320.0)
+                .collect();
+            let (lo, hi) = d
+                .iter()
+                .fold((f64::MAX, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
+            assert!(hi - lo < 0.5, "round: {lo} {hi}");
+            hi.round()
+        };
+        assert_eq!((r(0), r(1), r(2)), (111.0, 111.0, 150.0));
     }
 }

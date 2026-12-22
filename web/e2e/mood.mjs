@@ -32,6 +32,21 @@ async function visit(name, { data, places, token = false, query = "" }) {
 const staged = (name, lon, spans) => ({ name, spans, ring: [[lon, 47.66], [lon + 0.003, 47.66], [lon + 0.003, 47.663], [lon, 47.663], [lon, 47.66]] });
 await Promise.all([
 (async () => {
+  // An area lies pale under its places: a tap says the place, beside it the area.
+  const area = { ...staged("Altstadt", 9.16, { 7: { ruhig: 60, voll: 40 } }), area: true, ring: [[9.16, 47.65], [9.19, 47.65], [9.19, 47.67], [9.16, 47.67], [9.16, 47.65]] };
+  const v = await visit("area", { places: [area, staged("Altstadt", 9.174, { 7: { laut: 100 } })] });
+  await v.p.addStyleTag({ content: "#news, #story, #notice, .card { display: none !important }" });
+  const said = [];
+  for (const y of [180, 230, 280, 330]) for (const x of [40, 110, 180, 250]) {
+    await v.p.mouse.click(x, y);
+    await v.p.waitForTimeout(60);
+    said.push(await v.toast());
+  }
+  check(said.some((s) => s.startsWith("Rund um Altstadt: 🍃")), "area says its name and shares");
+  check(!said.some((s) => s.startsWith("Rund um Altstadt") && s.includes("laut")), "never the place's shares");
+  if (out) await v.p.screenshot({ path: `${out}area.png` });
+})(),
+(async () => {
   // Nothing on the last day: opens on the shortest period with something; the buttons switch.
   const v = await visit("spans", { places: [staged("Alt", 9.17, { 28: { ruhig: 100 }, 0: { ruhig: 60, voll: 40 } }), staged("Neu", 9.176, { 0: { laut: 100 } })] });
   const state = () => v.p.evaluate(() => ({
