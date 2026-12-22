@@ -10,7 +10,8 @@ All notable changes to Glut & Flut. Versions follow
 
 - The share picture in three styles: as in the game (first), embroidered, old map.
 - Fix: a restart no longer empties the day's list for up to three hours: the
-  published standing is kept (`game.player_region.board`, migration V48).
+  published standing is kept (`game.player_region.board`, migration V48), and
+  ties no longer swap places (and the title) at a restart.
 - Rule `[keep] boost` (off): Verstärken also gives a teammate's permanent source
   back a share of its strength, once a day per source; the owner still has to come.
 - Share a picture (below the ranking): the city embroidered, with the own points,

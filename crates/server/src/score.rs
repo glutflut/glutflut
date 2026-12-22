@@ -1584,8 +1584,9 @@ impl Scores {
         let now = crate::analytics::now_s();
         let listed = self.list_today(now);
         let week = week_of(self.today);
-        // Weekly titles: most points this week per side (visible players).
-        let mut titles = [None::<(u32, i64)>; 2];
+        // Weekly titles: most points this week per side (visible players). Ties
+        // here and in the lists go by id: slots change with every restart.
+        let mut titles = [None::<(u32, i64, std::cmp::Reverse<[u8; 32]>)>; 2];
         let mut rows: Vec<(u32, [i64; 3])> = Vec::new();
         for (i, r) in self.recs.iter().enumerate() {
             let Some(r) = r else { continue };
@@ -1597,12 +1598,12 @@ impl Scores {
             let p = r.shown.week;
             if p > 0
                 && week_of(self.shown[f].0.max(self.today - 1)) == week
-                && titles[f].is_none_or(|(_, best)| p > best)
+                && titles[f].is_none_or(|(_, best, id)| (p, std::cmp::Reverse(r.id)) > (best, id))
             {
-                titles[f] = Some((i as u32, p));
+                titles[f] = Some((i as u32, p, std::cmp::Reverse(r.id)));
             }
         }
-        self.titles = titles.map(|t| t.map(|(s, _)| s));
+        self.titles = titles.map(|t| t.map(|(s, ..)| s));
         let titles = self.titles;
 
         #[derive(Serialize)]
@@ -1623,7 +1624,7 @@ impl Scores {
             wins: u32,
         }
         let mut entries = |list: usize| -> Vec<Entry> {
-            rows.sort_by_key(|(_, p)| std::cmp::Reverse(p[list]));
+            rows.sort_by_key(|&(s, p)| (std::cmp::Reverse(p[list]), self.get(s).map(|r| r.id)));
             rows.iter()
                 .filter(|(_, p)| p[list] > 0)
                 .take(TOP_N)
@@ -2927,6 +2928,22 @@ mod tests {
         let b = board_of(&mut s);
         s.restore_shown(&b4);
         assert_eq!(board_of(&mut s), b);
+    }
+
+    #[test]
+    fn a_tie_stands_the_same_whatever_the_loading_order() {
+        let board = |order: [&str; 3]| {
+            let mut s = scores();
+            for n in order {
+                let p = s.create(n, Faction::Fire);
+                s.get_mut(p).unwrap().name = n.into();
+                s.award(p, 10);
+            }
+            publish(&mut s);
+            let b = board_of(&mut s);
+            (b["today"].clone(), b["titles"].clone())
+        };
+        assert_eq!(board(["a", "b", "c"]), board(["c", "a", "b"]));
     }
 
     #[test]
