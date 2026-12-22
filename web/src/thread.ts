@@ -36,9 +36,9 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
   const under = map.getLayer("nodes") ? "nodes" : undefined;
   const line = (id: string, paint: maplibregl.LineLayerSpecification["paint"], cap: "round" | "butt" = "round") =>
     map.addLayer({ id, type: "line", source: "threads", layout: { ...layout, "line-cap": cap }, paint }, under);
-  line("threads-glow", { "line-color": ["case", ["get", "flash"], "#fff", by(GLOW)], "line-width": width(9, 26, 1.3), "line-blur": 8, "line-opacity": ["case", ["get", "flash"], 0.9, 0.5] });
+  line("threads-glow", { "line-color": ["case", ["get", "flash"], "#ffd43b", by(GLOW)], "line-width": width(9, 26, 1.3), "line-blur": 8, "line-opacity": ["case", ["get", "flash"], 0.9, 0.5] });
   // A dark edge lifts the cord off the glowing streets.
-  line("threads-edge", { "line-color": "#0b0f1a", "line-width": width(4.5, 13, 1.35), "line-opacity": 0.85 });
+  line("threads-edge", { "line-color": ["case", ["get", "flash"], "#ffd43b", "#0b0f1a"], "line-width": width(4.5, 13, 1.35), "line-opacity": 0.85 });
   line("threads", { "line-color": by(GLOW), "line-width": width(3, 9, 1.35) });
   // The twist: short light strokes across it.
   line("threads-twist", { "line-color": by(CORE), "line-width": width(3, 9, 1.35), "line-dasharray": [0.35, 0.55], "line-opacity": 0.9 }, "butt");
