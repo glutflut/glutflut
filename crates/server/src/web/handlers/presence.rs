@@ -221,8 +221,7 @@ pub(super) fn rate(game: &mut Game, c: &Ctx, conn: u64, node: i64, cats: &[Strin
         t.last_rate = now;
         if t.counted {
             for category in categories {
-                game.agg
-                    .rate(*at, *cell, category, t.pseudo, t.synthetic, now);
+                game.agg.rate(*at, category, t.pseudo, t.synthetic, now);
             }
         }
         if let Some(s) = slot {

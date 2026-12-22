@@ -223,6 +223,20 @@ body.indoor #gps { max-width: calc(100vw - 32px); overflow: hidden; text-overflo
   font-size: 20px;
   line-height: 1;
 }
+#mood-key-spans { display: flex; gap: 4px; margin: 2px 0 6px; }
+#mood-key-spans button {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--soft);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+#mood-key-spans button[aria-pressed="true"] { background: var(--soft); color: var(--bg); font-weight: 600; }
+#mood-key-spans button:disabled { opacity: 0.4; }
 #mood-key-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 0; padding: 0; list-style: none; }
 #mood-key-list li { padding: 2px 8px; border: 1.5px solid var(--c); border-radius: 999px; white-space: nowrap; }
 #toast:not([hidden]) ~ #mood-key,

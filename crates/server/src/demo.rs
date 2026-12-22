@@ -469,10 +469,8 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
                             .iter()
                             .any(|&c| c.distance(w.pos) < NEAR_ATTRACTOR_M);
                         let cats = card(&mut rng, near, hour);
-                        let n = &graph.nodes[w.node];
-                        let cell = crate::analytics::mood_cell(n.lat, n.lon);
                         for cat in cats {
-                            agg.rate(g.pos[w.node], cell, cat, w.t.pseudo, true, now);
+                            agg.rate(g.pos[w.node], cat, w.t.pseudo, true, now);
                         }
                         w.t.last_rate = now;
                         ratings += 1;
@@ -585,10 +583,8 @@ pub fn run(db: &str, slug: &str, day: &str, a: &DemoArgs) -> Result<(), Box<dyn 
                     let near = attractors
                         .iter()
                         .any(|&c| c.distance(w.pos) < NEAR_ATTRACTOR_M);
-                    let n = &graph.nodes[w.node];
-                    let cell = crate::analytics::mood_cell(n.lat, n.lon);
                     for cat in card(&mut dice, near, hour) {
-                        agg.rate(g.pos[w.node], cell, cat, w.t.pseudo, true, now);
+                        agg.rate(g.pos[w.node], cat, w.t.pseudo, true, now);
                     }
                 }
             }

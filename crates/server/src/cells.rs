@@ -385,6 +385,11 @@ fn step(
             "DELETE FROM ops.region_lease WHERE until < now() - interval '1 hour'",
             &[],
         )?;
+        // The mood map's old counters per 170 m cell (until 12/2026), due after 8 days.
+        c.execute(
+            "DELETE FROM analytics.mood_day WHERE cell <> 0 AND NOT synthetic AND day < current_date - 8",
+            &[],
+        )?;
         *cleaned = Instant::now();
     }
     Ok(())

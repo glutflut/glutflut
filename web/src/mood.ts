@@ -1,14 +1,18 @@
 // The mood map (`/api/mood`): how places felt, from "Wie ist es hier?", per
-// H3 cell for one past day; only cells where at least k different people
-// answered. A button in the drawer shows it, a tap on a cell says the shares.
-// The colours lie under the streets, the signs on top; a legend names them.
+// named place; only from k different people on. The legend picks the period
+// (last day to everything), at first the shortest that has something. A button
+// in the drawer shows the map, a tap on a place says the shares.
+// The colours lie under the streets, the signs on top; the legend names them.
 // On by itself for new visitors, if there is anything to show.
 import * as maplibregl from "maplibre-gl";
-import { cellToBoundary } from "h3-js";
 import { t, type Key } from "./i18n";
 import { $, toast } from "./page";
 
-type Mood = { day: string | null; k: number; cells: [string, Record<string, number>][] };
+type Shares = Record<string, number>;
+type Mood = { day: string | null; k: number; places: { name: string; ring: [number, number][]; spans: Record<string, Shares> }[] };
+/** Periods in days; 0 = everything so far. */
+const SPANS = ["1", "7", "28", "0"] as const;
+type Span = (typeof SPANS)[number];
 
 /** Colour and sign per answer; the strongest share colours the cell. */
 const LOOK: Record<string, [string, string]> = {
@@ -29,6 +33,7 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
   const key = $("mood-key");
   let on = false;
   let mood: Mood | null = null;
+  let span: Span = "1";
 
   const top = (s: Record<string, number>) => Object.entries(s).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   const label = (c: string) => t(`cat.${c}` as Key);
@@ -49,14 +54,16 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
     map.addImage(id, g.getImageData(0, 0, px, px), { pixelRatio: 3 });
   }
 
+  const within = (m: Mood, s: Span) => m.places.filter((p) => p.spans[s]);
+
   function draw(m: Mood) {
-    const features: GeoJSON.Feature[] = m.cells.map(([h3, shares]) => {
-      const c = top(shares);
+    const features: GeoJSON.Feature[] = within(m, span).map((p) => {
+      const c = top(p.spans[span]);
       signImage(c);
       return {
         type: "Feature",
-        properties: { h3, color: LOOK[c]?.[0] ?? "#adb5bd", sign: LOOK[c] ? `mood-${c}` : "" },
-        geometry: { type: "Polygon", coordinates: [cellToBoundary(h3, true)] },
+        properties: { name: p.name, color: LOOK[c]?.[0] ?? "#adb5bd", sign: LOOK[c] ? `mood-${c}` : "" },
+        geometry: { type: "Polygon", coordinates: [p.ring] },
       };
     });
     const data: GeoJSON.FeatureCollection = { type: "FeatureCollection", features };
@@ -74,26 +81,42 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       layout: { "icon-image": ["get", "sign"], "icon-allow-overlap": true },
     });
     map.on("click", "mood", (e) => {
-      const h3 = e.features?.[0]?.properties?.h3 as string | undefined;
-      const shares = mood?.cells.find((c) => c[0] === h3)?.[1];
+      const name = e.features?.[0]?.properties?.name as string | undefined;
+      const shares = mood?.places.find((p) => p.name === name)?.spans[span];
       if (!shares) return;
       const text = Object.entries(shares)
         .sort((a, b) => b[1] - a[1])
         .map(([c, p]) => `${LOOK[c]?.[1] ?? ""} ${label(c)} ${p} %`.trim())
         .join(" · ");
-      toast(text, 4000);
+      toast(`${name}: ${text}`, 4000);
     });
   }
 
-  /** The signs on the map in words, the most frequent first (ties as in LOOK), under the day. */
-  function legend(m: Mood, day: string) {
+  /** The signs on the map in words, the most frequent first (ties as in LOOK), under the periods. */
+  function legend(m: Mood) {
     const n = new Map<string, number>();
-    for (const [, shares] of m.cells) {
-      const c = top(shares);
+    for (const p of within(m, span)) {
+      const c = top(p.spans[span]);
       if (LOOK[c]) n.set(c, (n.get(c) ?? 0) + 1);
     }
     const rank = Object.keys(LOOK);
-    $("mood-key-day").textContent = t("mood.day", { day });
+    const day = new Date(`${m.day}T12:00:00Z`).toLocaleDateString(document.documentElement.lang || undefined, { weekday: "long", day: "numeric", month: "long" });
+    $("mood-key-day").textContent = span === "1" ? t("mood.day", { day }) : t("mood.title");
+    $("mood-key-spans").replaceChildren(
+      ...SPANS.map((s) => {
+        const b = document.createElement("button");
+        b.textContent = t(`mood.span.${s}`);
+        b.disabled = !within(m, s).length;
+        b.setAttribute("aria-pressed", String(s === span));
+        b.onclick = () => {
+          span = s;
+          draw(m);
+          legend(m);
+          $("mood-key-spans").querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+        };
+        return b;
+      }),
+    );
     $("mood-key-list").replaceChildren(
       ...[...n].sort((a, b) => b[1] - a[1] || rank.indexOf(a[0]) - rank.indexOf(b[0])).map(([c]) => {
         const li = document.createElement("li");
@@ -125,15 +148,17 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       mood = null;
     }
     if (!on) return;
-    if (!mood?.day || !mood.cells.length) {
+    const m = mood;
+    const first = m && SPANS.find((s) => within(m, s).length);
+    if (!m || !first) {
       on = false;
       show(false);
       if (quiet) return;
-      return toast(t("mood.none", { k: mood?.k ?? 5 }), 5000);
+      return toast(t("mood.none", { k: m?.k ?? 3 }), 5000);
     }
-    draw(mood);
-    const day = new Date(`${mood.day}T12:00:00Z`).toLocaleDateString(document.documentElement.lang || undefined, { weekday: "long", day: "numeric", month: "long" });
-    legend(mood, day);
+    span = first;
+    draw(m);
+    legend(m);
     // Asked for: before a running challenge; by itself: after it.
     key.classList.toggle("auto", quiet);
     show(true);

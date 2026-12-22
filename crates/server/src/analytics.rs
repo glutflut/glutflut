@@ -121,9 +121,8 @@ pub enum Row {
         persons: i32,
         counts: Vec<(&'static str, i32)>,
     },
-    /// Daily counter per mood cell (0: the city's questions), to add.
+    /// Daily counter of the city's questions, to add.
     Mood {
-        cell: u64,
         day: i64,
         category: &'static str,
         synthetic: bool,
@@ -541,8 +540,7 @@ fn write_rows(
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
     let (mut r_place, mut r_at, mut r_span, mut r_syn, mut r_per, mut r_cat, mut r_n) =
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
-    let (mut m_cell, mut m_day, mut m_cat, mut m_syn, mut m_add) =
-        (vec![], vec![], vec![], vec![], vec![]);
+    let (mut m_day, mut m_cat, mut m_syn, mut m_add) = (vec![], vec![], vec![], vec![]);
     let (mut n_edge, mut n_hour, mut n_syn, mut n_per) = (vec![], vec![], vec![], vec![]);
     let (mut v_site, mut v_slot, mut v_syn, mut v_act, mut v_near, mut v_reach, mut v_rn) =
         (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
@@ -605,13 +603,11 @@ fn write_rows(
                 }
             }
             Row::Mood {
-                cell,
                 day,
                 category,
                 synthetic,
                 add,
             } => {
-                m_cell.push(cell as i64);
                 m_day.push(day as f64);
                 m_cat.push(category);
                 m_syn.push(synthetic);
@@ -724,20 +720,14 @@ fn write_rows(
             &[&region, &r_place, &r_at, &r_span, &r_syn, &r_per, &r_cat, &r_n],
         )?;
     }
-    if !m_cell.is_empty() {
+    if !m_day.is_empty() {
         tx.execute(
             "INSERT INTO analytics.mood_day AS m (region, day, cell, category, synthetic, count) \
-             SELECT $1, (to_timestamp(d) AT TIME ZONE 'UTC')::date, e, c, s, sum(a)::int \
-             FROM unnest($2::float8[], $3::bigint[], $4::text[], $5::bool[], $6::int[]) AS t(d, e, c, s, a) \
-             GROUP BY 2, 3, 4, 5 \
+             SELECT $1, (to_timestamp(d) AT TIME ZONE 'UTC')::date, 0, c, s, sum(a)::int \
+             FROM unnest($2::float8[], $3::text[], $4::bool[], $5::int[]) AS t(d, c, s, a) \
+             GROUP BY 2, 4, 5 \
              ON CONFLICT (region, day, cell, category, synthetic) DO UPDATE SET count = m.count + EXCLUDED.count",
-            &[&region, &m_day, &m_cell, &m_cat, &m_syn, &m_add],
-        )?;
-        // The mood map looks back a week; the city's questions (cell 0) stay.
-        tx.execute(
-            "DELETE FROM analytics.mood_day WHERE region = $1 AND cell <> 0 AND NOT synthetic \
-             AND day < (now() AT TIME ZONE 'UTC')::date - 8",
-            &[&region],
+            &[&region, &m_day, &m_cat, &m_syn, &m_add],
         )?;
     }
     if !n_edge.is_empty() {
@@ -1319,12 +1309,6 @@ fn rating_row(place: &str, start: i64, span: i32, synthetic: bool, r: &Raters) -
     }
 }
 
-/// Category of `analytics.mood_day` that counts persons, not ratings: once
-/// per pseudonym, [`MOOD_RES`] cell and day.
-pub const RATERS: &str = "#persons";
-/// H3 resolution of the mood map (`/api/mood`), cells of about 170 m.
-pub const MOOD_RES: h3o::Resolution = h3o::Resolution::Nine;
-
 /// A category made at run time (an answer to a city question, `q<id>.<n>`),
 /// kept once for good: at most a few per question.
 pub fn intern(s: &str) -> &'static str {
@@ -1338,9 +1322,10 @@ pub fn intern(s: &str) -> &'static str {
     x
 }
 
-/// The mood map's cell of a junction.
+/// H3 cell of about 170 m around a junction: a different place for the
+/// challenges ("rate in n places"), nothing is counted per cell.
 pub fn mood_cell(lat: f64, lon: f64) -> u64 {
-    h3o::LatLng::new(lat, lon).map_or(0, |ll| u64::from(ll.to_cell(MOOD_RES)))
+    h3o::LatLng::new(lat, lon).map_or(0, |ll| u64::from(ll.to_cell(h3o::Resolution::Nine)))
 }
 
 #[derive(Resource)]
@@ -1359,10 +1344,8 @@ pub struct Aggregator {
     rate_weeks: HashMap<(String, i64, bool), Raters>,
     /// The same for closed days and those open at a stop.
     rate_days: HashMap<(String, i64, bool), Raters>,
-    /// (mood cell or 0, UTC day, category, synthetic) -> count to add.
-    moods: HashMap<(u64, i64, &'static str, bool), i32>,
-    /// (UTC day, pseudonym, mood cell) already counted in [`RATERS`] (memory only).
-    raters: HashSet<(i64, u64, u64)>,
+    /// Answers to the city's questions: (UTC day, category, synthetic) -> count to add.
+    moods: HashMap<(i64, &'static str, bool), i32>,
     /// (UTC day, pseudonym, question id) already counted in `#q<id>`.
     answered: HashSet<(i64, u64, i64)>,
     /// Zones (id, ENU centre, own radius or `ZONE_R_M`).
@@ -1439,7 +1422,6 @@ impl Aggregator {
             rate_weeks: HashMap::new(),
             rate_days: HashMap::new(),
             moods: HashMap::new(),
-            raters: HashSet::new(),
             answered: HashSet::new(),
             zones,
             zone_of: HashMap::new(),
@@ -1889,12 +1871,11 @@ impl Aggregator {
         b.add(t.pseudo, dt, hot);
     }
 
-    /// One answer of a rating card at the junction `at` (ENU), in mood cell
-    /// `cell`: for the nearest zone around it (as for flows), and the mood map.
+    /// One answer of a rating card at the junction `at` (ENU): for the nearest
+    /// zone around it (as for flows).
     pub fn rate(
         &mut self,
         at: Vec2,
-        cell: u64,
         category: &'static str,
         pseudo: u64,
         synthetic: bool,
@@ -1907,24 +1888,12 @@ impl Aggregator {
             .and_then(|q| q.split_once('.'))
             .and_then(|(id, _)| id.parse::<i64>().ok())
         {
-            *self.moods.entry((0, day, category, synthetic)).or_default() += 1;
+            *self.moods.entry((day, category, synthetic)).or_default() += 1;
             if self.answered.insert((day, pseudo, id)) {
                 let persons = intern(&format!("#q{id}"));
-                *self.moods.entry((0, day, persons, synthetic)).or_default() += 1;
+                *self.moods.entry((day, persons, synthetic)).or_default() += 1;
             }
             return;
-        }
-        if cell != 0 {
-            *self
-                .moods
-                .entry((cell, day, category, synthetic))
-                .or_default() += 1;
-            if self.raters.insert((day, pseudo, cell)) {
-                *self
-                    .moods
-                    .entry((cell, day, RATERS, synthetic))
-                    .or_default() += 1;
-            }
         }
         // One place only, also where places overlap: else one minus the other
         // would give the rest.
@@ -2519,13 +2488,11 @@ impl Aggregator {
         self.daily.retain(|&(day, _), _| day >= today);
         self.flagged.retain(|&day, _| day >= today);
         let utc_day = (now as i64).div_euclid(86_400) * 86_400;
-        self.raters.retain(|&(day, ..)| day >= utc_day);
         self.answered.retain(|&(day, ..)| day >= utc_day);
         self.starts.retain(|&day, _| day >= today);
         self.earlier.retain(|&day, _| day >= today);
-        for ((cell, day, category, synthetic), add) in self.moods.drain() {
+        for ((day, category, synthetic), add) in self.moods.drain() {
             rows.push(Row::Mood {
-                cell,
                 day,
                 category,
                 synthetic,
@@ -3192,15 +3159,15 @@ mod tests {
         // One person, three categories, again and again: not three persons.
         for s in 0..5 {
             for c in ["voll", "laut", "kalt"] {
-                a.rate(at, 1, c, 1, true, t + s as f64);
+                a.rate(at, c, 1, true, t + s as f64);
             }
         }
-        a.rate(Vec2::new(900.0, 0.0), 1, "voll", 5, true, t);
+        a.rate(Vec2::new(900.0, 0.0), "voll", 5, true, t);
         a.flush(t + 3600.0, false);
         assert!(ratings(&rx).is_empty());
         // Two more in a later hour: three in the day, at the nearer place.
-        a.rate(at, 1, "voll", 2, true, t + 7200.0);
-        a.rate(at, 1, "leer", 3, true, t + 7200.0);
+        a.rate(at, "voll", 2, true, t + 7200.0);
+        a.rate(at, "leer", 3, true, t + 7200.0);
         a.flush(MON + 86_400.0, false);
         let want = vec![("voll", 2), ("leer", 1), ("laut", 1), ("kalt", 1)];
         assert_eq!(ratings(&rx), vec![("near".into(), 86_400, 3, want)]);
@@ -3212,7 +3179,7 @@ mod tests {
         a.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
         for (i, who) in ["a", "b"].iter().enumerate() {
             let p = a.pseudonym(who, MON + 36_000.0);
-            a.rate(Vec2::ZERO, 1, "voll", p, true, MON + 36_000.0 + i as f64);
+            a.rate(Vec2::ZERO, "voll", p, true, MON + 36_000.0 + i as f64);
         }
         a.flush(MON + 36_100.0, true);
         assert!(ratings(&rx).is_empty());
@@ -3223,7 +3190,7 @@ mod tests {
         for who in ["a", "c"] {
             let p = b.pseudonym(who, MON + 100_000.0);
             b.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
-            b.rate(Vec2::ZERO, 1, "voll", p, true, MON + 100_000.0);
+            b.rate(Vec2::ZERO, "voll", p, true, MON + 100_000.0);
         }
         b.flush(MON + 7.0 * 86_400.0, false);
         assert_eq!(
@@ -3255,7 +3222,7 @@ mod tests {
                 }
                 a.set_zones(vec![("z".into(), Vec2::ZERO, Some(50.0))]);
                 let p = a.pseudonym(who, MON + at);
-                a.rate(Vec2::ZERO, 1, "voll", p, true, MON + at);
+                a.rate(Vec2::ZERO, "voll", p, true, MON + at);
             }
             a.flush(MON + 86_401.0, false);
             ratings(&rx)
