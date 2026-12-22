@@ -44,7 +44,7 @@ for (const what of ["me", "top", "city"]) {
   const url = await page.evaluate(() => document.getElementById("share-pic").toDataURL("image/jpeg", 0.9));
   writeFileSync(`${out}${what}.jpg`, Buffer.from(url.split(",")[1], "base64"));
 }
-for (const look of ["game", "plan", "stitch"]) {
+for (const look of ["stitch", "plan", "game"]) {
   await page.click(`[data-look="${look}"]`);
   await page.waitForFunction((l) => document.querySelector(`[data-look="${l}"]`).classList.contains("on") && !document.getElementById("share-save").disabled, look, { timeout: 25000 });
   for (const what of ["top", "me"]) {
@@ -77,7 +77,7 @@ await page.waitForFunction(() => !document.getElementById("share-save").disabled
 await page.route("**/api/share.jpg*look=plan*", (r) => r.fulfill({ status: 500 }));
 await page.click('[data-look="plan"]');
 await page.waitForFunction(() => !document.getElementById("share-save").disabled);
-check(await page.evaluate(() => document.querySelector('[data-look="stitch"]').classList.contains("on")), "keeps the style when another fails");
+check(await page.evaluate(() => document.querySelector('[data-look="game"]').classList.contains("on")), "keeps the style when another fails");
 // The server busy: a word, no empty sheet.
 await page.click("#share-close");
 await page.route("**/api/share.jpg*", (r) => r.fulfill({ status: 500 }));

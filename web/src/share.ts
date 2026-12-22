@@ -256,7 +256,7 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
   const looks = [...card.querySelectorAll<HTMLButtonElement>("[data-look]")];
   /** The city in the looks seen since the sheet opened. */
   const bases = new Map<Look, ImageBitmap>();
-  let look: Look = "stitch";
+  let look: Look = "game";
   let state: ShareState | null = null;
   let file: File | null = null;
   let what: What = "city";
