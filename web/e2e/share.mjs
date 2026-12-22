@@ -44,6 +44,18 @@ for (const what of ["me", "top", "city"]) {
   const url = await page.evaluate(() => document.getElementById("share-pic").toDataURL("image/jpeg", 0.9));
   writeFileSync(`${out}${what}.jpg`, Buffer.from(url.split(",")[1], "base64"));
 }
+for (const look of ["game", "plan", "stitch"]) {
+  await page.click(`[data-look="${look}"]`);
+  await page.waitForFunction((l) => document.querySelector(`[data-look="${l}"]`).classList.contains("on") && !document.getElementById("share-save").disabled, look, { timeout: 25000 });
+  for (const what of ["top", "me"]) {
+    await page.click(`[data-share="${what}"]`);
+    await page.waitForFunction(() => !document.getElementById("share-save").disabled);
+    const url = await page.evaluate(() => document.getElementById("share-pic").toDataURL("image/jpeg", 0.9));
+    writeFileSync(`${out}${look}-${what}.jpg`, Buffer.from(url.split(",")[1], "base64"));
+  }
+  await page.screenshot({ path: `${out}sheet-${look}.png` });
+  check(true, `style "${look}"`);
+}
 const box = await page.evaluate(() => { const r = (i) => document.getElementById(i).getBoundingClientRect(); return { card: r("share").bottom, go: r("share-go").bottom, h: innerHeight, pic: r("share-pic").width / r("share-pic").height }; });
 check(box.go < box.h && box.card <= box.h, `fits 360x640 (${Math.round(box.card)} of ${box.h})`);
 check(Math.abs(box.pic - 0.8) < 0.01, "not distorted");
@@ -58,6 +70,14 @@ await page.waitForFunction(() => !document.getElementById("share-save").disabled
 check(!(await page.isVisible("#share-go")), "no share button where it can't");
 const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#share-save")]);
 check(dl.suggestedFilename() === "glut-und-flut.jpg", "saves the picture");
+// A style that can't be drawn: the old one stays.
+await page.click("#share-close");
+await page.click("#share-open");
+await page.waitForFunction(() => !document.getElementById("share-save").disabled, null, { timeout: 25000 });
+await page.route("**/api/share.jpg*look=plan*", (r) => r.fulfill({ status: 500 }));
+await page.click('[data-look="plan"]');
+await page.waitForFunction(() => !document.getElementById("share-save").disabled);
+check(await page.evaluate(() => document.querySelector('[data-look="stitch"]').classList.contains("on")), "keeps the style when another fails");
 // The server busy: a word, no empty sheet.
 await page.click("#share-close");
 await page.route("**/api/share.jpg*", (r) => r.fulfill({ status: 500 }));

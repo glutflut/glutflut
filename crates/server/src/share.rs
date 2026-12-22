@@ -1,6 +1,7 @@
 //! The city's picture for the share sheet (`web/src/share.ts`): the sides now,
-//! embroidered, without texts or names (the phone adds those). The same for
-//! everyone, drawn at most every few minutes per region, one at a time.
+//! in one of the looks of `card.rs`, without texts or names (the phone adds
+//! those). The same for everyone, drawn at most every few minutes per region
+//! and look, one at a time.
 //! A child module of the gateway.
 
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use super::posts::{centre, live_sides, CREDIT};
-use super::{AppState, Client, RegionQ};
+use super::{AppState, Client};
 use crate::card::{self, Look, Spec};
 use crate::limits;
 
@@ -63,21 +64,29 @@ fn busiest(at: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((c.0 / M_PER_DEG, c.1 / kx))
 }
 
-static DONE: Mutex<Option<HashMap<String, (Instant, Bytes)>>> = Mutex::new(None);
+#[derive(serde::Deserialize)]
+pub(super) struct ShareQ {
+    region: Option<String>,
+    look: Option<String>,
+}
+
+/// Per region and look.
+type Key = (String, &'static str);
+static DONE: Mutex<Option<HashMap<Key, (Instant, Bytes)>>> = Mutex::new(None);
 /// Drawing takes a core for a moment: one at a time, the others wait for it.
 static DRAWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn cached(slug: &str, max: Duration) -> Option<Bytes> {
+fn cached(slug: &str, look: Look, max: Duration) -> Option<Bytes> {
     let g = DONE.lock().unwrap();
-    let (at, jpg) = g.as_ref()?.get(slug)?;
+    let (at, jpg) = g.as_ref()?.get(&(slug.to_string(), look.name()))?;
     (at.elapsed() < max).then(|| jpg.clone())
 }
 
-fn store(slug: &str, jpg: &Bytes) {
+fn store(slug: &str, look: Look, jpg: &Bytes) {
     let mut g = DONE.lock().unwrap();
     let m = g.get_or_insert_with(HashMap::new);
     m.retain(|_, (at, _)| at.elapsed() < KEEP);
-    m.insert(slug.into(), (Instant::now(), jpg.clone()));
+    m.insert((slug.into(), look.name()), (Instant::now(), jpg.clone()));
 }
 
 fn answer(jpg: Bytes) -> Response {
@@ -91,39 +100,43 @@ fn answer(jpg: Bytes) -> Response {
         .into_response()
 }
 
-/// `GET /api/share.jpg?region=` (public): 1080×1350.
+/// `GET /api/share.jpg?region=&look=` (public): 1080×1350, embroidered unless
+/// `look` says `game` or `plan`.
 pub(super) async fn share_jpg(
     State(s): State<AppState>,
-    Query(q): Query<RegionQ>,
+    Query(q): Query<ShareQ>,
     Extension(c): Extension<Client>,
 ) -> Response {
     let slug = match s.slug(q.region.as_deref()) {
         Ok(v) => v,
         Err(e) => return e,
     };
+    let Some(look) = Look::parse(q.look.as_deref().unwrap_or("stitch")) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
     if !limits::SHARES.allow(c) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
-    if let Some(jpg) = cached(&slug, FRESH) {
+    if let Some(jpg) = cached(&slug, look, FRESH) {
         return answer(jpg);
     }
     let _one = DRAWING.lock().await;
-    if let Some(jpg) = cached(&slug, FRESH) {
+    if let Some(jpg) = cached(&slug, look, FRESH) {
         return answer(jpg);
     }
-    match draw(&s, &slug).await {
+    match draw(&s, &slug, look).await {
         Ok(jpg) => {
-            store(&slug, &jpg);
+            store(&slug, look, &jpg);
             answer(jpg)
         }
         // Better a somewhat older one than none.
-        Err(e) => cached(&slug, KEEP).map_or(e, answer),
+        Err(e) => cached(&slug, look, KEEP).map_or(e, answer),
     }
 }
 
 // Err is the ready answer, as axum handlers return it.
 #[allow(clippy::result_large_err)]
-async fn draw(s: &AppState, slug: &str) -> Result<Bytes, Response> {
+async fn draw(s: &AppState, slug: &str, look: Look) -> Result<Bytes, Response> {
     let sides = live_sides(s, slug).await?;
     let (st, slug) = (s.clone(), slug.to_string());
     let jpg = tokio::task::spawn_blocking(move || {
@@ -142,7 +155,7 @@ async fn draw(s: &AppState, slug: &str) -> Result<Bytes, Response> {
                 None => centre(db, &slug, &sides)?,
             };
             let spec = Spec {
-                look: Look::Stitch,
+                look,
                 lat,
                 lon,
                 width_m: WIDTH_M,
@@ -182,14 +195,24 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_is_kept_per_region() {
-        store("test-a", &Bytes::from_static(b"a"));
+    fn a_picture_is_kept_per_region_and_look() {
+        store("test-a", Look::Stitch, &Bytes::from_static(b"a"));
         assert_eq!(
-            cached("test-a", FRESH).as_deref(),
+            cached("test-a", Look::Stitch, FRESH).as_deref(),
             Some(b"a".as_slice()),
             "fresh"
         );
-        assert!(cached("test-b", FRESH).is_none(), "another region");
-        assert!(cached("test-a", Duration::ZERO).is_none(), "too old");
+        assert!(
+            cached("test-b", Look::Stitch, FRESH).is_none(),
+            "another region"
+        );
+        assert!(
+            cached("test-a", Look::Game, FRESH).is_none(),
+            "another look"
+        );
+        assert!(
+            cached("test-a", Look::Stitch, Duration::ZERO).is_none(),
+            "too old"
+        );
     }
 }
