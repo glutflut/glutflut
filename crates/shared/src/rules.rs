@@ -78,6 +78,8 @@ pub struct Rules {
     /// Encirclement (`[siege]`): a source whose junction is surrounded by the
     /// other side ages faster.
     pub siege: Siege,
+    /// Chains of a side's sources along the streets (`[thread]`).
+    pub thread: crate::thread::Thread,
     /// Reinforcing own ground at the front (`[reinforce]`).
     pub reinforce: Reinforce,
     /// Tide at the waterfront (`[tide]`).
@@ -596,6 +598,7 @@ impl Default for Rules {
             finds: Default::default(),
             area: Default::default(),
             siege: Default::default(),
+            thread: Default::default(),
             reinforce: Default::default(),
             tide: Default::default(),
             fog: Default::default(),

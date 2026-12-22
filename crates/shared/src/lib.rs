@@ -9,6 +9,7 @@
 //! - [`source`]      — a source's life: strength over age, takeover
 //! - [`hinterland`]  — sparks and supply
 //! - [`junction`]    — which points can be claimed
+//! - [`thread`]      — chains of sources along the streets
 //! - [`scoring`]     — points
 //! - [`progression`] — levels, XP, abilities, challenges
 //! - [`weather`]     — the day's weather as a rule
@@ -32,6 +33,7 @@ pub mod scoring;
 pub mod shape;
 pub mod source;
 pub mod streak;
+pub mod thread;
 pub mod tide;
 pub mod weather;
 

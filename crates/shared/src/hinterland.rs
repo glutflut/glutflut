@@ -4,7 +4,7 @@
 //! permanent player sources.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -394,6 +394,29 @@ impl Streets {
             }
         }
         d
+    }
+
+    /// Nodes within `max_m` of street of `seed` and their distance, going on
+    /// only from nodes where `pass` holds; touches only what it reaches.
+    pub fn near(&self, seed: usize, pass: impl Fn(usize) -> bool, max_m: f32) -> Vec<(usize, f32)> {
+        let mut d: HashMap<u32, f32> = HashMap::from([(seed as u32, 0.0)]);
+        let mut heap = BinaryHeap::from([Item(0.0, seed as u32)]);
+        while let Some(Item(di, i)) = heap.pop() {
+            if di > d[&i] || !pass(i as usize) {
+                continue;
+            }
+            let i = i as usize;
+            for &(j, len) in &self.adj[self.start[i] as usize..self.start[i + 1] as usize] {
+                let dj = di + len;
+                if dj <= max_m && d.get(&j).is_none_or(|&x| dj < x) {
+                    d.insert(j, dj);
+                    heap.push(Item(dj, j));
+                }
+            }
+        }
+        let mut out: Vec<(usize, f32)> = d.into_iter().map(|(i, m)| (i as usize, m)).collect();
+        out.sort_unstable_by_key(|x| x.0);
+        out
     }
 }
 
