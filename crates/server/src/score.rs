@@ -915,6 +915,19 @@ impl Scores {
         }
     }
 
+    /// Fractions of points (holding, areas, threads): paid once whole.
+    pub fn earn(&mut self, slot: u32, points: f32) {
+        let Some(r) = self.get_mut(slot) else {
+            return;
+        };
+        r.carry += points;
+        let whole = r.carry.floor();
+        r.carry -= whole;
+        if whole > 0.0 {
+            self.award(slot, whole as i64);
+        }
+    }
+
     /// Add points, within the caps per hour and day; the points granted.
     pub fn award(&mut self, slot: u32, points: i64) -> i64 {
         let day = self.today;
@@ -2115,15 +2128,7 @@ pub fn tick(
             }
         }
         for (slot, p) in earned {
-            let Some(r) = scores.get_mut(slot) else {
-                continue;
-            };
-            r.carry += p;
-            let pts = r.carry.floor();
-            r.carry -= pts;
-            if pts > 0.0 {
-                scores.award(slot, pts as i64);
-            }
+            scores.earn(slot, p);
         }
     }
     if now >= *flush_at {

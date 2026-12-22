@@ -152,35 +152,11 @@ pub fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::score::{Global, Scores};
+    use crate::score::Scores;
     use crate::testkit::*;
     use bevy::ecs::system::RunSystemOnce;
     use elements_shared::rules::{Rules, Siege};
     use elements_shared::source::Source;
-
-    fn player(s: &mut Scores, token: &str, f: Faction) -> u32 {
-        s.adopt(
-            token,
-            Global {
-                faction: f,
-                name: token.into(),
-                hidden: false,
-                recovery: None,
-                xp_prev: 0.0,
-                day_xp: Default::default(),
-                xp_day: 0,
-                xp_since: 0.0,
-                collect: false,
-                finds: Vec::new(),
-                claims: 0,
-                badges: Vec::new(),
-                regions: Vec::new(),
-                presence: Vec::new(),
-                streak: Default::default(),
-                home: None,
-            },
-        )
-    }
 
     #[test]
     fn a_ring_of_players_surrounds_a_keep_pays_its_holders_and_lets_go() {

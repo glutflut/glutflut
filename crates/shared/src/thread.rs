@@ -100,7 +100,8 @@ impl Thread {
                         self.gap_m,
                     )
                     .into_iter()
-                    .filter_map(|(j, d)| Some((*k_of.get(&j)?, d)).filter(|_| j != i))
+                    .filter(|x| x.0 != i)
+                    .filter_map(|(j, d)| Some((*k_of.get(&j)?, d)))
                     .collect()
             })
             .collect();

@@ -525,6 +525,19 @@ A claimed or permanent source whose junction has at least `min_neighbours` neigh
 | `points` | 0 | – | Points for closing a ring around a claimed source, split among its holders. |
 | `keep_points` | 0 | 50 | Same around a permanent source. |
 
+#### `[thread]` (chains along the streets, `thread.rs`)
+
+A side's sources that follow each other along the streets, at most `gap_m` apart with own ground between, make a thread: the longest way through them that is nowhere a detour, so a chain across town counts and a heap in one square doesn't. No source is in two. While it holds, its sources (permanent ones too) age slower, evenly from 1 at 0 m to `age_factor` at `full_m`; a link taken by the other side leaves two shorter ones. Looked at every 10 s. When a side's longest thread beats its longest of the day (region time), the players of its sources share the points for the extra metres (permanent sources belong to nobody the server knows, so none for those). What stands at the first look after a start pays nothing. The app doesn't show threads yet.
+
+| Key | Default | default.toml | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | false | – | Switch. |
+| `gap_m` | 150 | – | Farthest street distance between two sources (m). |
+| `min_sources` | 4 | – | Fewer are no thread. |
+| `age_factor` | 0.6 | – | Ageing factor in a thread of `full_m` or more (1 = normal). |
+| `full_m` | 1000 | – | Length for the full effect (m). |
+| `points_per_100m` | 10 | – | Points per 100 m of new record length, shared (0 = none). |
+
 #### `[reinforce]` (claims at the front)
 
 | Key | Default | default.toml | Meaning |

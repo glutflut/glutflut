@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use elements_shared::prelude::*;
 use elements_shared::rules::Rules;
 
+use crate::score::{Global, Scores};
 use crate::sim::{
     element_tick, setup_elements, GameRules, NodeById, PendingEdges, ELEMENT_TICK_EVERY,
 };
@@ -114,4 +115,29 @@ pub fn steps(w: &mut World, k: u64) {
     for _ in 0..k * ELEMENT_TICK_EVERY {
         w.run_system(id).unwrap();
     }
+}
+
+/// A player in the scores: their slot.
+pub fn player(s: &mut Scores, token: &str, f: Faction) -> u32 {
+    s.adopt(
+        token,
+        Global {
+            faction: f,
+            name: token.into(),
+            hidden: false,
+            recovery: None,
+            xp_prev: 0.0,
+            day_xp: Default::default(),
+            xp_day: 0,
+            xp_since: 0.0,
+            collect: false,
+            finds: Vec::new(),
+            claims: 0,
+            badges: Vec::new(),
+            regions: Vec::new(),
+            presence: Vec::new(),
+            streak: Default::default(),
+            home: None,
+        },
+    )
 }

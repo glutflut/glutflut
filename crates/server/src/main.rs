@@ -68,6 +68,7 @@ mod sim;
 mod slices;
 #[cfg(test)]
 mod testkit;
+mod thread;
 mod tide;
 mod tiles;
 mod weather;
@@ -627,6 +628,7 @@ pub fn build(p: Prepared) -> App {
     app.init_resource::<carry::Carry>();
     app.insert_resource(sim::GameRules(rules));
     app.init_resource::<area::Blocks>();
+    app.init_resource::<thread::Threads>();
     app.init_resource::<marble::Claims>();
     app.insert_resource(p.campaign);
 
@@ -658,7 +660,7 @@ pub fn build(p: Prepared) -> App {
                 web::nodes_tick.run_if(resource_exists::<sim::ElementSim>),
                 analytics::flush_system,
                 score::tick.run_if(resource_exists::<sim::ElementSim>),
-                siege::tick.run_if(resource_exists::<sim::ElementSim>),
+                (siege::tick, thread::tick).run_if(resource_exists::<sim::ElementSim>),
                 web::challenge_tick.run_if(resource_exists::<challenge::Challenges>),
                 web::campaign_tick,
                 web::tide_tick,

@@ -92,6 +92,7 @@ pub fn expire_sources(
     time: Res<Time>,
     rules: Res<GameRules>,
     blocks: Option<Res<crate::area::Blocks>>,
+    threads: Option<Res<crate::thread::Threads>>,
     live: Option<Res<crate::live_rain::LiveRain>>,
     sun: Option<Res<crate::live_rain::LiveSun>>,
     tide: Option<Res<crate::tide::LiveTide>>,
@@ -113,6 +114,11 @@ pub fn expire_sources(
         let slow = match (idx, blocks.as_deref()) {
             (Some(i), Some(b)) => b.slow_at(i.0),
             _ => 1.0,
+        };
+        // In a thread along the streets (`thread.rs`).
+        let slow = match (idx, threads.as_deref()) {
+            (Some(i), Some(t)) => slow * t.slow_at(i.0),
+            _ => slow,
         };
         // Inside a ring of the other side's players (`siege.rs`).
         let slow = slow * siege_factor(rules, &src);
@@ -366,7 +372,8 @@ pub fn setup_elements(
     };
     let field = Field::new(n, &costs, &affinity, &rules.0.field);
     let metres = elements_shared::scoring::node_metres(n, &costs);
-    let streets = rules.0.supply.enabled.then(|| Streets::new(n, &costs));
+    let streets =
+        (rules.0.supply.enabled || rules.0.thread.enabled).then(|| Streets::new(n, &costs));
     let tunnel = &rules.0.tunnel;
     let (peaks, sinks) = if tunnel.chance > 0.0 {
         let h: Vec<f32> = elev.iter().map(|&e| e as f32).collect();
