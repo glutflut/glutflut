@@ -41,7 +41,7 @@ impl Default for Thread {
             min_sources: 4,
             age_factor: 0.6,
             full_m: 1000.0,
-            points: 100.0,
+            points: 200.0,
             usual_m: [1000.0, 600.0],
         }
     }
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(t.speed(0.0), 1.0);
         assert!((t.speed(500.0) - 0.8).abs() < 1e-6);
         assert!((t.speed(5000.0) - 0.6).abs() < 1e-6);
-        assert_eq!(t.points(800.0, 500.0, 600.0), 50.0);
+        assert_eq!(t.points(800.0, 500.0, 600.0), 100.0);
         assert_eq!(t.points(400.0, 500.0, 600.0), 0.0);
     }
 }

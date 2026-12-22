@@ -536,7 +536,7 @@ A side's sources that follow each other along the streets, at most `gap_m` apart
 | `min_sources` | 4 | – | Fewer are no thread. |
 | `age_factor` | 0.6 | – | Ageing factor in a thread of `full_m` or more (1 = normal). |
 | `full_m` | 1000 | – | Length for the full effect (m). |
-| `points` | 100 | – | Points of a day in which a side's longest thread gets as long as its usual one (longer: in proportion), shared by the players of its sources; each new metre pays once (0 = none). |
+| `points` | 200 | – | Points of a day in which a side's longest thread gets as long as its usual one (longer: in proportion), shared by the players of its sources; each new metre pays once (0 = none). |
 | `usual_m` | [1000, 600] | m | Usual longest thread of a day, fire and water, until the region has 3 days of its own (then their mean over 14 days, `game.thread_day`). |
 
 #### `[reinforce]` (claims at the front)
