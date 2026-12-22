@@ -10,7 +10,7 @@ import { figure, mediaFor } from "./media";
 
 type Msg<K extends ServerMsg["t"]> = Extract<ServerMsg, { t: K }>;
 
-export function setupProgress(net: Net, sound: Sound, faction: () => Faction | null, onRadius: () => void) {
+export function setupProgress(net: Net, sound: Sound, faction: () => Faction | null, onRadius: () => void, tickets: () => string[]) {
   let mine: Mine | null = null;
   let lastLevel = 0;
   let lastStreak: Mine["streak"] = null;
@@ -113,7 +113,7 @@ export function setupProgress(net: Net, sound: Sound, faction: () => Faction | n
         });
         b.classList.toggle("armed", ab[n].armed);
         b.setAttribute("aria-pressed", String(ab[n].armed));
-        b.onclick = () => net.send({ t: "ability", name: n });
+        b.onclick = () => net.send({ t: "ability", name: n, ...(n === "boost" ? { tickets: tickets() } : {}) });
         return b;
       }),
     );

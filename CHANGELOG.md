@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Rule `[keep] boost` (off): Verstärken also gives a teammate's permanent source
+  back a share of its strength, once a day per source; the owner still has to come.
 - Share a picture (below the ranking): the city embroidered, with the own points,
   the top 10 or neither, through the phone's share menu or saved as a file.
   `GET /api/share.jpg` draws the city, the phone the rest.

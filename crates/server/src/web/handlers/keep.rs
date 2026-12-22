@@ -226,6 +226,7 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         points: 0.0,
         emblem,
         link: None,
+        boosted: 0.0,
     });
     game.keeps.add_slot(player, h2);
     // Link keys it comes with (one, a second by chance and level).

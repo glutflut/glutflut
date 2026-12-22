@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use elements_shared::prelude::*;
 
+use crate::sim::SourceKind;
 use crate::web::{send, send_challenge, ServerMsg};
 
 use super::{Ctx, Game};
@@ -39,7 +40,7 @@ impl Abilities {
     }
 }
 
-pub(super) fn ability(game: &mut Game, c: &Ctx, conn: u64, name: &str) {
+pub(super) fn ability(game: &mut Game, c: &Ctx, conn: u64, name: &str, tickets: &[String]) {
     let (now, region, rules) = (c.now, c.region, c.rules);
     let Some((e, out)) = game.clients.0.get(&conn) else {
         return;
@@ -96,24 +97,57 @@ pub(super) fn ability(game: &mut Game, c: &Ctx, conn: u64, name: &str) {
             }
         }
         _ => {
-            // Verstärken: the nearest teammate source within reach.
+            // Verstärken: the nearest teammate source within reach, with
+            // `[keep] boost` permanent ones too.
+            let k = &rules.keep;
+            let mine: Vec<_> = tickets
+                .iter()
+                .filter_map(|t| crate::keep::hashes(t).map(|h| h.0))
+                .collect();
+            let keeps: std::collections::HashMap<i64, Entity> = game
+                .keep_info
+                .iter()
+                .filter(|(_, i)| {
+                    k.boost > 0.0
+                        && now - i.boosted >= f64::from(k.boost_every_s)
+                        && !mine.contains(&i.ticket)
+                })
+                .filter_map(|(e, _)| Some((game.sources.get(e).ok()?.0.id, e)))
+                .collect();
             let here = Vec2::new(pos.0.x, pos.0.z);
             let best = game
                 .sources
                 .iter_mut()
-                .filter(|(_, s)| {
-                    s.faction == faction && s.life.is_some() && s.by.is_some_and(|b| b != slot)
+                .filter(|(g, s)| {
+                    s.faction == faction
+                        && s.life.is_some()
+                        && if s.kind == SourceKind::Keep {
+                            keeps.contains_key(&g.id) && k.boosted_age(s.age).is_some()
+                        } else {
+                            s.by.is_some_and(|b| b != slot)
+                        }
                 })
                 .map(|(g, s)| {
                     let w = project_enu(g.lat, g.lon, region.centroid_lat, region.centroid_lon);
-                    (Vec2::new(w.x, w.z).distance(here), s)
+                    (Vec2::new(w.x, w.z).distance(here), g.id, s)
                 })
-                .filter(|(d, _)| *d <= rules.claim_radius_m)
+                .filter(|(d, ..)| *d <= rules.claim_radius_m)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             match best {
-                Some((_, mut s)) => {
-                    s.age = 0.0;
+                Some((_, id, mut s)) => {
+                    s.age = if s.kind == SourceKind::Keep {
+                        k.boosted_age(s.age).unwrap_or(s.age)
+                    } else {
+                        0.0
+                    };
                     let owner = s.by;
+                    // Nobody knows a permanent source's owner: points for it.
+                    let keep = keeps.get(&id).filter(|_| s.kind == SourceKind::Keep);
+                    if let Some((_, mut i)) = keep.and_then(|&e| game.keep_info.get_mut(e).ok()) {
+                        i.boosted = now;
+                        i.points += k.boost_points;
+                        game.keeps.dirty = true;
+                    }
                     ab.use_up(i, now, p);
                     game.scores
                         .add_xp(slot, elements_shared::progression::Goal::Boost);

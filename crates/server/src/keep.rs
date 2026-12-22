@@ -57,6 +57,8 @@ pub struct KeepInfo {
     pub emblem: i64,
     /// Linked partner's ticket hash (`[keep] link`).
     pub link: Option<Hash>,
+    /// Last boost by a teammate (unix s; memory only).
+    pub boosted: f64,
 }
 
 fn hash(prefix: &str, ticket: &str) -> Hash {
@@ -698,6 +700,7 @@ pub fn restore(
                 points: r.points,
                 emblem: r.emblem,
                 link: r.link,
+                boosted: 0.0,
             },
         ));
     }

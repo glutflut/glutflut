@@ -937,10 +937,14 @@ pub enum ClientMsg {
     /// Liveness check; answered with `pong` right here (phones drop sockets
     /// silently while asleep).
     Ping,
-    /// Use an ability (reach, nourish, boost, double).
+    /// Use an ability (reach, nourish, boost, double). `tickets` with boost:
+    /// the own permanent sources, to leave them out.
     Ability {
         #[ts(as = "AbilityName")]
         name: String,
+        #[serde(default)]
+        #[ts(optional, as = "Option<Vec<String>>")]
+        tickets: Vec<String>,
     },
     /// Redeem a recovery code on this device.
     Recover {

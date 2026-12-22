@@ -862,6 +862,8 @@ export function setupPerm(
     },
     /** The nodes of this device's permanent sources here. */
     nodes,
+    /** Their tickets (Verstärken leaves them out). */
+    tickets: () => mine.map((m) => m.ticket),
     links,
     /** For the junction card of an own source: where its link goes, and link / unlink. */
     linkControl(node: number, leave: () => void): HTMLElement | null {

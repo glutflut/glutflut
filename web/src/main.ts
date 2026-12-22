@@ -343,7 +343,7 @@ async function main() {
   });
   const inset = setupInset(gameView);
   const beams = setupBeam(map, gameView);
-  const progress = setupProgress(net, sound, () => faction, () => player.drawRange());
+  const progress = setupProgress(net, sound, () => faction, () => player.drawRange(), () => perm.tickets());
   const rate = setupRate({ net, nodePos, me: () => player.me() });
   const claim = setupClaim({
     net,

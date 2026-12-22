@@ -131,6 +131,7 @@ pub enum FromWeb {
     Ability {
         conn: u64,
         name: String,
+        tickets: Vec<String>,
     },
     /// A recovery code moved a player to `token` (after `Rekey`).
     Recovered {
@@ -1635,7 +1636,14 @@ async fn handle_socket(
             ClientMsg::Forget => FromWeb::Forget { conn },
             ClientMsg::Profile { age, local } => FromWeb::Profile { conn, age, local },
             ClientMsg::Code => FromWeb::Code { conn },
-            ClientMsg::Ability { name } => FromWeb::Ability { conn, name },
+            ClientMsg::Ability { name, mut tickets } => {
+                tickets.truncate(32);
+                FromWeb::Ability {
+                    conn,
+                    name,
+                    tickets,
+                }
+            }
             ClientMsg::Recover { code } => {
                 // In the database: the player may come from any region.
                 let allowed =

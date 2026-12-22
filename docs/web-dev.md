@@ -30,6 +30,7 @@ cd web
 node e2e/shot.mjs "http://127.0.0.1:5173/?sim&at=47.66038,9.17639" shot.png   # screenshot + console
 node e2e/claim.mjs http://127.0.0.1:5173 claim.png                             # two players, claims
 node e2e/share.mjs http://127.0.0.1:5173 shots/                                 # share sheet, each kind of picture
+node e2e/boost.mjs                                                            # Verstärken for a permanent source (server settings in the file)
 node e2e/pages.mjs http://127.0.0.1:5173 shots/                                 # help and legal pages over the game
 ```
 

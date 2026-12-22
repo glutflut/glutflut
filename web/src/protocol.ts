@@ -91,7 +91,7 @@ export type ClientMsg = { "t": "hello", token: string | null, bot?: boolean, til
   | { "t": "profile", age?: Age | null, local?: boolean | null, }
   | { "t": "code" }
   | { "t": "ping" }
-  | { "t": "ability", name: AbilityName, }
+  | { "t": "ability", name: AbilityName, tickets?: Array<string>, }
   | { "t": "recover", code: string, }
   | { "t": "side", faction: Faction, }
   | { "t": "take" }

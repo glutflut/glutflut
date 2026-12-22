@@ -148,7 +148,11 @@ pub fn inbox(
             FromWeb::Keep { conn, node, ticket } => keep::keep(g, &c, conn, node, ticket),
             FromWeb::Redeem { conn, ticket } => keep::redeem(g, &c, conn, &ticket),
             FromWeb::Release { conn, tickets } => keep::release(g, &c, conn, &tickets),
-            FromWeb::Ability { conn, name } => ability::ability(g, &c, conn, &name),
+            FromWeb::Ability {
+                conn,
+                name,
+                tickets,
+            } => ability::ability(g, &c, conn, &name, &tickets),
             FromWeb::Presence {
                 conn,
                 code,

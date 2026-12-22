@@ -213,6 +213,13 @@ pub struct Keep {
     pub floor: f32,
     pub fade_s: f32,
     pub hit: f32,
+    /// Verstärken (the ability) also for a teammate's permanent source: gives
+    /// back this share of the full strength (0 = not for permanent ones), once
+    /// per source every `boost_every_s`; `boost_points` go to the source. The
+    /// owner's days until `expire_s` run on.
+    pub boost: f32,
+    pub boost_every_s: f32,
+    pub boost_points: f32,
     /// Persistence points per hour standing (paid out via a bearer ticket).
     pub points_per_h: f32,
     /// Gone after this long without a top-up (lost tickets, players who
@@ -283,6 +290,9 @@ impl Default for Keep {
             floor: 0.2,
             fade_s: 3600.0,
             hit: 0.1,
+            boost: 0.0,
+            boost_every_s: 86_400.0,
+            boost_points: 10.0,
             points_per_h: 10.0,
             expire_s: 3.0 * 86_400.0,
             link: false,
@@ -315,6 +325,38 @@ impl Keep {
     pub fn strength(&self, age: f32, wear: f32) -> f32 {
         let k = (age / self.fade_s.max(1.0)).min(1.0);
         (self.strength - (self.strength - self.floor) * k - wear).max(0.0)
+    }
+
+    /// The age after a teammate's boost at `age`; `None` if it is off or the
+    /// source too fresh to gain at least half of it.
+    pub fn boosted_age(&self, age: f32) -> Option<f32> {
+        let back = self.boost * self.strength / (self.strength - self.floor).max(1e-3);
+        let at = (age / self.fade_s.max(1.0)).min(1.0);
+        (self.boost > 0.0 && at >= back / 2.0).then(|| (at - back).max(0.0) * self.fade_s)
+    }
+}
+
+#[cfg(test)]
+mod keep_boost {
+    use super::Keep;
+
+    #[test]
+    fn a_boost_gives_back_a_share_of_the_strength() {
+        let mut k = Keep {
+            floor: 0.3,
+            fade_s: 86_400.0,
+            ..Default::default()
+        };
+        assert_eq!(k.boosted_age(1e6), None, "off by default");
+        k.boost = 0.25;
+        let gain = |age: f32| k.strength(k.boosted_age(age).unwrap(), 0.0) - k.strength(age, 0.0);
+        assert!((gain(60_000.0) - 0.2).abs() < 1e-3);
+        assert!(
+            (gain(250_000.0) - 0.2).abs() < 1e-3,
+            "also long after the fade"
+        );
+        assert_eq!(k.boosted_age(3_600.0), None, "fresh");
+        assert_eq!(k.boosted_age(20_000.0), Some(0.0), "never more than full");
     }
 }
 
