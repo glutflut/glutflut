@@ -971,6 +971,8 @@ async function main() {
     remember = true;
     void regionPicker(tokenInput.value.trim());
     void showAccess(tokenInput.value.trim());
+    // Just let in: from the demo to the players (before the reload below reads it).
+    if (tokenInput.value.trim() && !loadKey(KEYS.dashboardData)) $<HTMLSelectElement>("data").value = "real";
   });
   $("token-clear").addEventListener("click", () => {
     if (!tokenInput.value.trim() && login?.logout) return void location.assign(login.logout);
@@ -980,14 +982,15 @@ async function main() {
     void showAccess("");
     $<HTMLSelectElement>("data").value = "demo";
     $("data").dispatchEvent(new Event("change", { bubbles: true }));
+    // Nobody chose that: the next login opens on the players again.
+    saveKey(KEYS.dashboardData, "");
   });
-  // Opens on the public demo day unless this browser chose another source
-  // before (a remembered or autofilled token alone doesn't switch it).
+  // Opens on the real players unless this browser chose another source before.
   const chosen = loadKey(KEYS.dashboardData);
   const dataSel = $<HTMLSelectElement>("data");
   // Without a token or login only the demo can load: start there.
   const known = chosen && [...dataSel.options].some((o) => o.value === chosen);
-  dataSel.value = known && authed(tokenInput.value.trim()) ? chosen! : "demo";
+  dataSel.value = known && authed(tokenInput.value.trim()) ? chosen! : authed(tokenInput.value.trim()) ? "real" : "demo";
   dataSel.addEventListener("change", () => {
     saveKey(KEYS.dashboardData, dataSel.value);
   });

@@ -14,15 +14,15 @@ import { $, plus, toast } from "./page";
 import { onYield, whenFree } from "./cards";
 
 const TOO_FAST = t("too.fast");
-/** Ask after the third claim of a visit, then after every fifth. */
-const ASK_EVERY = 5;
+/** Ask after the second claim of a visit, then after every fourth. */
+const ASK_EVERY = 4;
 /** Asked cards at least this far apart; doubles after each one closed unanswered. */
-const ASK_MIN_MS = 15 * 60_000;
+const ASK_MIN_MS = 10 * 60_000;
 /** Not again near a place asked about (or rated) within the hour. */
 const ASK_GAP_M = 150;
 const ASK_GAP_MS = 60 * 60_000;
 /** At most this many cards per visit (ratings pay points up to 5 a day). */
-const ASK_MAX = 4;
+const ASK_MAX = 6;
 /** The card comes after the claim's own show, and goes away on its own. */
 const ASK_DELAY_MS = 1500;
 const ASK_SHOW_MS = 15_000;
@@ -41,7 +41,7 @@ export function setupRate(d: { net: Net; nodePos: Map<number, [number, number]>;
   let questions: Question[] = [];
   /** City questions answered this visit. */
   const answered = new Set<number>();
-  let claims = ASK_EVERY - 3;
+  let claims = ASK_EVERY - 2;
   let asks = 0;
   let lastAsk = 0;
   let askGap = ASK_MIN_MS;

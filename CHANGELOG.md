@@ -8,6 +8,10 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- "Wie ist es hier?" asks a little more often: after the second claim of a visit,
+  then every fourth, at least 10 minutes apart, up to six times.
+- The dashboard opens on the real players once logged in; without access it
+  still shows the demo day.
 - The mood map shows named places instead of 170 m cells, from three different
   people on, and the player picks the period: last day, 7 days, 4 weeks, all.
   It reads the dashboard's ratings; the daily counters per cell are gone.
