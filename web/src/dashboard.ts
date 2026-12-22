@@ -38,6 +38,8 @@ interface Summary {
   experiment: { active: boolean; slots: number; nearby: number; reached: number; reached_nearby: number }[];
   crowd?: { exposed: boolean; slots: number; inside: number; left: number; nearby: number; entered: number }[];
   zones: { id: string; name: string; lat: number; lon: number; focus?: boolean; radius_m?: number }[];
+  /** Centres of areas with ratings from places with too few, by id. */
+  areas?: Record<string, [number, number]>;
   flows: [string, string, number][];
   /** day, players who count, newcomers who left before counting, flagged (implausible tracks), new identities, of those claimed within five minutes */
   daily: [string, number, number, number, number?, number?][];
@@ -999,7 +1001,15 @@ async function main() {
   const zoneOf = (id: string) => s?.zones.find((z) => z.id === id);
   const placePos = (id: string): [number, number] | undefined => {
     const z = zoneOf(id);
-    return z && [z.lon, z.lat];
+    return z ? [z.lon, z.lat] : s?.areas?.[id];
+  };
+  // An area is named after the zone nearest to its centre.
+  const placeName = (id: string) => {
+    const a = s?.areas?.[id];
+    if (!s || !a) return zoneOf(id)?.name ?? id;
+    const d = (z: { lon: number; lat: number }) => Math.hypot((z.lon - a[0]) * Math.cos((a[1] * Math.PI) / 180), z.lat - a[1]);
+    const z = s.zones.reduce<Summary["zones"][number] | undefined>((b, z) => (b && d(b) <= d(z) ? b : z), undefined);
+    return z ? t("mood.around", { name: z.name }) : id;
   };
   const map = new maplibregl.Map({ container: "map", style: await basemapStyle("grayscale"), bounds: meta.region.bounds, fitBoundsOptions: { padding: 10 },
     transformRequest: (url) => (url.includes("/api/ops/layers/") ? { url, headers: authHeaders(tokenInput.value.trim()) } : { url }) });
@@ -1540,7 +1550,7 @@ async function main() {
     for (const [id, c, n] of rows) {
       let p = out.get(id);
       if (!p) {
-        p = { id, name: zoneOf(id)?.name ?? id, total: 0, by: new Map() };
+        p = { id, name: placeName(id), total: 0, by: new Map() };
         out.set(id, p);
       }
       p.total += n;
@@ -1627,7 +1637,7 @@ async function main() {
   function drawPlaces() {
     const label = catLabel(cat);
     $("places-title").textContent = t("dash.places.title", { cat: label });
-    $("places-caption").textContent = t("dash.places.caption", { cat: label, min: MIN_RATINGS_LIST });
+    $("places-caption").textContent = t("dash.places.caption", { cat: label, min: MIN_RATINGS_LIST }) + oldNote(s?.perception_old);
     const top = [...placesDay.values()]
       .filter((p) => p.total >= MIN_RATINGS_LIST && (p.by.get(cat) ?? 0) > 0)
       .map((p) => ({ p, share: (p.by.get(cat) ?? 0) / p.total }))

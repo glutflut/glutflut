@@ -250,6 +250,7 @@ export const es: Dict = {
   "nav.mood": "Ambiente",
   "mood.none": "Aún no hay ambiente: un lugar aparece cuando al menos {k} personas distintas dijeron en una semana cómo se siente.",
   "mood.day": "Así se sentía: {day}",
+  "mood.around": "Alrededor de {name}",
   "mood.title": "Así se siente aquí",
   "mood.span.1": "Último día",
   "mood.span.7": "7 días",

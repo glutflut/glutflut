@@ -11,6 +11,8 @@ All notable changes to Glut & Flut. Versions follow
 - The mood map shows named places instead of 170 m cells, from three different
   people on, and the player picks the period: last day, 7 days, 4 weeks, all.
   It reads the dashboard's ratings; the daily counters per cell are gone.
+- Ratings of places with fewer than three people in a week count together for the
+  area around them (H3 cell, about 2.5 km), on the mood map and the dashboard.
 - Posts during a chapter pick their Fire, Water or tie text by who is ahead;
   the editor shows those tabs only where they apply.
 - Rule `[junction]` (on in `rules/default.toml`): only real junctions can be claimed, where at least

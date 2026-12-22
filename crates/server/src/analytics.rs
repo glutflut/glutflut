@@ -1183,7 +1183,11 @@ impl Spot {
             Spot::Edge(e) => format!("e{e}"),
             Spot::Hex(r, c) => format!("h{r}:{c}"),
             Spot::Place(z) => format!("p{z}"),
-            Spot::Rate(z) => format!("r{z}"),
+            // One hash per area, whatever the place in it: persons count once there.
+            Spot::Rate(z) => match area_part(z) {
+                Some((cell, _)) => format!("a{cell:x}"),
+                None => format!("r{z}"),
+            },
             Spot::Players => "n".into(),
         }
     }
@@ -1281,6 +1285,31 @@ fn monday(day: i64) -> i64 {
 /// Ratings of a zone are kept from this many different persons on.
 pub const MIN_RATERS: usize = 3;
 
+/// Ratings that don't reach [`MIN_RATERS`] at their place in a week, and those
+/// near no place, count together for the H3 cell of this size around them
+/// (about 2.5 km across), in the same week and from the same number on.
+pub const AREA_RES: h3o::Resolution = h3o::Resolution::Seven;
+/// `analytics.rating.place` of such an area: this and the cell in hex.
+pub const AREA: &str = "area:";
+
+/// Name of a rating's bucket inside an area: `@<cell>|<place>`, the place
+/// empty near none. Zone ids never start with `@`.
+fn in_area(cell: u64, place: &str) -> String {
+    format!("@{cell:x}|{place}")
+}
+
+/// Cell of a stored area (`analytics.rating.place`).
+pub fn area_cell(place: &str) -> Option<h3o::CellIndex> {
+    let cell = u64::from_str_radix(place.strip_prefix(AREA)?, 16).ok()?;
+    h3o::CellIndex::try_from(cell).ok()
+}
+
+/// Cell and place of [`in_area`].
+fn area_part(name: &str) -> Option<(u64, &str)> {
+    let (cell, place) = name.strip_prefix('@')?.split_once('|')?;
+    Some((u64::from_str_radix(cell, 16).ok()?, place))
+}
+
 /// Who rated a place in a span: person -> in how many hours they chose each
 /// of [`crate::web::CATEGORIES`] (in an hour: 0 or 1).
 type Raters = HashMap<u64, Picks>;
@@ -1344,6 +1373,9 @@ pub struct Aggregator {
     rate_weeks: HashMap<(String, i64, bool), Raters>,
     /// The same for closed days and those open at a stop.
     rate_days: HashMap<(String, i64, bool), Raters>,
+    /// Beside the two above, by [`in_area`] and day: what counts for the area
+    /// if the place gets no row of its own (which takes it out here).
+    rate_areas: HashMap<(String, i64, bool), Raters>,
     /// Answers to the city's questions: (UTC day, category, synthetic) -> count to add.
     moods: HashMap<(i64, &'static str, bool), i32>,
     /// (UTC day, pseudonym, question id) already counted in `#q<id>`.
@@ -1421,6 +1453,7 @@ impl Aggregator {
             rates: HashMap::new(),
             rate_weeks: HashMap::new(),
             rate_days: HashMap::new(),
+            rate_areas: HashMap::new(),
             moods: HashMap::new(),
             answered: HashSet::new(),
             zones,
@@ -1580,12 +1613,13 @@ impl Aggregator {
     }
 
     /// Number of day and week buckets.
-    fn pooled(&self) -> [usize; 4] {
+    fn pooled(&self) -> [usize; 5] {
         [
             self.days.len(),
             self.weeks.len(),
             self.rate_days.len(),
             self.rate_weeks.len(),
+            self.rate_areas.len(),
         ]
     }
 
@@ -1627,12 +1661,16 @@ impl Aggregator {
         }
         let mut rates = RateDays::new();
         for ((place, at, _, synthetic), r) in &self.rates {
-            let spot = Spot::Rate(place.clone());
-            let day = rates
-                .entry((place.clone(), self.day0(*at as f64), *synthetic))
-                .or_default();
-            for (&p, &m) in r {
-                add_picks(day.entry(hashed(&self.week_of, p, &spot)).or_default(), &m);
+            let at = self.day0(*at as f64);
+            for name in [self.own_bucket(place), self.area_bucket(place)]
+                .into_iter()
+                .flatten()
+            {
+                let spot = Spot::Rate(name.clone());
+                let day = rates.entry((name, at, *synthetic)).or_default();
+                for (&p, &m) in r {
+                    add_picks(day.entry(hashed(&self.week_of, p, &spot)).or_default(), &m);
+                }
             }
         }
         (days, rates)
@@ -1646,6 +1684,7 @@ impl Aggregator {
         let rates = [
             (&self.rate_weeks, false),
             (&self.rate_days, true),
+            (&self.rate_areas, true),
             (&open_rates, true),
         ];
         let mut saved: Vec<SavedWeek> = Vec::new();
@@ -1764,7 +1803,9 @@ impl Aggregator {
                 continue;
             }
             if let Spot::Rate(place) = w.spot {
-                let into = if w.day {
+                let into = if area_part(&place).is_some() {
+                    &mut self.rate_areas
+                } else if w.day {
                     &mut self.rate_days
                 } else {
                     &mut self.rate_weeks
@@ -1897,7 +1938,10 @@ impl Aggregator {
         }
         // One place only, also where places overlap: else one minus the other
         // would give the rest.
-        let place = self.zone(at).map(|i| self.zones[i].0.clone());
+        let place = match self.zone(at) {
+            Some(i) => Some(self.zones[i].0.clone()),
+            None => self.area_at(at).map(|cell| in_area(cell, "")),
+        };
         let bit = crate::web::CATEGORIES.iter().position(|c| *c == category);
         self.unsaved = true;
         if let (Some(id), Some(bit)) = (place, bit) {
@@ -1908,6 +1952,28 @@ impl Aggregator {
                 .entry(pseudo)
                 .or_default()[bit] = 1;
         }
+    }
+
+    /// H3 cell ([`AREA_RES`]) at a point (ENU).
+    fn area_at(&self, p: Vec2) -> Option<u64> {
+        let (lat0, lon0) = self.hex_origin?;
+        let (lat, lon) = elements_shared::geo::unproject_enu(Vec3::new(p.x, 0.0, p.y), lat0, lon0);
+        let ll = h3o::LatLng::new(lat, lon).ok()?;
+        Some(u64::from(ll.to_cell(AREA_RES)))
+    }
+
+    /// The place's own bucket of leftovers; none for ratings near no place.
+    fn own_bucket(&self, place: &str) -> Option<String> {
+        area_part(place).is_none().then(|| place.to_string())
+    }
+
+    /// The bucket of a place's (or of placeless) ratings in their area.
+    fn area_bucket(&self, place: &str) -> Option<String> {
+        if area_part(place).is_some() {
+            return Some(place.to_string());
+        }
+        let z = self.zones.iter().find(|z| z.0 == place)?;
+        Some(in_area(self.area_at(z.1)?, place))
     }
 
     /// Start (unix s) of the local day of `now`.
@@ -1953,7 +2019,10 @@ impl Aggregator {
             for ((spot, _, _), b) in self.weeks.iter_mut().chain(&mut self.days) {
                 b.persons.remove(&spot_hash(w, spot));
             }
-            for ((place, _, _), r) in self.rate_weeks.iter_mut().chain(&mut self.rate_days) {
+            for ((place, _, _), r) in (self.rate_weeks.iter_mut())
+                .chain(&mut self.rate_days)
+                .chain(&mut self.rate_areas)
+            {
                 r.remove(&spot_hash(w, &Spot::Rate(place.clone())));
             }
             for e in self.earlier.values_mut() {
@@ -2365,7 +2434,8 @@ impl Aggregator {
                 if *sp != span || !(over || all) {
                     return true;
                 }
-                if over && span == 3600 && r.len() >= MIN_RATERS {
+                let named = area_part(place).is_none();
+                if over && span == 3600 && named && r.len() >= MIN_RATERS {
                     rows.push(rating_row(place, *start, span, *synthetic, r));
                 } else {
                     on.push((place.clone(), *start, *synthetic, std::mem::take(r)));
@@ -2383,6 +2453,16 @@ impl Aggregator {
                     }
                     continue;
                 }
+                if let Some(name) = self.area_bucket(&place) {
+                    let spot = Spot::Rate(name.clone());
+                    let day = self.rate_areas.entry((name, at, synthetic)).or_default();
+                    for (&p, m) in &r {
+                        add_picks(day.entry(hashed(&self.week_of, p, &spot)).or_default(), m);
+                    }
+                }
+                let Some(place) = self.own_bucket(&place) else {
+                    continue;
+                };
                 let spot = Spot::Rate(place.clone());
                 let day = self.rate_days.entry((place, at, synthetic)).or_default();
                 for (p, m) in r {
@@ -2390,6 +2470,8 @@ impl Aggregator {
                 }
             }
         }
+        // Places with a row of their own: (place, from, to, synthetic).
+        let mut own: Vec<(String, i64, i64, bool)> = Vec::new();
         let rate_weeks = &mut self.rate_weeks;
         self.rate_days.retain(|(place, day, synthetic), r| {
             if day_end(*day) as f64 > now {
@@ -2397,6 +2479,7 @@ impl Aggregator {
             }
             if r.len() >= MIN_RATERS {
                 rows.push(rating_row(place, *day, 86_400, *synthetic, r));
+                own.push((place.clone(), *day, *day, *synthetic));
                 return false;
             }
             let start = clock.day_start(monday(clock.day(*day as f64))) as i64;
@@ -2408,15 +2491,50 @@ impl Aggregator {
             }
             false
         });
+        let week_end = |start: i64| clock.day_start(clock.day(start as f64) + 7);
         self.rate_weeks.retain(|(place, start, synthetic), r| {
-            if clock.day_start(clock.day(*start as f64) + 7) > now {
+            if week_end(*start) > now {
                 return true;
             }
             if r.len() >= MIN_RATERS {
                 rows.push(rating_row(place, *start, WEEK_S, *synthetic, r));
+                own.push((
+                    place.clone(),
+                    *start,
+                    week_end(*start) as i64 - 1,
+                    *synthetic,
+                ));
             }
             false
         });
+        // What is left of a closed week, together for its area.
+        let mut areas: HashMap<(u64, i64, bool), Raters> = HashMap::new();
+        self.rate_areas.retain(|(name, day, synthetic), r| {
+            let Some((cell, place)) = area_part(name) else {
+                return false;
+            };
+            if own
+                .iter()
+                .any(|(p, from, to, s)| p == place && s == synthetic && (*from..=*to).contains(day))
+            {
+                return false;
+            }
+            let start = clock.day_start(monday(clock.day(*day as f64))) as i64;
+            if week_end(start) > now {
+                return true;
+            }
+            let area = areas.entry((cell, start, *synthetic)).or_default();
+            for (&p, m) in r.iter() {
+                add_picks(area.entry(p).or_default(), m);
+            }
+            false
+        });
+        for ((cell, start, synthetic), r) in areas {
+            if r.len() >= MIN_RATERS {
+                let place = format!("{AREA}{cell:x}");
+                rows.push(rating_row(&place, start, WEEK_S, synthetic, &r));
+            }
+        }
         let today = clock.day(now);
         self.week_of.retain(|_, (_, d)| *d >= today - 2);
         self.last_place.retain(|_, (t, _)| now - *t < 3600.0);
@@ -3230,6 +3348,89 @@ mod tests {
         let want = vec![("z".into(), 86_400, 3, vec![("voll", 5)])];
         assert_eq!(run(None), want);
         assert_eq!(run(Some(50_000.0)), want);
+    }
+
+    /// Three people at three places of one area: no place has enough, the area
+    /// has; over a stop, and one of them twice is still one.
+    #[test]
+    fn too_few_at_each_place_count_for_the_area() {
+        let zones = || {
+            vec![
+                ("x".into(), Vec2::ZERO, Some(50.0)),
+                ("y".into(), Vec2::new(200.0, 0.0), Some(50.0)),
+            ]
+        };
+        let new = || {
+            let (mut a, rx) = agg(3);
+            a = a.with_hexes(47.66, 9.17);
+            a.set_zones(zones());
+            (a, rx)
+        };
+        let rate = |a: &mut Aggregator, who: &str, x: f32, c, at: f64| {
+            let p = a.pseudonym(who, MON + at);
+            a.rate(Vec2::new(x, 0.0), c, p, true, MON + at);
+        };
+        let run = |third: &str| {
+            let (mut a, rx) = new();
+            rate(&mut a, "a", 0.0, "voll", 36_000.0);
+            rate(&mut a, "b", 200.0, "laut", 36_000.0);
+            a.flush(MON + 36_100.0, true);
+            assert!(ratings(&rx).is_empty());
+            let state = a.save_weeks().expect("saved");
+            let (mut b, rx) = new();
+            b.restore_weeks(&state);
+            // Near no place, the next day.
+            rate(&mut b, third, 120.0, "voll", 130_000.0);
+            b.flush(MON + 7.0 * 86_400.0, false);
+            assert!(b.save_weeks().is_none(), "nothing left behind");
+            ratings(&rx)
+        };
+        assert!(run("a").is_empty(), "two persons are not three");
+        let got = run("c");
+        assert_eq!(got.len(), 1);
+        assert!(got[0].0.starts_with(AREA), "{}", got[0].0);
+        assert_eq!(
+            (got[0].1, got[0].2, &got[0].3),
+            (WEEK_S, 3, &vec![("voll", 2), ("laut", 1)])
+        );
+    }
+
+    /// Nobody counts twice: a place with its own row stays out of the area.
+    #[test]
+    fn a_place_with_enough_is_not_in_its_area() {
+        let (mut a, rx) = agg(3);
+        a = a.with_hexes(47.66, 9.17);
+        a.set_zones(vec![
+            ("x".into(), Vec2::ZERO, Some(50.0)),
+            ("y".into(), Vec2::new(200.0, 0.0), Some(50.0)),
+        ]);
+        // Three at x on one day, three at x over the week, two at y.
+        for (day, who, x) in [
+            (0.0, "a", 0.0),
+            (0.1, "b", 0.0),
+            (0.2, "c", 0.0),
+            (1.0, "a", 0.0),
+            (2.0, "b", 0.0),
+            (3.0, "c", 0.0),
+            (3.0, "a", 200.0),
+            (4.0, "d", 200.0),
+        ] {
+            let at = MON + day * 86_400.0 + 36_000.0;
+            let p = a.pseudonym(who, at);
+            a.rate(Vec2::new(x, 0.0), "voll", p, true, at);
+            a.flush(at + 60.0, false);
+        }
+        a.flush(MON + 7.0 * 86_400.0, false);
+        let mut got = ratings(&rx);
+        got.sort_by_key(|r| r.1);
+        assert_eq!(
+            got,
+            vec![
+                ("x".into(), 86_400, 3, vec![("voll", 3)]),
+                ("x".into(), WEEK_S, 3, vec![("voll", 3)]),
+            ],
+            "y has two persons: no area either"
+        );
     }
 
     /// Saved by the version that counted each person once.

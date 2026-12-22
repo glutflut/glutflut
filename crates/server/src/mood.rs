@@ -3,7 +3,8 @@
 //! dashboard (`analytics.rating`: each from `MIN_RATERS` different persons on,
 //! pooled hour -> day -> week). Only shares in steps of 10 %: no counts, no
 //! hours, nothing of today. The last day, 7 and 28 days, and everything so
-//! far. Real players only, and never the answers from before V42 (they counted
+//! far. Where places had too few persons in a week, they count together for
+//! a hexagon around them (`area`). Real players only, and never the answers from before V42 (they counted
 //! answers, not persons); `?demo=1` shows the synthetic ones of the region's
 //! demo day instead (`elements-server demo`, as in the dashboard; for the
 //! pitch). Answers to the city's questions are the city's, not shown here.
@@ -18,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::AppState;
-use crate::analytics::{MIN_RATERS, ZONE_R_M};
+use crate::analytics::{area_cell, MIN_RATERS, ZONE_R_M};
 use crate::db::row_end;
 
 /// Periods in days; 0 = everything so far.
@@ -125,21 +126,39 @@ fn load(
         .collect()
     };
     t.commit()?;
-    let places: Vec<Value> = zones
-        .iter()
-        .enumerate()
-        .filter_map(|(i, z)| {
-            let spans: serde_json::Map<String, Value> = SPANS
-                .iter()
-                .zip(by.get(&z.id)?)
-                .filter(|(_, m)| !m.is_empty())
-                .map(|(d, m)| (d.to_string(), json!(shares(m))))
-                .collect();
-            (!spans.is_empty())
-                .then(|| json!({ "name": z.name, "ring": area(&zones, i), "spans": spans }))
-        })
-        .collect();
+    // Areas first: places lie on top of them.
+    let areas = by.iter().filter_map(|(id, m)| {
+        let cell = area_cell(id)?;
+        let mut ring: Vec<[f64; 2]> = cell.boundary().iter().map(|l| [l.lng(), l.lat()]).collect();
+        ring.push(*ring.first()?);
+        let ll = h3o::LatLng::from(cell);
+        let name = nearest(&zones, ll.lat(), ll.lng())?;
+        Some(json!({ "name": name, "area": true, "ring": ring, "spans": spans(m)? }))
+    });
+    let named = zones.iter().enumerate().filter_map(|(i, z)| {
+        Some(json!({ "name": z.name, "ring": circle(&zones, i), "spans": spans(by.get(&z.id)?)? }))
+    });
+    let places: Vec<Value> = areas.chain(named).collect();
     Ok(json!({ "day": day, "k": MIN_RATERS, "places": places }))
+}
+
+/// Shares per period with data; `None` without any.
+fn spans(by: &[BTreeMap<String, i64>; SPANS.len()]) -> Option<serde_json::Map<String, Value>> {
+    let spans: serde_json::Map<String, Value> = SPANS
+        .iter()
+        .zip(by)
+        .filter(|(_, m)| !m.is_empty())
+        .map(|(d, m)| (d.to_string(), json!(shares(m))))
+        .collect();
+    (!spans.is_empty()).then_some(spans)
+}
+
+/// Name of the zone nearest to a point.
+fn nearest(zones: &[Zone], lat: f64, lon: f64) -> Option<&str> {
+    let kx = lat.to_radians().cos();
+    let d = |z: &Zone| ((z.lon - lon) * kx).hypot(z.lat - lat);
+    let z = zones.iter().min_by(|a, b| d(a).total_cmp(&d(b)))?;
+    Some(&z.name)
 }
 
 /// Shares in steps of 10 %, those that round to 0 left out.
@@ -155,7 +174,7 @@ fn shares(m: &BTreeMap<String, i64>) -> BTreeMap<&str, i64> {
 /// circles don't overlap, between `R_MIN` and `R_MAX`. A sign for the place, not
 /// the reach of its ratings (up to its radius, for the nearest place). Closed
 /// ring, `[lon, lat]`.
-fn area(zones: &[Zone], i: usize) -> Vec<[f64; 2]> {
+fn circle(zones: &[Zone], i: usize) -> Vec<[f64; 2]> {
     const M: f64 = 111_320.0;
     let z = &zones[i];
     let kx = M * z.lat.to_radians().cos().max(0.01);
@@ -203,7 +222,7 @@ mod tests {
             zone("c", 0.1, 400.0),
         ];
         let r = |i: usize| {
-            let ring = area(&z, i);
+            let ring = circle(&z, i);
             assert_eq!(ring.first(), ring.last());
             let d: Vec<f64> = ring
                 .iter()

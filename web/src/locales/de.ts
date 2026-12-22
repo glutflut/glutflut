@@ -248,6 +248,7 @@ export const de = {
   "nav.mood": "Stimmung",
   "mood.none": "Noch keine Stimmung: Ein Ort erscheint, sobald mindestens {k} verschiedene Leute innerhalb einer Woche gesagt haben, wie es dort ist.",
   "mood.day": "So fühlte es sich an: {day}",
+  "mood.around": "Rund um {name}",
   "mood.title": "So fühlt es sich hier an",
   "mood.span.1": "Letzter Tag",
   "mood.span.7": "7 Tage",

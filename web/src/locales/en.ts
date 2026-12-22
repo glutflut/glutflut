@@ -249,6 +249,7 @@ export const en: Dict = {
   "nav.mood": "Mood",
   "mood.none": "No mood yet: a place shows once at least {k} different people said within a week how it is there.",
   "mood.day": "How it felt: {day}",
+  "mood.around": "Around {name}",
   "mood.title": "How it feels here",
   "mood.span.1": "Last day",
   "mood.span.7": "7 days",

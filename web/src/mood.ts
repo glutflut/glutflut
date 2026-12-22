@@ -1,5 +1,6 @@
 // The mood map (`/api/mood`): how places felt, from "Wie ist es hier?", per
-// named place; only from k different people on. The legend picks the period
+// named place; only from k different people on. Places with too few count
+// together for a hexagon around them, drawn paler and under the places. The legend picks the period
 // (last day to everything), at first the shortest that has something. A button
 // in the drawer shows the map, a tap on a place says the shares.
 // The colours lie under the streets, the signs on top; the legend names them.
@@ -9,7 +10,7 @@ import { t, type Key } from "./i18n";
 import { $, toast } from "./page";
 
 type Shares = Record<string, number>;
-type Mood = { day: string | null; k: number; places: { name: string; ring: [number, number][]; spans: Record<string, Shares> }[] };
+type Mood = { day: string | null; k: number; places: { name: string; area?: boolean; ring: [number, number][]; spans: Record<string, Shares> }[] };
 /** Periods in days; 0 = everything so far. */
 const SPANS = ["1", "7", "28", "0"] as const;
 type Span = (typeof SPANS)[number];
@@ -62,7 +63,7 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       signImage(c);
       return {
         type: "Feature",
-        properties: { name: p.name, color: LOOK[c]?.[0] ?? "#adb5bd", sign: LOOK[c] ? `mood-${c}` : "" },
+        properties: { i: m.places.indexOf(p), area: !!p.area, color: LOOK[c]?.[0] ?? "#adb5bd", sign: LOOK[c] ? `mood-${c}` : "" },
         geometry: { type: "Polygon", coordinates: [p.ring] },
       };
     });
@@ -72,7 +73,7 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
     map.addSource("mood", { type: "geojson", data });
     // Under everything of the game: who holds what stays readable.
     const under = map.getLayer("overview") ? "overview" : undefined;
-    map.addLayer({ id: "mood", type: "fill", source: "mood", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.35 } }, under);
+    map.addLayer({ id: "mood", type: "fill", source: "mood", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "area"], 0.12, 0.35] } }, under);
     map.addLayer({ id: "mood-line", type: "line", source: "mood", paint: { "line-color": ["get", "color"], "line-width": 1.5 } }, under);
     map.addLayer({
       id: "mood-sign",
@@ -81,9 +82,12 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       layout: { "icon-image": ["get", "sign"], "icon-allow-overlap": true },
     });
     map.on("click", "mood", (e) => {
-      const name = e.features?.[0]?.properties?.name as string | undefined;
-      const shares = mood?.places.find((p) => p.name === name)?.spans[span];
+      // The place before the area around it.
+      const f = e.features?.find((f) => !f.properties.area) ?? e.features?.[0];
+      const place = mood?.places[f?.properties.i as number];
+      const shares = place?.spans[span];
       if (!shares) return;
+      const name = place.area ? t("mood.around", { name: place.name }) : place.name;
       const text = Object.entries(shares)
         .sort((a, b) => b[1] - a[1])
         .map(([c, p]) => `${LOOK[c]?.[1] ?? ""} ${label(c)} ${p} %`.trim())
