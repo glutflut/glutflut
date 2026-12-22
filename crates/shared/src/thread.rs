@@ -24,9 +24,13 @@ pub struct Thread {
     /// at 0 m evenly down to it.
     pub age_factor: f32,
     pub full_m: f32,
-    /// Points per 100 m by which a side's longest thread beats its longest of
-    /// the day so far, shared by the players of its sources (0 = none).
-    pub points_per_100m: f32,
+    /// Points of a day in which a side's longest thread gets as long as its
+    /// usual one, longer ones in proportion; each new metre pays once, shared
+    /// by the players of its sources (0 = none).
+    pub points: f32,
+    /// Usual longest thread of a day (m), fire and water: measured per side,
+    /// as hills and old towns favour one. Until the region has days of its own.
+    pub usual_m: [f32; 2],
 }
 
 impl Default for Thread {
@@ -37,7 +41,8 @@ impl Default for Thread {
             min_sources: 4,
             age_factor: 0.6,
             full_m: 1000.0,
-            points_per_100m: 10.0,
+            points: 100.0,
+            usual_m: [1000.0, 600.0],
         }
     }
 }
@@ -72,9 +77,10 @@ impl Thread {
         1.0 - (1.0 - self.age_factor) * (m / self.full_m.max(1.0)).clamp(0.0, 1.0)
     }
 
-    /// Points for a longest thread of `m` when the day's longest was `best`.
-    pub fn points(&self, m: f32, best: f32) -> f32 {
-        (m - best).max(0.0) / 100.0 * self.points_per_100m
+    /// Points for a longest thread of `m` when the day's longest was `best`
+    /// and the side's usual one is `usual`.
+    pub fn points(&self, m: f32, best: f32, usual: f32) -> f32 {
+        (m - best).max(0.0) / usual.max(100.0) * self.points
     }
 
     /// A side's threads, the longest first; no source is in two. `sources`:
@@ -274,7 +280,7 @@ mod tests {
         assert_eq!(t.speed(0.0), 1.0);
         assert!((t.speed(500.0) - 0.8).abs() < 1e-6);
         assert!((t.speed(5000.0) - 0.6).abs() < 1e-6);
-        assert_eq!(t.points(800.0, 500.0), 30.0);
-        assert_eq!(t.points(400.0, 500.0), 0.0);
+        assert_eq!(t.points(800.0, 500.0, 600.0), 50.0);
+        assert_eq!(t.points(400.0, 500.0, 600.0), 0.0);
     }
 }

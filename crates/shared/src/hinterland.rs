@@ -396,6 +396,43 @@ impl Streets {
         d
     }
 
+    /// The shortest way from `a` to `b` over nodes that `pass` (the last one
+    /// need not), both ends in it; `None` beyond `max_m`.
+    pub fn way(
+        &self,
+        a: usize,
+        b: usize,
+        pass: impl Fn(usize) -> bool,
+        max_m: f32,
+    ) -> Option<Vec<usize>> {
+        let mut d: HashMap<u32, (f32, u32)> = HashMap::from([(a as u32, (0.0, a as u32))]);
+        let mut heap = BinaryHeap::from([Item(0.0, a as u32)]);
+        while let Some(Item(di, i)) = heap.pop() {
+            if i as usize == b {
+                let mut out = vec![b];
+                let mut k = i;
+                while k as usize != a {
+                    k = d[&k].1;
+                    out.push(k as usize);
+                }
+                out.reverse();
+                return Some(out);
+            }
+            if di > d[&i].0 || !pass(i as usize) {
+                continue;
+            }
+            let n = i as usize;
+            for &(j, len) in &self.adj[self.start[n] as usize..self.start[n + 1] as usize] {
+                let dj = di + len;
+                if dj <= max_m && d.get(&j).is_none_or(|x| dj < x.0) {
+                    d.insert(j, (dj, i));
+                    heap.push(Item(dj, j));
+                }
+            }
+        }
+        None
+    }
+
     /// Nodes within `max_m` of street of `seed` and their distance, going on
     /// only from nodes where `pass` holds; touches only what it reaches.
     pub fn near(&self, seed: usize, pass: impl Fn(usize) -> bool, max_m: f32) -> Vec<(usize, f32)> {

@@ -484,6 +484,8 @@ pub struct Prepared {
     scores: score::Scores,
     keeps: keep::Keeps,
     live: live::Live,
+    threads: thread::Threads,
+    thread_lines: thread::Lines,
     campaign: campaign::Campaign,
     data: Option<RegionData>,
 }
@@ -559,6 +561,16 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
             d.tiles = Some(Arc::new(set));
         }
     }
+    // Only with the rule: a server without it needs neither.
+    let (mut threads, mut thread_lines) = <(thread::Threads, thread::Lines)>::default();
+    if rules.thread.enabled {
+        if let Some(db) = start.db.as_deref() {
+            threads = thread::Threads::with_days(live::thread_days(db, &start.slug));
+        }
+        if let Some(d) = &data {
+            thread_lines = thread::Lines::new(&d.graph.edges, &d.lines);
+        }
+    }
     // Scores count local days from the first load on (`clock.rs`).
     let clock = clock::Clock::new(data.as_ref().and_then(|d| d.region.timezone.as_deref()));
     let mut scores = score::Scores::new(start.db.clone(), start.slug.clone(), start.board, clock);
@@ -579,6 +591,8 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
         scores,
         keeps,
         live,
+        threads,
+        thread_lines,
         campaign,
         data,
     }
@@ -628,7 +642,8 @@ pub fn build(p: Prepared) -> App {
     app.init_resource::<carry::Carry>();
     app.insert_resource(sim::GameRules(rules));
     app.init_resource::<area::Blocks>();
-    app.init_resource::<thread::Threads>();
+    app.insert_resource(p.threads);
+    app.insert_resource(p.thread_lines);
     app.init_resource::<marble::Claims>();
     app.insert_resource(p.campaign);
 
@@ -672,6 +687,7 @@ pub fn build(p: Prepared) -> App {
                         .chain()
                         .run_if(resource_exists::<sim::ElementSim>),
                     (ring::tick, web::rings_tick).chain(),
+                    web::threads_tick,
                     (dream::tick, web::dream_tick).chain(),
                     (wisp::tick, web::wisp_tick)
                         .chain()

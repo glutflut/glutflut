@@ -69,6 +69,7 @@ pub struct Game<'w, 's> {
     wind: Option<Res<'w, crate::wind::LiveWind>>,
     fog: Res<'w, crate::fog::LiveFog>,
     rings: ResMut<'w, crate::ring::Rings>,
+    threads: Res<'w, crate::thread::Threads>,
     dreams: ResMut<'w, crate::dream::Dreams>,
     wisp: ResMut<'w, crate::wisp::Wisp>,
     carry: ResMut<'w, crate::carry::Carry>,

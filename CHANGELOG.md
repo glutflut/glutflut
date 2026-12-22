@@ -10,6 +10,9 @@ All notable changes to Glut & Flut. Versions follow
 
 - Rule `[thread]` (off): sources of a side that follow each other along the
   streets make a thread; they age slower, and a new longest of the day pays.
+  The map draws threads as a twisted cord, the player's own thicker and with their
+  length; a word when one starts or tears. Points go by the side's usual length
+  (V47, `game.thread_day`).
 - The mood map shows named places instead of 170 m cells, from three different
   people on, and the player picks the period: last day, 7 days, 4 weeks, all.
   It reads the dashboard's ratings; the daily counters per cell are gone.

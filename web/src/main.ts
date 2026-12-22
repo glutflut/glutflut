@@ -44,6 +44,7 @@ import { claimNotes } from "./melody";
 import { setupFog } from "./fog";
 import { FOOL, foolFromServer, startFool } from "./fool";
 import { setupRings } from "./ring";
+import { setupThreads } from "./thread";
 import { setupDream } from "./dream";
 import { setupWisp } from "./wisp";
 import { setupCarry } from "./carry";
@@ -190,6 +191,10 @@ async function main() {
 
   const overview = setupOverview(map, tiles, (on) => net.send({ t: "overview", on }));
   const sources = setupSources(map);
+  const threads = setupThreads(map, {
+    mine: () => new Set(sources.all().filter((s) => s.mine).map((s) => s.node)),
+    side: () => faction,
+  });
   const onMove = () => tiles.refresh().then(overview.show);
   map.on("moveend", () => {
     onMove();
@@ -647,6 +652,7 @@ async function main() {
     weather: (m) => weather.onWeather(m),
     tide: (m) => weather.onTide(m),
     rings: (m) => rings.set(m.items),
+    threads: (m) => threads.set(m.items),
     carry: (m) => carry.onCarry(m),
     carrydone: (m) => carry.onDone(m),
     carryfail: (m) => carry.onFail(m),

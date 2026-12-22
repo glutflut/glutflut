@@ -258,6 +258,15 @@ pub(super) fn hello(
     if game.dreams.shown.on || game.dreams.shown.dawn > 0 {
         send(&out, &ServerMsg::Dream(game.dreams.shown));
     }
+    // Also none: the app says a word only about what changes after this.
+    if rules.thread.enabled {
+        send(
+            &out,
+            &ServerMsg::Threads {
+                items: game.threads.views.clone(),
+            },
+        );
+    }
     if !game.rings.active.is_empty() {
         send(
             &out,
