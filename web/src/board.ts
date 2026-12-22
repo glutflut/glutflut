@@ -10,6 +10,7 @@ import { withRegion } from "./region";
 import { COLORS } from "./geo";
 import { $ } from "./page";
 import { ask } from "./ask";
+import type { ShareState } from "./share";
 
 interface Entry {
   name: string;
@@ -197,7 +198,33 @@ export function setupBoard(net: Net) {
   $("forget").onclick = async () => {
     if (await ask(t("board.forget.confirm"))) net.send({ t: "forget" });
   };
+  /** The ranking as shown, for a picture (share.ts). */
+  async function shareState(): Promise<ShareState | null> {
+    await load();
+    if (!data) return null;
+    const late = tab === "today" && !!data.yesterday;
+    const mark = tab === "today" ? t("board.today") : t(tab === "campaign" ? "board.campaign" : "board.season");
+    const [af, aw] = (data.at ?? []).map(clock);
+    return {
+      period: late && data.today.length ? t("board.yesterday") : mark,
+      myPeriod: mark,
+      asOf: !af || late ? "" : (af === aw ? t("board.asof", { time: af }) : t("board.asof.sides", { fire: af, water: aw })).replace(/\.$/, ""),
+      rows: withMine(tab === "today" ? data.today : tab === "campaign" ? (data.campaign ?? []) : data.season).map((r) => ({
+        name: r.name,
+        faction: r.faction,
+        points: r.points,
+        me: !!mine && !mine.hidden && r.name === mine.name,
+      })),
+      mine: mine && {
+        name: mine.hidden ? null : mine.name,
+        points: tab === "today" ? mine.today : tab === "campaign" ? mine.campaign : mine.total,
+        rank: mine.hidden || late ? null : tab === "today" ? mine.rank_today : tab === "campaign" ? mine.rank_campaign : mine.rank_total,
+      },
+      duel: [data.fire.points, data.water.points],
+    };
+  }
   return {
+    shareState,
     /** Watchers: the ranking (their name opens the cities instead). */
     openRank() {
       pane = "rank";

@@ -61,6 +61,7 @@ import { setupVideo } from "./video";
 import { setupBoard } from "./board";
 import { dropPics } from "./keeppic";
 import { setupInvite } from "./invite";
+import { setupShare } from "./share";
 import { addGift } from "./gift";
 import { setupBeam } from "./beam";
 import { setupInset } from "./inset";
@@ -334,6 +335,12 @@ async function main() {
   );
   const recovery = setupRecovery(net);
   const invite = setupInvite();
+  setupShare({
+    city: () => knownRegions().find((r) => r.slug === meta.region.slug)?.city ?? meta.region.name,
+    side: () => faction,
+    link: invite.link,
+    state: board.shareState,
+  });
   const inset = setupInset(gameView);
   const beams = setupBeam(map, gameView);
   const progress = setupProgress(net, sound, () => faction, () => player.drawRange());

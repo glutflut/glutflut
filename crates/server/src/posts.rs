@@ -61,7 +61,7 @@ pub fn centre(
 /// 503 while a region just woken has not settled (its territory starts empty).
 // Err is the ready answer, as axum handlers return it.
 #[allow(clippy::result_large_err)]
-async fn live_sides(s: &AppState, slug: &str) -> Result<Sides, Response> {
+pub(super) async fn live_sides(s: &AppState, slug: &str) -> Result<Sides, Response> {
     let r = s.region(Some(slug))?;
     let t0 = crate::analytics::now_s();
     for _ in 0..50 {

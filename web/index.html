@@ -227,6 +227,7 @@
         </div>
         <p id="ranks-at"></p>
         <ol id="ranks" aria-live="polite"></ol>
+        <button id="share-open" data-i18n="share.title">Bild teilen</button>
         <div class="you">
           <div id="my-rank"></div>
           <div id="my-badges"></div>
@@ -444,6 +445,21 @@
       <div class="row">
         <button id="invite-copy" data-i18n="invite.copy">Link kopieren</button>
         <button id="invite-share" class="primary" data-i18n="invite.share">Teilen</button>
+      </div>
+    </div>
+
+    <div id="share" class="card" role="dialog" aria-labelledby="share-title" hidden>
+      <button id="share-close" data-i18n-aria="close">×</button>
+      <div class="sheet-title" id="share-title" data-i18n="share.title">Bild teilen</div>
+      <div class="tabs">
+        <button data-share="me" data-i18n="share.me">Mein Stand</button>
+        <button data-share="top" data-i18n="board.title">Rangliste</button>
+        <button data-share="city" data-i18n="share.city">Nur die Stadt</button>
+      </div>
+      <canvas id="share-pic" width="1080" height="1350"></canvas>
+      <div class="row">
+        <button id="share-save" data-i18n="share.save">Bild speichern</button>
+        <button id="share-go" class="primary" data-i18n="invite.share">Teilen</button>
       </div>
     </div>
 

@@ -1649,6 +1649,19 @@ body.outside #actions { display: none; }
 #invite .keep-note { margin: 10px 0 12px; }
 #invite .row { display: flex; justify-content: center; gap: 8px; }
 #invite .row button { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
+#share-open { display: block; width: 100%; margin: 10px 0 4px; padding: 9px 16px; font-size: 15px; font-weight: 700; border: 1px solid var(--gold); border-radius: 10px; background: none; color: var(--gold); }
+#share { --card-top: 12px; z-index: 11; max-height: none; border: 2px solid var(--gold); background: rgba(22, 24, 29, 0.98); text-align: center; }
+#share-close { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; }
+#share .tabs { justify-content: center; }
+#share-pic { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 190px); border-radius: 6px; transition: opacity 0.2s; }
+#share.busy #share-pic { opacity: 0.15; background: var(--raised); animation: share-wait 1.2s ease-in-out infinite alternate; }
+@keyframes share-wait { to { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { #share.busy #share-pic { animation: none; } }
+#share.busy .tabs { visibility: hidden; }
+#share .row { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+#share .row button { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
+#share .row button.primary { background: var(--gold); color: var(--ink); }
+#share .row button:disabled { opacity: 0.5; }
 #gift { --card-top: 80px; z-index: 9; border: 2px solid var(--gold); background: rgba(22, 24, 29, 0.98); text-align: center; }
 #gift-close { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; }
 #gift-hint { font-size: 14px; line-height: 1.4; margin: 4px 0 10px; }

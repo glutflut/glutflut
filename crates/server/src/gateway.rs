@@ -591,6 +591,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/tile/{x}/{y}", get(tile_handler))
                     .route("/api/overview", get(overview_handler))
                     .route("/api/leaderboard", get(board_handler))
+                    .route("/api/share.jpg", get(share::share_jpg))
                     .route("/api/version", get(version_handler))
                     .route("/api/health", get(health_handler))
                     .route("/api/maintenance", get(maintenance::public))
@@ -3054,5 +3055,8 @@ mod posts;
 #[path = "report.rs"]
 mod report;
 /// OSM update queue (admin page, updater).
+#[path = "share.rs"]
+mod share;
+
 #[path = "updates.rs"]
 mod updates;

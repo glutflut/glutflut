@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Share a picture (below the ranking): the city embroidered, with the own points,
+  the top 10 or neither, through the phone's share menu or saved as a file.
+  `GET /api/share.jpg` draws the city, the phone the rest.
 - Rule set `threads`: the default with `[thread]` on, for a single region. The help
   explains threads.
 - Threads: a tap beside one counts too (within a finger's width), and a

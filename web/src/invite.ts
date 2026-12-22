@@ -73,6 +73,8 @@ export function setupInvite() {
     navigator.clipboard?.writeText(url).then(() => toast(t("invite.copied")), () => {});
   };
   return {
+    /** The player's link, else the plain address. */
+    link: () => url || location.origin,
     welcome(c: string, points: number) {
       code = c;
       $("invite-me").hidden = !code;
