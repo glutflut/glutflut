@@ -1,0 +1,7 @@
+# The default with threads (chains of a side's sources along the streets), for
+# a single region: geo.regions.rules = 'threads', then reload it.
+name = "threads"
+base = "default.toml"
+
+[thread]
+enabled = true

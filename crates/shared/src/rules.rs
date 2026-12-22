@@ -966,6 +966,18 @@ mod shipped {
         off.keep.emblem_m = on.keep.emblem_m;
         assert_eq!(format!("{off:?}"), format!("{on:?}"));
     }
+
+    /// The set for a region with threads changes only them.
+    #[test]
+    fn threads_only_turns_on_threads() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules");
+        let off = super::Rules::from_file(root.join("default.toml")).unwrap();
+        let mut on = super::Rules::from_file(root.join("threads.toml")).unwrap();
+        assert!(!off.thread.enabled && on.thread.enabled);
+        on.name = off.name.clone();
+        on.thread.enabled = false;
+        assert_eq!(format!("{on:?}"), format!("{off:?}"));
+    }
 }
 
 #[cfg(test)]
