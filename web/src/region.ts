@@ -128,24 +128,56 @@ export function distanceKm(r: RegionInfo, [x, y]: [number, number]): number {
   return 12_742 * Math.asin(Math.sqrt(a));
 }
 
-/** One position fix as [lon, lat], or null (denied, none, too slow). */
-export function locate(timeoutMs: number): Promise<[number, number] | null> {
-  if (!("geolocation" in navigator)) return Promise.resolve(null);
+/** Why there is no position: refused for this site, the question closed without
+ *  an answer, no fix in time, no way to get one, the question never answered. */
+export type NoPos = "denied" | "dismissed" | "timeout" | "unavail" | "mute";
+/** How long the browser's question may stay open. */
+const ASKED_MS = 60_000;
+
+/** One position fix as [lon, lat], or why there is none. The time runs only
+ *  once the browser may tell: reading its question takes as long as it takes.
+ *  `asking`: that question is open now. */
+export function locateWhy(timeoutMs: number, asking = () => {}, high = false): Promise<[number, number] | NoPos> {
+  if (!("geolocation" in navigator)) return Promise.resolve("unavail");
   return new Promise((done) => {
-    const timer = setTimeout(() => done(null), timeoutMs + 1000);
+    let open = true, over = false;
+    let timer = 0;
+    const end = (r: [number, number] | NoPos) => {
+      over = true;
+      clearTimeout(timer);
+      done(r);
+    };
+    const wait = (ms: number) => {
+      if (over) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => end(open ? "mute" : "timeout"), ms);
+    };
+    const answered = () => {
+      open = false;
+      wait(timeoutMs + 1000);
+    };
+    // Until known (or where the browser can't say): as if it were asking.
+    wait(ASKED_MS);
+    const perm = navigator.permissions?.query({ name: "geolocation" }).catch(() => null) ?? Promise.resolve(null);
+    void perm.then((p) => {
+      if (over) return;
+      if (p && p.state !== "prompt") return answered();
+      asking();
+      p?.addEventListener("change", answered, { once: true });
+    });
     navigator.geolocation.getCurrentPosition(
-      (p) => {
-        clearTimeout(timer);
-        done([p.coords.longitude, p.coords.latitude]);
+      (p) => end([p.coords.longitude, p.coords.latitude]),
+      (e) => {
+        if (e.code === e.PERMISSION_DENIED) return void perm.then((p) => end(p?.state === "prompt" ? "dismissed" : "denied"));
+        end(e.code === e.TIMEOUT ? "timeout" : "unavail");
       },
-      () => {
-        clearTimeout(timer);
-        done(null);
-      },
-      { enableHighAccuracy: false, maximumAge: 300_000, timeout: timeoutMs },
+      { enableHighAccuracy: high, maximumAge: 300_000, timeout: timeoutMs },
     );
   });
 }
+
+/** One position fix as [lon, lat], or null. */
+export const locate = (timeoutMs: number) => locateWhy(timeoutMs).then((r) => (typeof r === "string" ? null : r));
 
 /** Open the app for `slug`; on another server with a passport, so the
  *  player stays who they are (same side, name, badges). */

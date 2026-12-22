@@ -15,6 +15,21 @@ let regions: RegionInfo[] = [];
 /** The region list as loaded by `chooseRegion`. */
 export const knownRegions = () => regions;
 
+/** The position, or null after 9 s: the page must not wait for the browser's
+ *  question. An answer after that still opens the city, or says how far it is. */
+async function early(): Promise<[number, number] | null> {
+  const pos = locate(8000);
+  const first = await Promise.race([pos, new Promise<null>((r) => setTimeout(r, 9000, null))]);
+  if (first) return first;
+  void pos.then((p) => {
+    if (!p || $("outside").hidden) return;
+    const here = regionAt(regions, p);
+    if (here) void openRegion(here);
+    else show(p);
+  });
+  return null;
+}
+
 /** True: play `region`. False: the page is shown instead. */
 export async function chooseRegion(): Promise<boolean> {
   regions = await listRegions().catch(() => []);
@@ -30,7 +45,7 @@ export async function chooseRegion(): Promise<boolean> {
   }
   // Test servers: ?at=lat,lon stands in for the position.
   const at = params.get("at")?.split(",").map(Number);
-  const pos: [number, number] | null = at?.length === 2 ? [at[1], at[0]] : await locate(8000);
+  const pos: [number, number] | null = at?.length === 2 ? [at[1], at[0]] : await early();
   if (pos) {
     const here = regionAt(regions, pos);
     if (!here) return show(pos), false;

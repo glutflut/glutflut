@@ -18,7 +18,21 @@ use super::AppState;
 use crate::limits::{self, Client};
 
 /// On the way from watching to playing (web/src/watch.ts).
-const STEPS: [&str; 7] = ["ask", "nopos", "away", "ready", "join", "leave", "stay"];
+/// `nopos` comes with its reason, one of the last five.
+const STEPS: [&str; 12] = [
+    "ask",
+    "nopos",
+    "away",
+    "ready",
+    "join",
+    "leave",
+    "stay",
+    "denied",
+    "dismissed",
+    "timeout",
+    "unavail",
+    "mute",
+];
 
 fn text(h: &HeaderMap, k: &str) -> String {
     h.get(k)

@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Joining waits while the browser asks for the location (it gave up after 11 s),
+  tries once more by GPS, says why there is none and opens the help where it is
+  not allowed. The reasons are counted per day.
 - "Wie ist es hier?" asks a little more often: after the second claim of a visit,
   then every fourth, at least 10 minutes apart, up to six times.
 - The dashboard opens on the real players once logged in; without access it
