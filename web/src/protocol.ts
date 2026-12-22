@@ -44,6 +44,7 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "built", side: Faction, lat: number, lon: number, names: Array<string>, when: number, }
   | { "t": "dream" } & DreamShown
   | { "t": "rings", items: Array<RingView>, }
+  | { "t": "threads", items: Array<ThreadView>, }
   | { "t": "ringclosed", side: Faction, nodes: number, }
   | { "t": "fog", ids: Array<number>, see_m: number, }
   | { "t": "wind" } & WindShown
@@ -210,6 +211,11 @@ export type WindShown = { from_deg: number, speed: number, gusts: number, at: nu
  * What the app gets (`ServerMsg::Rings`).
  */
 export type RingView = { side: Faction, line: Array<[number, number]>, until: number, };
+
+/**
+ * What the app gets of a thread (`ServerMsg::Threads`).
+ */
+export type ThreadView = { side: Faction, m: number, nodes: number[], line: Array<[number, number]>, };
 
 /**
  * What the app gets (`ServerMsg::Dream`).

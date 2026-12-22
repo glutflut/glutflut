@@ -116,6 +116,8 @@ pub struct Live {
 
 pub enum Msg {
     Save(Vec<Row>),
+    /// Longest thread of the day per side (`thread.rs`).
+    Thread(i64, [f32; 2]),
     Barrier(Sender<()>),
 }
 
@@ -137,6 +139,12 @@ impl Live {
         Self {
             pending,
             tx: Some(tx),
+        }
+    }
+
+    pub fn thread_day(&self, day: i64, m: [f32; 2]) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Msg::Thread(day, m));
         }
     }
 
@@ -179,6 +187,24 @@ fn take(db: &str, region: &str) -> Result<Option<(f64, Vec<Row>)>, Box<dyn std::
     Ok(Some((at, rows)))
 }
 
+/// The region's longest threads of the last days (`thread.rs`).
+pub fn thread_days(db: &str, region: &str) -> Vec<(i64, [f32; 2])> {
+    let read = || -> Result<Vec<_>, Box<dyn std::error::Error>> {
+        let rows = crate::db::connect(db)?.query(
+            "SELECT day, fire_m, water_m FROM game.thread_day WHERE region = $1 ORDER BY day DESC LIMIT $2",
+            &[&region, &(crate::thread::USUAL_DAYS + 1)],
+        )?;
+        Ok(rows
+            .iter()
+            .map(|r| (r.get::<_, i32>(0).into(), [r.get(1), r.get(2)]))
+            .collect())
+    };
+    read().unwrap_or_else(|e| {
+        error!(error = %e, "thread days: load failed");
+        Vec::new()
+    })
+}
+
 struct Writer {
     db: String,
     region: String,
@@ -189,10 +215,14 @@ impl crate::writers::Lane for Writer {
     fn run(&mut self, pg: &mut crate::writers::Db) -> bool {
         let db = Some(self.db.as_str());
         let mut save = None;
+        let mut threads = std::collections::BTreeMap::new();
         let mut acks = Vec::new();
         let open = loop {
             match self.rx.try_recv() {
                 Ok(Msg::Save(rows)) => save = Some(rows),
+                Ok(Msg::Thread(day, m)) => {
+                    threads.insert(day, m);
+                }
                 Ok(Msg::Barrier(a)) => acks.push(a),
                 Err(crossbeam_channel::TryRecvError::Empty) => break true,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => break false,
@@ -208,6 +238,16 @@ impl crate::writers::Lane for Writer {
                 ) {
                     pg.failed(db, "live sources write", &crate::db::detail(&e));
                 }
+            }
+        }
+        for (day, [fire, water]) in threads {
+            let Some(c) = pg.get(db) else { break };
+            if let Err(e) = c.execute(
+                "INSERT INTO game.thread_day (region, day, fire_m, water_m) VALUES ($1, $2, $3, $4) \
+                 ON CONFLICT (region, day) DO UPDATE SET fire_m = EXCLUDED.fire_m, water_m = EXCLUDED.water_m",
+                &[&self.region, &(day as i32), &fire, &water],
+            ) {
+                pg.failed(db, "thread day write", &crate::db::detail(&e));
             }
         }
         for a in acks {

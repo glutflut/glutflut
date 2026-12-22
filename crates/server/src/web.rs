@@ -589,6 +589,24 @@ pub fn rings_tick(rings: Res<crate::ring::Rings>, clients: Res<WebClients>, mut 
     );
 }
 
+/// The threads to every app when one changed (`thread.rs`).
+pub fn threads_tick(
+    threads: Res<crate::thread::Threads>,
+    clients: Res<WebClients>,
+    mut seen: Local<u32>,
+) {
+    if threads.version == *seen {
+        return;
+    }
+    *seen = threads.version;
+    to_all(
+        &clients,
+        &ServerMsg::Threads {
+            items: threads.views.clone(),
+        },
+    );
+}
+
 /// The fogged junctions to every app when they changed (`fog.rs`).
 pub fn fog_tick(
     fog: Res<crate::fog::LiveFog>,

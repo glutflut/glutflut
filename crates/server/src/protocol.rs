@@ -348,6 +348,10 @@ pub enum ServerMsg<'a> {
     Rings {
         items: Vec<crate::ring::View>,
     },
+    /// Threads of sources (`thread.rs`), all of them when one changed.
+    Threads {
+        items: Vec<crate::thread::View>,
+    },
     /// This player closed a ring: junctions it holds.
     RingClosed {
         #[ts(as = "Faction")]
@@ -1068,6 +1072,7 @@ fn typescript() -> String {
         crate::tide::Shown,
         crate::wind::Shown,
         crate::ring::View,
+        crate::thread::View,
         crate::dream::Shown,
         crate::wisp::Shown,
         crate::carry::CarryView,
