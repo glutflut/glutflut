@@ -1715,7 +1715,7 @@ body.outside #actions { display: none; }
 .story-text { margin-top: 8px; font-size: 15px; line-height: 1.45; }
 .story-text p { margin: 0 0 10px; }
 .story-link { margin: 4px 0 8px; font-size: 14px; }
-.story-link a { color: var(--gold); }
+.story-link a, #story-text a { color: var(--gold); overflow-wrap: anywhere; }
 #story .row { display: flex; justify-content: flex-end; }
 #story-ok { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--fg); color: var(--ink); }
 /* A find with a text in the album: opens it again. */

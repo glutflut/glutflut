@@ -8,6 +8,7 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Links (https) in letters and chapter stories can be tapped.
 - The share picture in three styles: as in the game (first), embroidered, old map.
 - Fix: a restart no longer empties the day's list for up to three hours: the
   published standing is kept (`game.player_region.board`, migration V48), and

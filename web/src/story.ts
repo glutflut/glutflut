@@ -26,7 +26,28 @@ const queue: (Story & { done?: () => void })[] = [];
 let open = false;
 let shown = 0;
 
-/** Paragraphs as <p>, nothing else (texts come from the city, not markup). */
+/** A line's text; https addresses in it become links (a letter's way out),
+ * shown as the host and the first bit of the path. */
+function linked(line: string): (string | HTMLElement)[] {
+  return line.split(/(https:\/\/[^\s<>"]*[^\s<>".,;:!?)“”])/).map((x, i) => {
+    if (i % 2 === 0) return x;
+    let u: URL;
+    try {
+      u = new URL(x);
+    } catch {
+      return x;
+    }
+    const a = document.createElement("a");
+    a.href = u.href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    const rest = u.pathname + u.search;
+    a.textContent = u.host + (rest.length > 18 ? `${rest.slice(0, 16)}…` : rest.replace(/\/$/, ""));
+    return a;
+  });
+}
+
+/** Paragraphs as <p>, with links, nothing else (texts come from the city, not markup). */
 export function paragraphs(text: string): HTMLElement[] {
   return text
     .split(/\n\s*\n/)
@@ -37,7 +58,7 @@ export function paragraphs(text: string): HTMLElement[] {
       const lines = p.split("\n");
       lines.forEach((l, i) => {
         if (i) el.append(document.createElement("br"));
-        el.append(l);
+        el.append(...linked(l));
       });
       return el;
     });
