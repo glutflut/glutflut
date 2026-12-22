@@ -249,6 +249,8 @@ enum Write {
         /// Players who earned points that day (city streak).
         players: [i64; 2],
     },
+    /// What the board shows of each player, for the next start.
+    Shown(Vec<([u8; 32], SavedShown)>),
     Barrier(Sender<()>),
 }
 
@@ -315,6 +317,21 @@ struct Snap {
     day: i64,
     at: f64,
     rows: Vec<(u32, Shown)>,
+}
+
+/// A player's published standing as saved (`game.player_region.board`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct SavedShown {
+    /// The published day, and until when the side's points are in it (unix s).
+    day: i64,
+    at: f64,
+    /// The day `yday` is of.
+    yday_of: i64,
+    today: i64,
+    yday: i64,
+    total: i64,
+    campaign: i64,
+    week: i64,
 }
 
 #[derive(Resource)]
@@ -429,6 +446,7 @@ impl Scores {
             streak_rules: StreakRules::default(),
             periods: Vec::new(),
         };
+        let mut saved = Vec::new();
         if let Some(conn) = db.as_deref() {
             match load(conn, &region, today) {
                 Ok((recs, fac, fac_claims, wins, city_days)) => {
@@ -442,11 +460,16 @@ impl Scores {
                 }
                 Err(e) => error!(error = %e, "scores: load failed"),
             }
+            saved = load_shown(conn, &region).unwrap_or_else(|e| {
+                error!(error = %e, "scores: published standing not loaded");
+                Vec::new()
+            });
             let key = format!("scores {region}");
             s.tx = Some(crate::writers::lane(&key, |rx| Writer { db, region, rx }));
         }
         info!(players = s.by_id.len(), wins = ?s.wins, "scores loaded");
         s.publish_loaded();
+        s.restore_shown(&saved);
         s.refresh_board();
         s
     }
@@ -1410,6 +1433,77 @@ impl Scores {
         }
     }
 
+    /// A side's published standing, to save.
+    fn shown_rows(&self, side: usize) -> Vec<([u8; 32], SavedShown)> {
+        let (day, at) = self.shown[side];
+        self.recs
+            .iter()
+            .flatten()
+            .filter(|r| r.faction.index() == side)
+            .map(|r| {
+                let s = r.shown;
+                let row = SavedShown {
+                    day,
+                    at,
+                    yday_of: self.yday[side],
+                    today: s.today,
+                    yday: s.yday,
+                    total: s.total,
+                    campaign: s.campaign,
+                    week: s.week,
+                };
+                (r.id, row)
+            })
+            .collect()
+    }
+
+    /// After [`Scores::publish_loaded`]: what the board showed before the stop,
+    /// if it is of today (or of yesterday, with today's points still to come).
+    /// Never more than a player has, never less than at midnight.
+    fn restore_shown(&mut self, saved: &[([u8; 32], SavedShown)]) {
+        let today = self.today;
+        let played = self.recs.iter().flatten().any(|r| r.day == today);
+        for side in 0..2 {
+            let rows: Vec<_> = saved
+                .iter()
+                .filter_map(|(id, s)| Some((*self.by_id.get(id)?, s)))
+                .filter(|(slot, _)| self.get(*slot).is_some_and(|r| r.faction.index() == side))
+                .collect();
+            let Some(last) = rows
+                .iter()
+                .map(|(_, s)| *s)
+                .max_by(|a, b| (a.day, a.at).partial_cmp(&(b.day, b.at)).unwrap())
+            else {
+                continue;
+            };
+            if last.day != today && !(played && last.day == today - 1) {
+                continue;
+            }
+            self.shown[side] = (last.day, last.at);
+            self.yday[side] = last.yday_of;
+            for (slot, s) in rows.iter().filter(|(_, s)| s.day == last.day) {
+                let Some(r) = self.get_mut(*slot) else {
+                    continue;
+                };
+                let day = if r.day == s.day { r.today } else { 0 };
+                r.shown.today = if s.day == today {
+                    s.today.min(day)
+                } else {
+                    s.today
+                };
+                r.shown.yday = s.yday;
+                r.shown.total = r.shown.total.max(s.total.min(r.total));
+                r.shown.campaign = r.shown.campaign.max(s.campaign.min(r.campaign));
+                let week = if r.week == week_of(today) {
+                    r.points_week
+                } else {
+                    0
+                };
+                r.shown.week = r.shown.week.max(s.week.min(week));
+            }
+        }
+    }
+
     /// Every quarter of an hour, each side's standing of 15 minutes, 1 or
     /// 3 hours ago ([`Scores::lag`]): the map shows claims live, and a name's
     /// points rising at the same moment would tell who is there.
@@ -1431,9 +1525,20 @@ impl Scores {
             let snap = self.snapshot(side, self.today, at);
             self.snaps[side].push_back(snap);
             let due = at - self.lag(side) + 1.0;
+            let old: Vec<_> = self.shown_rows(side);
             while self.snaps[side].front().is_some_and(|s| s.at <= due) {
                 let s = self.snaps[side].pop_front().unwrap();
                 self.apply(side, &s);
+            }
+            // Written only when points changed: an idle city leaves the database asleep.
+            let new = self.shown_rows(side);
+            let points = |v: &[([u8; 32], SavedShown)]| -> Vec<_> {
+                v.iter()
+                    .map(|(_, s)| (s.day, s.today, s.total, s.campaign, s.week))
+                    .collect()
+            };
+            if let Some(tx) = self.tx.as_ref().filter(|_| points(&old) != points(&new)) {
+                let _ = tx.send(Write::Shown(new));
             }
         }
     }
@@ -1569,6 +1674,25 @@ fn delete_stale(c: &mut postgres::Client, region: &str, stale: i32) -> Result<()
         info!(players = n, here = m, "scores: deleted stale rows");
     }
     Ok(())
+}
+
+/// The published standings saved for the region (apart from [`load`]: without
+/// them only the day's list starts empty).
+fn load_shown(
+    conn: &str,
+    region: &str,
+) -> Result<Vec<([u8; 32], SavedShown)>, Box<dyn std::error::Error>> {
+    let rows = crate::db::connect(conn)?.query(
+        "SELECT id, board::text FROM game.player_region WHERE region = $1 AND board IS NOT NULL",
+        &[&region],
+    )?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| {
+            let id = <[u8; 32]>::try_from(r.get::<_, Vec<u8>>(0)).ok()?;
+            Some((id, serde_json::from_str(r.get(1)).ok()?))
+        })
+        .collect())
 }
 
 type Loaded = (Vec<Rec>, [(i64, i64); 2], [i64; 2], [u32; 2], u32);
@@ -2012,6 +2136,19 @@ fn write(c: &mut postgres::Client, region: &str, msg: Write) -> Result<(), postg
                 )?;
             }
             Ok(())
+        }
+        Write::Shown(rows) => {
+            let ids: Vec<&[u8]> = rows.iter().map(|(id, _)| &id[..]).collect();
+            let board: Vec<String> = rows
+                .iter()
+                .map(|(_, s)| serde_json::to_string(s).unwrap_or_else(|_| "null".into()))
+                .collect();
+            c.execute(
+                "UPDATE game.player_region r SET board = x.b::jsonb \
+                 FROM unnest($2::bytea[], $3::text[]) AS x(i, b) WHERE r.region = $1 AND r.id = x.i",
+                &[&region, &ids, &board],
+            )
+            .map(|_| ())
         }
         Write::Sweep(stale) => delete_stale(c, region, stale),
         Write::Barrier(_) => Ok(()),
@@ -2752,6 +2889,60 @@ mod tests {
         // One played today: three hours.
         assert_eq!(wait_for(&mut s, 1, 20), Some(13));
         assert_eq!(board_of(&mut s)["today"][0]["points"], 12);
+    }
+
+    /// The scores after a restart: same rows, nothing published in memory.
+    fn restarted(s: &mut Scores) {
+        let saved = [s.shown_rows(0), s.shown_rows(1)].concat();
+        s.snaps = Default::default();
+        s.claimers = Default::default();
+        s.active = Default::default();
+        s.publish_loaded();
+        s.restore_shown(&saved);
+    }
+
+    #[test]
+    fn a_restart_keeps_the_days_list_as_published() {
+        let mut s = scores();
+        let f = claim_all(&mut s, Faction::Fire, 5, "f");
+        s.create("w", Faction::Water);
+        let t = quarters(&mut s, now_s(), 2);
+        let before = board_of(&mut s);
+        assert_eq!(before["today"].as_array().unwrap().len(), 5);
+        // Points not out yet stay unpublished over the restart.
+        s.award(f[0], 7);
+        restarted(&mut s);
+        let b = board_of(&mut s);
+        for k in ["today", "season", "campaign", "at", "yesterday"] {
+            assert_eq!(b[k], before[k], "{k}");
+        }
+        assert_eq!(s.mine(f[0]).unwrap().today, 17, "own points are live");
+        // They follow as after any restart.
+        quarters(&mut s, t, 2);
+        assert_eq!(board_of(&mut s)["today"][0]["points"], 17);
+        // A standing of the day before yesterday is of no use.
+        s.today += 2;
+        let b4 = s.shown_rows(0);
+        s.publish_loaded();
+        let b = board_of(&mut s);
+        s.restore_shown(&b4);
+        assert_eq!(board_of(&mut s), b);
+    }
+
+    #[test]
+    fn a_restart_before_todays_first_points_keeps_yesterdays_list() {
+        let mut s = scores();
+        let t0 = s.today + 1;
+        s.roll_day(t0);
+        let f = claim_all(&mut s, Faction::Fire, 1, "f")[0];
+        let mid = s.clock.day_start(t0 + 1);
+        quarters(&mut s, mid - 5.0 * 3600.0, 16);
+        s.roll_day(t0 + 1);
+        s.award(f, 3);
+        restarted(&mut s);
+        let b = board_of(&mut s);
+        assert_eq!(b["yesterday"], true, "{b}");
+        assert_eq!(b["today"][0]["points"], 10, "{b}");
     }
 
     #[test]
