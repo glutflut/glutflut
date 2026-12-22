@@ -1,7 +1,8 @@
 // Threads (server `thread.rs`): sources of one side that follow each other
 // along the streets, drawn as a twisted cord in the side's colour. Those with a
 // source of this player are thicker and say their length; one that grew or tore
-// flashes for a moment. A tap says how long it is and of how many sources.
+// flashes for a moment. A tap says how long it is and of how many sources
+// (`at`; on a junction of it in that junction's card, main.ts).
 import type * as maplibregl from "maplibre-gl";
 import { t } from "./i18n";
 import { CORE, distM, GLOW } from "./geo";
@@ -11,6 +12,8 @@ import type { ThreadView } from "./protocol";
 const FLASH_MS = 1400;
 /** Losing less than this is a source that faded, not worth a word (m). */
 const TORN_M = 50;
+/** A finger hits a thread this far from its middle (px). */
+const TAP_PX = 22;
 
 /** The point halfway along a line. */
 function middle(l: [number, number][]): [number, number] {
@@ -62,9 +65,9 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
     const mine = d.mine();
     const features: GeoJSON.Feature[] = items
       .filter((x) => x.line.length > 1)
-      .map((x, i) => ({
+      .map((x) => ({
         type: "Feature",
-        properties: { i, side: x.side, mine: own(x, mine), flash: flash.has(x) },
+        properties: { side: x.side, mine: own(x, mine), flash: flash.has(x) },
         geometry: { type: "LineString", coordinates: x.line },
       }));
     // The length of the player's own, halfway along.
@@ -77,12 +80,30 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
   const heir = (old: ThreadView, next: ThreadView[]) =>
     next.filter((x) => x.side === old.side && x.nodes.some((n) => old.nodes.includes(n))).sort((a, b) => b.m - a.m)[0];
 
-  map.on("click", "threads-edge", (e) => {
-    const x = items[e.features?.[0]?.properties?.i as number];
-    if (x) toast(t(`thread.tap.${x.side}`, { m: x.m, n: x.nodes.length }), 4000);
-  });
+  /** How far `p` is from a line on the screen (px). */
+  const off = (p: { x: number; y: number }, l: [number, number][]) => {
+    let best = Infinity;
+    let a = map.project(l[0]);
+    for (const c of l.slice(1)) {
+      const b = map.project(c);
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const k = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(a.x + dx * k - p.x, a.y + dy * k - p.y));
+      a = b;
+    }
+    return best;
+  };
 
   return {
+    /** The thread within reach of a tap, nearest first: its words and how far (px). */
+    at(p: { x: number; y: number }, reach = TAP_PX): { text: string; px: number } | null {
+      let hit: { x: ThreadView; px: number } | null = null;
+      for (const x of items) {
+        const px = x.line.length > 1 ? off(p, x.line) : Infinity;
+        if (px <= reach && (!hit || px < hit.px)) hit = { x, px };
+      }
+      return hit && { text: t(`thread.tap.${hit.x.side}`, { m: hit.x.m, n: hit.x.nodes.length }), px: hit.px };
+    },
     set(next: ThreadView[]) {
       const mine = d.mine();
       const before = items.filter((x) => own(x, mine));

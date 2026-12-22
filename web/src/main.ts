@@ -302,8 +302,16 @@ async function main() {
   if (params.has("sim")) Object.assign(window, { __card: (id: number) => nodePos.has(id) && card.open(id, nodePos.get(id)!) });
   const tapCard = (p: maplibregl.Point) => {
     const id = pickNode(p);
+    const q = id === null ? null : map.project(nodePos.get(id)!);
+    // A junction on a thread says so in its card; else the nearer of the two.
+    const on = q && threads.at(q, 6);
+    const thread = on ? null : threads.at(p);
+    if (thread && !(q && Math.hypot(q.x - p.x, q.y - p.y) < thread.px)) {
+      card.close();
+      return toast(thread.text, 4000);
+    }
     if (id === null) return card.close();
-    card.open(id, nodePos.get(id)!);
+    card.open(id, nodePos.get(id)!, on?.text);
   };
   const update = setupUpdate(() => ["sheet", "tunnel", "find-card", "node-card", "story"].some((id) => !$(id).hidden));
   const finds = setupFinds(map, net, toast);

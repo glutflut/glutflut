@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Threads: a tap beside one counts too (within a finger's width), and a
+  junction on a thread says so in its card.
 - Joining waits while the browser asks for the location (it gave up after 11 s),
   tries once more by GPS, says why there is none and opens the help where it is
   not allowed. The reasons are counted per day.

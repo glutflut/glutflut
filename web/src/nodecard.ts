@@ -73,8 +73,11 @@ export function setupNodeCard(
     marker = null;
   }
 
-  function open(id: number, at: [number, number]) {
+  /** `thread`: what to say of the thread it is on (thread.ts). */
+  function open(id: number, at: [number, number], thread = "") {
     node = id;
+    $("node-thread").textContent = thread;
+    $("node-thread").hidden = !thread;
     last = null;
     marker?.remove();
     marker = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "node-pick" }) })
