@@ -770,6 +770,7 @@ export const pl: Dict = {
   "share.look.stitch": "Haft",
   "share.look.game": "Gra",
   "share.look.plan": "Stara mapa",
+  "share.keeps": "Pokaż żar i lód",
   "share.save": "Zapisz obrazek",
   "share.failed": "Obrazek nie jest jeszcze gotowy. Spróbuj za chwilę.",
   "share.rank": "Miejsce {rank} · {pts} pkt",

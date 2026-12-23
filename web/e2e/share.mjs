@@ -27,6 +27,13 @@ await page.routeWebSocket(/\/ws/, (ws) => {
     ws.send(m);
   });
 });
+await page.route("**/api/share.json*", async (r) => {
+  const res = await r.fetch();
+  if (!res.ok()) return r.fulfill({ response: res });
+  const f = await res.json();
+  check(f.width_m > 0 && Array.isArray(f.keeps), "the server tells the frame");
+  await r.fulfill({ json: { ...f, keeps: [[f.lon - 0.004, f.lat, 1, 0, 0], [f.lon + 0.004, f.lat, 2, 17, 77]] } });
+});
 await page.goto(`${base}/?sim&region=${REGION}${AT ? `&at=${AT}` : ""}`);
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${out}start.png` });
@@ -56,6 +63,16 @@ for (const look of ["stitch", "plan", "game"]) {
   await page.screenshot({ path: `${out}sheet-${look}.png` });
   check(true, `style "${look}"`);
 }
+// The permanent sources (staged: two, one with a look and a crest) come and go with the switch.
+const pic = () => page.evaluate(() => document.getElementById("share-pic").toDataURL());
+check(await page.isVisible("#share-keeps-row"), "offers the permanent sources");
+const withKeeps = await pic();
+await page.click("#share-keeps");
+await page.waitForFunction(() => !document.getElementById("share-save").disabled);
+check((await pic()) !== withKeeps, "the picture without them differs");
+await page.click("#share-keeps");
+await page.waitForFunction(() => !document.getElementById("share-save").disabled);
+check((await pic()) === withKeeps, "and with them it is the same again");
 const box = await page.evaluate(() => { const r = (i) => document.getElementById(i).getBoundingClientRect(); return { card: r("share").bottom, go: r("share-go").bottom, h: innerHeight, pic: r("share-pic").width / r("share-pic").height }; });
 check(box.go < box.h && box.card <= box.h, `fits 360x640 (${Math.round(box.card)} of ${box.h})`);
 check(Math.abs(box.pic - 0.8) < 0.01, "not distorted");

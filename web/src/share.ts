@@ -1,11 +1,13 @@
 // Share sheet: a picture for social media. The city now comes from the server
 // (`/api/share.jpg`, share.rs), embroidered, as in the game or as an old map,
-// the same for everyone; the player's own numbers or the ranking are drawn on it here, on the phone. Out through
+// the same for everyone; names, permanent sources (sharemap.ts), the player's
+// own numbers or the ranking are drawn on it here, on the phone. Out through
 // the phone's share menu (with the invite link) or as a file.
 import { t } from "./i18n";
 import type { Faction } from "./net";
 import { $, toast } from "./page";
 import { withRegion } from "./region";
+import { drawMarks, keepMarks, nameLayer, rooms, shareFrame, type Frame, type Mark, type Rect } from "./sharemap";
 
 /** What the ranking shows (board.ts), for the picture. */
 export interface ShareState {
@@ -19,10 +21,12 @@ export interface ShareState {
   /** Today's points of the sides. */
   duel: [number, number];
 }
-type What = "me" | "top" | "city";
-
 const W = 1080;
 const H = 1350;
+/** About where the texts will be (title, the smallest patch): no names there. */
+const PANELS: Rect[] = [[(W - 480) / 2, 50, 480, 150], [80, 1066, W - 160, 210]];
+type What = "me" | "top" | "city";
+
 const SERIF = 'Georgia, "Times New Roman", serif';
 type G = CanvasRenderingContext2D;
 
@@ -171,7 +175,7 @@ async function cityPicture(look: Look): Promise<ImageBitmap> {
   }
 }
 
-export function drawCard(canvas: HTMLCanvasElement, base: ImageBitmap, what: What, city: string, side: Faction, s: ShareState, look: Look) {
+export function drawCard(canvas: HTMLCanvasElement, base: ImageBitmap, what: What, city: string, side: Faction, s: ShareState, look: Look, names: ImageBitmap | null = null, marks: Mark[] = []) {
   const th: Theme = THEMES[look], { ink, muted, font } = th;
   canvas.width = W;
   canvas.height = H;
@@ -191,9 +195,7 @@ export function drawCard(canvas: HTMLCanvasElement, base: ImageBitmap, what: Wha
   const day = new Date().toLocaleDateString(document.documentElement.lang || undefined, { day: "numeric", month: "long", year: "numeric" });
   g.font = `64px ${font}`;
   const tw = Math.min(W - 160, Math.max(360, g.measureText(city).width + 90));
-  th.panel(g, (W - tw) / 2, 58, tw, 134);
-  text(city, W / 2, 124, 64, tw - 60, "", ink, "center");
-  text(day, W / 2, 170, 30, tw - 60, "italic", muted, "center");
+  const title: Rect = [(W - tw) / 2, 58, tw, 134];
 
   // The patch at the bottom, from what is in it.
   const [f, w] = s.duel;
@@ -204,6 +206,13 @@ export function drawCard(canvas: HTMLCanvasElement, base: ImageBitmap, what: Wha
   const height = PAD + (me ? (me.name ? 60 : 0) + 78 : 0) + (rows.length ? 52 + rows.length * ROW + 14 : 0) + (duel ? 96 : 0) + 62;
   const x = 80, pw = W - 2 * x, left = x + PAD, right = x + pw - PAD, inner = right - left;
   let y = H - 84 - height;
+
+  drawMarks(g, marks, look, [title, [x, y, pw, height]]);
+  if (names) g.drawImage(names, 0, 0, W, H);
+
+  th.panel(g, ...title);
+  text(city, W / 2, 124, 64, tw - 60, "", ink, "center");
+  text(day, W / 2, 170, 30, tw - 60, "italic", muted, "center");
   th.panel(g, x, y, pw, height);
   y += PAD;
   if (me) {
@@ -254,8 +263,12 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
   const save = $("share-save") as HTMLButtonElement;
   const tabs = [...card.querySelectorAll<HTMLButtonElement>("[data-share]")];
   const looks = [...card.querySelectorAll<HTMLButtonElement>("[data-look]")];
-  /** The city in the looks seen since the sheet opened. */
-  const bases = new Map<Look, ImageBitmap>();
+  const keeps = $("share-keeps") as HTMLInputElement;
+  const keepsRow = $("share-keeps-row");
+  /** The city and its names in the looks seen since the sheet opened. */
+  const bases = new Map<Look, { city: ImageBitmap; names: ImageBitmap | null }>();
+  let frame: Frame | null = null;
+  let marks: Mark[] = [];
   let look: Look = "game";
   let state: ShareState | null = null;
   let file: File | null = null;
@@ -264,6 +277,16 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
   let turn = 0;
 
   const sharing = (f: File) => !!navigator.canShare?.({ files: [f] });
+
+  /** The city in a look, with its names. */
+  async function picture(l: Look) {
+    const [city, names] = await Promise.all([cityPicture(l), frame ? nameLayer(frame, l, d.city(), [...PANELS, ...rooms(marks)]) : null]);
+    return { city, names };
+  }
+  const drop = (b?: { city: ImageBitmap; names: ImageBitmap | null } | null) => {
+    b?.city.close();
+    b?.names?.close();
+  };
 
   /** Draws the choice and has the file ready: sharing needs it at the tap. */
   async function draw() {
@@ -274,7 +297,7 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
     go.disabled = save.disabled = true;
     for (const b of tabs) b.classList.toggle("on", b.dataset.share === what);
     for (const b of looks) b.classList.toggle("on", b.dataset.look === look);
-    drawCard(canvas, base, what, d.city(), d.side() ?? "fire", state, look);
+    drawCard(canvas, base.city, what, d.city(), d.side() ?? "fire", state, look, base.names, keeps.checked ? marks : []);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.9));
     if (mine !== turn || !blob) return;
     file = new File([blob], "glut-und-flut.jpg", { type: "image/jpeg" });
@@ -289,10 +312,15 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
     file = null;
     go.disabled = save.disabled = true;
     try {
-      const [s, b] = await Promise.all([d.state(), cityPicture(look)]);
-      if (mine !== turn) return b.close();
+      const f = await shareFrame();
+      if (mine !== turn) return;
+      frame = f;
+      marks = f ? await keepMarks(f) : [];
+      const [s, b] = await Promise.all([d.state(), picture(look)]);
+      if (mine !== turn) return drop(b);
       if (!s) throw new Error("no ranking");
-      for (const old of bases.values()) old.close();
+      keepsRow.hidden = !marks.length;
+      for (const old of bases.values()) drop(old);
       bases.clear();
       bases.set(look, b);
       state = s;
@@ -314,9 +342,9 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
     if (!bases.has(next)) {
       card.classList.add("drawing");
       go.disabled = save.disabled = true;
-      const b = await cityPicture(next).catch(() => null);
+      const b = await picture(next).catch(() => null);
       // Closed meanwhile, or another choice.
-      if (mine !== turn) return b?.close();
+      if (mine !== turn) return drop(b);
       card.classList.remove("drawing");
       if (!b) {
         toast(t("share.failed"), 5000);
@@ -339,6 +367,10 @@ export function setupShare(d: { city: () => string; side: () => Faction | null; 
       void draw();
     };
   for (const b of looks) b.onclick = () => void show(b.dataset.look as Look);
+  keeps.onchange = () => {
+    card.classList.remove("drawing");
+    void draw();
+  };
   $("share-open").onclick = () => void open();
   $("share-close").onclick = close;
   addEventListener("popstate", close);

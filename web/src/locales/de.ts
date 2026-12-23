@@ -769,6 +769,7 @@ export const de = {
   "share.look.stitch": "Gestickt",
   "share.look.game": "Im Spiel",
   "share.look.plan": "Alte Karte",
+  "share.keeps": "Glut und Eis zeigen",
   "share.save": "Bild speichern",
   "share.failed": "Das Bild ist gerade nicht fertig geworden. Versuch es gleich noch einmal.",
   "share.rank": "Platz {rank} · {pts} Punkte",

@@ -84,6 +84,7 @@ pub(super) async fn live_sides(s: &AppState, slug: &str) -> Result<Sides, Respon
                 front: ids("front"),
                 values,
                 sources: serde_json::from_value(v["src"].clone()).unwrap_or_default(),
+                keeps: serde_json::from_value(v["keeps"].clone()).unwrap_or_default(),
             });
         }
         r.nodes.wanted.store(true, Ordering::Relaxed);

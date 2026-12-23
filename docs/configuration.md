@@ -599,7 +599,7 @@ Set by the import scripts (`new-region.sh` takes `SHARD`, `LANGUAGE`, `TIMEZONE`
 | `language` | `de` | Fallback language of the app (two letters). |
 | `timezone` | `Europe/Berlin` | IANA zone: local days and hours (dashboard, "released next day", demo day). |
 | `city_in` | NULL | How the app says "in <city>" per language, e.g. `{"de": "im Furttal", "en": "in the Furttal"}`. |
-| `hotspot_lat`, `hotspot_lon`, `hotspot_area_m` | NULL (centroid, 700 m) | Area for automatic hotspot sites. |
+| `hotspot_lat`, `hotspot_lon`, `hotspot_area_m` | NULL (centroid, 700 m) | Area for automatic hotspot sites. The point is also the city's centre: where the app opens and what the share picture shows. |
 | `demo_label` | NULL (`christmas-saturday`) | Name key of the demo day. |
 | `demo_day` | NULL (`2025-12-06`) | Day of the simulated demo dataset. |
 | `boundary_geom`, `bounds_*`, `centroid_geom` | – | Outline (location match, basemap bounds), centre. |

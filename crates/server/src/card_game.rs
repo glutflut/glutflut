@@ -12,7 +12,9 @@ use crate::card::{escape, px, Geo, Sides, Spec, H, W};
 // Same values as web/src/geo.ts GLOW, CORE and basemap.ts NIGHT.
 const BG: &str = "#0b0e13";
 const EARTH: &str = "#10141b";
-const WATER: &str = "#0a1a2b";
+/// Bluer than on the map: small and without the lake around it, a shore is
+/// what makes a town recognisable.
+const WATER: &str = "#123a5e";
 const NEUTRAL: &str = "#6c7889";
 const GLOW: [&str; 3] = ["#ff7a1a", "#2f9bff", "#d05cf0"];
 const CORE: [&str; 3] = ["#ffe0b3", "#c9e8ff", "#f5d0ff"];

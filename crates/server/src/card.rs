@@ -18,6 +18,7 @@ const INK: &str = "#4a3b2a";
 const FIRE: &str = "#b23a1e";
 const WATER: &str = "#24508f";
 const FRONT: &str = "#7a5a8a";
+const LAKE: &str = "#a9c3c8";
 
 /// The picture's look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,6 +71,8 @@ pub struct Sides {
     pub front: Vec<i64>,
     pub values: HashMap<i64, (f32, f32)>,
     pub sources: Vec<(i64, u8, bool)>,
+    /// Permanent sources: node, side, look, crest (drawn on the phone).
+    pub keeps: Vec<(i64, u8, u16, u16)>,
 }
 
 impl Sides {
@@ -308,8 +311,24 @@ fn plan_svg(spec: &Spec, geo: &Geo, sides: &Sides) -> String {
 <rect width="{W}" height="{H}" fill="{PAPER}"/>
 <rect width="{W}" height="{H}" filter="url(#grain)"/>
 <rect width="{W}" height="{H}" fill="url(#vign)"/>
-<g clip-path="url(#frame)" fill="none" stroke="{INK}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75">
 "#
+    );
+    // Lakes and rivers: a blue wash.
+    let mut lake = String::new();
+    for ring in geo.water.iter().flatten() {
+        let pts: Vec<_> = ring.iter().map(|p| spec.px(p[0], p[1])).collect();
+        path_d(&pts, &mut lake);
+        lake.push('Z');
+    }
+    if !lake.is_empty() {
+        let _ = writeln!(
+            s,
+            r#"<path clip-path="url(#frame)" d="{lake}" fill="{LAKE}" fill-opacity="0.75" fill-rule="evenodd"/>"#
+        );
+    }
+    let _ = writeln!(
+        s,
+        r#"<g clip-path="url(#frame)" fill="none" stroke="{INK}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75">"#
     );
     // Streets in three pen widths.
     let mut rng = StdRng::seed_from_u64(31);

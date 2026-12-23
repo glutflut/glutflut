@@ -771,6 +771,7 @@ export const es: Dict = {
   "share.look.stitch": "Bordado",
   "share.look.game": "El juego",
   "share.look.plan": "Mapa antiguo",
+  "share.keeps": "Mostrar brasas y hielo",
   "share.save": "Guardar imagen",
   "share.failed": "La imagen no está lista. Inténtalo de nuevo en un momento.",
   "share.rank": "Puesto {rank} · {pts} puntos",

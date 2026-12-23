@@ -593,6 +593,7 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                     .route("/api/overview", get(overview_handler))
                     .route("/api/leaderboard", get(board_handler))
                     .route("/api/share.jpg", get(share::share_jpg))
+                    .route("/api/share.json", get(share::share_json))
                     .route("/api/version", get(version_handler))
                     .route("/api/health", get(health_handler))
                     .route("/api/maintenance", get(maintenance::public))

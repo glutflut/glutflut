@@ -222,20 +222,27 @@ pub(crate) fn source_item(
                 .flatten(),
             sieged: s.sieged,
             linked: s.linked,
-            look: if s.kind == SourceKind::Keep && rules.keep.looks {
-                s.look
-            } else {
-                0
-            },
-            crest: if s.kind == SourceKind::Keep && rules.keep.emblem_m > 0.0 {
-                crate::keep::crest(s.emblem)
-            } else {
-                0
-            },
+            look: shown_look(s, rules).0,
+            crest: shown_look(s, rules).1,
             image: (s.kind == SourceKind::Keep && rules.keep.images && s.image != 0)
                 .then(|| crate::gateway::keep_images::name(s.image)),
         })
     }
+}
+
+/// A permanent source's look and crest as everyone sees them (0: the usual,
+/// none), as far as the rules have them on.
+fn shown_look(s: &ElementSource, rules: &Rules) -> (u16, u16) {
+    if s.kind != SourceKind::Keep {
+        return (0, 0);
+    }
+    let look = if rules.keep.looks { s.look } else { 0 };
+    let crest = if rules.keep.emblem_m > 0.0 {
+        crate::keep::crest(s.emblem)
+    } else {
+        0
+    };
+    (look, crest)
 }
 
 /// Uncover the finds within `uncover_m` of `at` for the player in `slot`
@@ -1036,11 +1043,13 @@ const OVERVIEW_EVERY_S: f64 = 4.0;
 
 /// When asked: `{t, fire, water, front, v, src, settled}`: node ids per side
 /// (unix s), `v` `[id, fire %, water %]` of every node with a side, `src` the
-/// claimed sources `[id, 1 fire | 2 water, permanent]`, `settled` once the
-/// territory has spread back after a load (pictures for posts).
+/// claimed sources `[id, 1 fire | 2 water, permanent]`, `keeps` the permanent
+/// ones `[id, side, look, crest]`, `settled` once the territory has spread
+/// back after a load (pictures for posts).
 pub fn nodes_tick(
     share: Res<NodesJson>,
     sim: Res<ElementSim>,
+    rules: Res<crate::sim::GameRules>,
     geo: Query<&GeoNode>,
     sources: Query<(&GeoNode, &ElementSource)>,
 ) {
@@ -1071,8 +1080,17 @@ pub fn nodes_tick(
             (g.id, side, s.kind == SourceKind::Keep)
         })
         .collect();
+    let keeps: Vec<(i64, u8, u16, u16)> = sources
+        .iter()
+        .filter(|(_, s)| s.life.is_some() && s.kind == SourceKind::Keep)
+        .map(|(g, s)| {
+            let (look, crest) = shown_look(s, &rules.0);
+            let side = if s.faction == Faction::Fire { 1 } else { 2 };
+            (g.id, side, look, crest)
+        })
+        .collect();
     let json = serde_json::json!({ "t": now_s(), "fire": s.fire, "water": s.water,
-                                   "front": s.front, "v": v, "src": src,
+                                   "front": s.front, "v": v, "src": src, "keeps": keeps,
                                    "settled": sim.settled() });
     *share.0.json.write().unwrap() = Some(json.to_string().into());
 }

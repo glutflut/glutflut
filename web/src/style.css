@@ -1654,11 +1654,13 @@ body.outside #actions { display: none; }
 #share-close { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; }
 #share .tabs { justify-content: center; }
 #share-pic + .tabs { margin: 10px 0 0; }
-#share-pic { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 236px); border-radius: 6px; transition: opacity 0.2s; }
+#share-pic { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 268px); border-radius: 6px; transition: opacity 0.2s; }
 #share:is(.busy, .drawing) #share-pic { opacity: 0.15; background: var(--raised); animation: share-wait 1.2s ease-in-out infinite alternate; }
 @keyframes share-wait { to { opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) { #share:is(.busy, .drawing) #share-pic { animation: none; } }
-#share.busy .tabs { visibility: hidden; }
+#share.busy :is(.tabs, #share-keeps-row) { visibility: hidden; }
+#share-keeps-row { display: block; margin-top: 8px; font-size: 14px; }
+#share-keeps-row[hidden] { display: none; }
 #share .row { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
 #share .row button { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
 #share .row button.primary { background: var(--gold); color: var(--ink); }
