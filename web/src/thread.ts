@@ -2,7 +2,8 @@
 // along the streets, drawn as a twisted cord in the side's colour. Those with a
 // source of this player are thicker and say their length; one that grew or tore
 // flashes for a moment. A tap says how long it is and of how many sources
-// (`at`; on a junction of it in that junction's card, main.ts).
+// (`at`; on a junction of it in that junction's card, main.ts). Where one
+// player's stretch is over the rule's cap, less of it counts (`counts`).
 import type * as maplibregl from "maplibre-gl";
 import { t } from "./i18n";
 import { CORE, distM, GLOW } from "./geo";
@@ -59,6 +60,7 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
   let first = true;
   let flash = new Set<ThreadView>();
   let timer = 0;
+  const capped = (x?: ThreadView) => !!x && x.counts < x.m;
   const own = (x: ThreadView, mine = d.mine()) => x.nodes.some((n) => mine.has(n));
 
   function draw() {
@@ -71,7 +73,7 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
         geometry: { type: "LineString", coordinates: x.line },
       }));
     // The length of the player's own, halfway along.
-    for (const x of items) if (x.line.length > 1 && own(x, mine)) features.push({ type: "Feature", properties: { mine: true, text: `${x.m} m` }, geometry: { type: "Point", coordinates: middle(x.line) } });
+    for (const x of items) if (x.line.length > 1 && own(x, mine)) features.push({ type: "Feature", properties: { mine: true, text: capped(x) ? t("thread.label", { m: x.m, c: x.counts }) : `${x.m} m` }, geometry: { type: "Point", coordinates: middle(x.line) } });
     // Own threads on top.
     features.sort((a, b) => Number(a.properties!.mine) - Number(b.properties!.mine));
     (map.getSource("threads") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
@@ -102,7 +104,10 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
         const px = x.line.length > 1 ? off(p, x.line) : Infinity;
         if (px <= reach && (!hit || px < hit.px)) hit = { x, px };
       }
-      return hit && { text: t(`thread.tap.${hit.x.side}`, { m: hit.x.m, n: hit.x.nodes.length }), px: hit.px };
+      if (!hit) return null;
+      const { x, px } = hit;
+      const text = t(`thread.tap.${x.side}`, { m: x.m, n: x.nodes.length });
+      return { text: capped(x) ? `${text}. ${t("thread.counts", { c: x.counts })}` : text, px };
     },
     set(next: ThreadView[]) {
       const mine = d.mine();
@@ -123,9 +128,12 @@ export function setupThreads(map: maplibregl.Map, d: { mine: () => Set<number>; 
         }
         for (const x of next) {
           if (!own(x, mine)) continue;
-          const from = Math.max(0, ...before.filter((o) => o.side === x.side && o.nodes.some((n) => x.nodes.includes(n))).map((o) => o.m));
+          const olds = before.filter((o) => o.side === x.side && o.nodes.some((n) => x.nodes.includes(n)));
+          const from = Math.max(0, ...olds.map((o) => o.m));
           if (x.m > from) flash.add(x);
           if (!from && x.side === d.side()) word ||= t(`thread.new.${x.side}`, { m: x.m });
+          // It just went over what counts from one player.
+          if (from && x.side === d.side() && capped(x) && !olds.some(capped)) word ||= t("thread.capped", { m: x.m, c: x.counts });
         }
       }
       first = false;

@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Rule `[thread] cap_m` (off): only so many metres of a thread count from one
+  player, for ageing and points; longer takes several. The app says so.
 - Links (https) in letters and chapter stories can be tapped.
 - The share picture in three styles: as in the game (first), embroidered, old map.
 - Fix: a restart no longer empties the day's list for up to three hours: the

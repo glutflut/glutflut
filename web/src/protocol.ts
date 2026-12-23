@@ -215,7 +215,7 @@ export type RingView = { side: Faction, line: Array<[number, number]>, until: nu
 /**
  * What the app gets of a thread (`ServerMsg::Threads`).
  */
-export type ThreadView = { side: Faction, m: number, nodes: number[], line: Array<[number, number]>, };
+export type ThreadView = { side: Faction, m: number, counts: number, nodes: number[], line: Array<[number, number]>, };
 
 /**
  * What the app gets (`ServerMsg::Dream`).

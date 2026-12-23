@@ -36,9 +36,10 @@ function chain(from, n) {
 }
 const threads = [
   // One without a line must not shift what a tap finds.
-  { side: "fire", m: 111, nodes: [1, 2, 3, 4], line: [HOME] },
-  { side: "fire", m: 640, ...chain([-150, -60], 9) },
-  { side: "water", m: 480, ...chain([60, 60], 9) },
+  { side: "fire", m: 111, counts: 111, nodes: [1, 2, 3, 4], line: [HOME] },
+  { side: "fire", m: 640, counts: 640, ...chain([-150, -60], 9) },
+  // One player's stretch over the cap: less counts.
+  { side: "water", m: 480, counts: 300, ...chain([60, 60], 9) },
 ];
 const br = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const p = await (await br.newContext({ viewport: { width: 360, height: 640 } })).newPage();
@@ -110,6 +111,10 @@ const c = await tap(P.get(j), [0, 0], 0);
 check(/Glut-Faden: 640 m/.test(c.card) && !c.toast, `junction on a thread: ${c.card.split("\n").find((x) => /Faden/.test(x))}`);
 check(await p.evaluate(() => { const r = document.getElementById("node-card").getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.getElementById("join").getBoundingClientRect().top; }), "its card fits above the button");
 await p.screenshot({ path: `${out}card.png` });
+const w = await tap(P.get(threads[2].nodes[4]), [0, 0], 0);
+check(/Flut-Faden: 480 m/.test(w.card) && /Es zählen 300 m/.test(w.card), `over the cap: ${w.card.split("\n").find((x) => /Faden/.test(x))}`);
+check(await p.evaluate(() => { const r = document.getElementById("node-card").getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.getElementById("join").getBoundingClientRect().top; }), "that card fits too");
+await p.screenshot({ path: `${out}capped.png` });
 console.log(`${Math.round((Date.now() - t0) / 1000)} s`);
 await br.close();
 console.log(ok ? "all ok" : "FAILED");

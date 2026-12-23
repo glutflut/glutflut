@@ -3,7 +3,8 @@
 //! (`sim::expire_sources`), and points when a side's longest thread beats its
 //! longest of the day (region time), shared by the players of its sources and
 //! measured by the side's usual longest (mean of its last days,
-//! `game.thread_day`). The app draws them (`ServerMsg::Threads`).
+//! `game.thread_day`). With `cap_m` only so much of one player's stretch counts
+//! for all that. The app draws them (`ServerMsg::Threads`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,6 +28,8 @@ pub struct View {
     #[ts(as = "crate::protocol::Faction")]
     pub side: &'static str,
     pub m: u32,
+    /// Metres of it that count (`cap_m`).
+    pub counts: u32,
     /// Its sources in order.
     #[ts(type = "number[]")]
     pub nodes: Vec<i64>,
@@ -168,16 +171,22 @@ pub fn tick(
     for f in Faction::ALL {
         let k = f.index();
         let at: Vec<usize> = mine.iter().filter(|x| x.1 == f).map(|x| x.0).collect();
-        let found = r.find(streets, &at, |i| {
+        let mut found = r.find(streets, &at, |i| {
             let (fire, water) = state[i];
             ElementState { fire, water }.owner() == Some(f)
         });
+        let by: HashMap<usize, u32> = mine
+            .iter()
+            .filter_map(|&(i, _, by)| Some((i, by?)))
+            .collect();
+        r.count(&mut found, |i| by.get(&i).copied());
         for x in &found {
             for &i in &x.nodes {
-                th.slow[i] = r.speed(x.m);
+                th.slow[i] = r.speed(x.counts);
             }
         }
-        if let Some(x) = found.first().filter(|x| x.m > best[k]) {
+        let most = (found.iter()).max_by(|a, b| a.counts.total_cmp(&b.counts));
+        if let Some(x) = most.filter(|x| x.counts > best[k]) {
             let by: Vec<u32> = mine
                 .iter()
                 .filter(|(i, ..)| x.nodes.contains(i))
@@ -185,7 +194,7 @@ pub fn tick(
                 .collect();
             if !first {
                 let usual = th.usual(k, day, r.usual_m[k]);
-                let (all, n) = (r.points(x.m, best[k], usual), by.len() as f32);
+                let (all, n) = (r.points(x.counts, best[k], usual), by.len() as f32);
                 let mut each: HashMap<u32, f32> = HashMap::new();
                 for slot in by {
                     *each.entry(slot).or_default() += 1.0;
@@ -194,7 +203,7 @@ pub fn tick(
                     scores.earn(slot, all * sources / n);
                 }
             }
-            best[k] = x.m;
+            best[k] = x.counts;
         }
         changed |= th.found[k] != found;
         th.found[k] = found;
@@ -207,7 +216,7 @@ pub fn tick(
         return;
     }
     // The junctions of each thread with the streets between its sources.
-    let mut ways: Vec<(Faction, u32, Vec<usize>, Vec<usize>)> = Vec::new();
+    let mut ways: Vec<(Faction, [u32; 2], Vec<usize>, Vec<usize>)> = Vec::new();
     for f in Faction::ALL {
         let of: HashSet<usize> = mine.iter().filter(|x| x.1 == f).map(|x| x.0).collect();
         for x in &th.found[f.index()] {
@@ -223,7 +232,12 @@ pub fn tick(
                     None => way.push(w[1]),
                 }
             }
-            ways.push((f, x.m.round() as u32, x.nodes.clone(), way));
+            ways.push((
+                f,
+                [x.m, x.counts].map(|m| m.round() as u32),
+                x.nodes.clone(),
+                way,
+            ));
         }
     }
     let need: HashSet<usize> = ways.iter().flat_map(|w| w.3.iter().copied()).collect();
@@ -233,9 +247,10 @@ pub fn tick(
         .collect();
     let none = Lines::default();
     let lines = lines.as_deref().unwrap_or(&none);
-    let views = ways.into_iter().map(|(f, m, nodes, way)| View {
+    let views = ways.into_iter().map(|(f, [m, counts], nodes, way)| View {
         side: f.as_str(),
         m,
+        counts,
         nodes: nodes.iter().filter_map(|i| Some(at.get(i)?.0)).collect(),
         line: lines.over(
             &way.iter()
@@ -319,6 +334,51 @@ mod tests {
         w.resource_mut::<GameRules>().0.thread.enabled = false;
         w.resource_mut::<Threads>().found = Default::default();
         assert!(look(&mut w).0.is_empty());
+    }
+
+    /// One player's stretch counts up to the cap; a second one adds to it.
+    #[test]
+    fn alone_it_stops_at_the_cap() {
+        let mut r = elements_shared::rules::Rules::default();
+        r.thread.enabled = true;
+        r.thread.points = 60.0;
+        r.thread.usual_m = [600.0; 2];
+        r.thread.cap_m = 400.0;
+        let (nodes, edges) = line(9, 100.0, &[]);
+        let mut w = world(r.clone(), nodes, edges);
+        let mut scores = Scores::new(None, "t".into(), Default::default(), Default::default());
+        let a = player(&mut scores, "a", Faction::Water);
+        let b = player(&mut scores, "b", Faction::Water);
+        w.insert_resource(scores);
+        w.init_resource::<Threads>();
+        let put = |w: &mut World, id: i64, by: u32| {
+            let (f, k) = (Faction::Water, SourceKind::Claim);
+            let c = ElementSource::claim(&r, f, k, 6000.0, Some(by), 1.0, false, 0.0);
+            let e = ent(w, id);
+            w.entity_mut(e).insert(c);
+        };
+        (1..=5).for_each(|id| put(&mut w, id, a));
+        steps(&mut w, 40);
+        assert_eq!(look(&mut w), (vec![400.0], 0));
+        (6..=7).for_each(|id| put(&mut w, id, a));
+        steps(&mut w, 40);
+        assert_eq!(
+            look(&mut w),
+            (vec![600.0], 0),
+            "longer, but it pays nothing"
+        );
+        let v = &w.resource::<Threads>().views[0];
+        assert_eq!((v.m, v.counts), (600, 400));
+        let slow = w.resource::<Threads>().slow_at(0);
+        assert!((slow - r.thread.speed(400.0)).abs() < 1e-6);
+        // b adds 200 m of road: 150 m around their sources, a's stay capped.
+        (8..=9).for_each(|id| put(&mut w, id, b));
+        steps(&mut w, 40);
+        assert_eq!(look(&mut w).0, [800.0]);
+        assert_eq!(w.resource::<Threads>().views[0].counts, 550);
+        let s = w.resource::<Scores>();
+        let got = [a, b].map(|p| s.get(p).unwrap().today);
+        assert!(got[0] > got[1] && got[1] > 0, "{got:?}");
     }
 
     /// The usual longest: the rule's until three days are known, never today.

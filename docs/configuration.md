@@ -541,6 +541,7 @@ A side's sources that follow each other along the streets, at most `gap_m` apart
 | `full_m` | 1000 | – | Length for the full effect (m). |
 | `points` | 200 | – | Points of a day in which a side's longest thread gets as long as its usual one (longer: in proportion), shared by the players of its sources; each new metre pays once (0 = none). |
 | `usual_m` | [1000, 600] | m | Usual longest thread of a day, fire and water, until the region has 3 days of its own (then their mean over 14 days, `game.thread_day`). |
+| `cap_m` | 0 | – | Metres of a thread that count from one player, for ageing and points (0 = all): half the way to the next source on either side of each of theirs. The cord is drawn in full and says what counts. Stretches at permanent sources always count. |
 
 #### `[reinforce]` (claims at the front)
 

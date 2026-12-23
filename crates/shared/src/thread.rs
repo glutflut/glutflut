@@ -3,7 +3,8 @@
 //! longest way through such sources that is nowhere a detour (the longest
 //! shortest path), so a chain across town counts and a heap in one square
 //! doesn't. While it holds, its sources age slower, the longer the slower; a
-//! link taken by the other side leaves two shorter ones.
+//! link taken by the other side leaves two shorter ones. With `cap_m`, one
+//! player's stretch counts only up to that: longer takes several.
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -31,6 +32,9 @@ pub struct Thread {
     /// Usual longest thread of a day (m), fire and water: measured per side,
     /// as hills and old towns favour one. Until the region has days of its own.
     pub usual_m: [f32; 2],
+    /// Metres of a thread that count from one player, for ageing and points
+    /// (0 = all). It is drawn in full.
+    pub cap_m: f32,
 }
 
 impl Default for Thread {
@@ -43,15 +47,33 @@ impl Default for Thread {
             full_m: 1000.0,
             points: 200.0,
             usual_m: [1000.0, 600.0],
+            cap_m: 0.0,
         }
     }
 }
 
-/// One thread: its sources in order (dense node indices) and its length (m).
+/// One thread: its sources in order (dense node indices), its length (m), the
+/// distances between them and how much of it counts (`Thread::count`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub nodes: Vec<usize>,
     pub m: f32,
+    pub legs: Vec<f32>,
+    pub counts: f32,
+}
+
+impl Found {
+    /// Metres per player: half the way to the source before and after each of
+    /// theirs. Sources of nobody known (`by` = `None`) are left out.
+    pub fn hands(&self, by: impl Fn(usize) -> Option<u32>) -> HashMap<u32, f32> {
+        let mut out = HashMap::new();
+        for (w, m) in self.nodes.windows(2).zip(&self.legs) {
+            for p in w.iter().filter_map(|&i| by(i)) {
+                *out.entry(p).or_default() += m / 2.0;
+            }
+        }
+        out
+    }
 }
 
 #[derive(PartialEq)]
@@ -75,6 +97,19 @@ impl Thread {
     /// Ageing factor in a thread of `m` metres.
     pub fn speed(&self, m: f32) -> f32 {
         1.0 - (1.0 - self.age_factor) * (m / self.full_m.max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// Sets what counts of each thread: at most `cap_m` per player, all of it
+    /// around sources of nobody known (permanent ones). `by`: whose a source is.
+    pub fn count(&self, found: &mut [Found], by: impl Fn(usize) -> Option<u32>) {
+        for x in found {
+            let over = |m: &f32| (m - self.cap_m).max(0.0);
+            x.counts = if self.cap_m > 0.0 {
+                x.m - x.hands(&by).values().map(over).sum::<f32>()
+            } else {
+                x.m
+            };
+        }
     }
 
     /// Points for a longest thread of `m` when the day's longest was `best`
@@ -132,10 +167,15 @@ impl Thread {
                 continue;
             }
             nodes.iter().for_each(|&k| free[k] = false);
+            let legs = (nodes.windows(2))
+                .map(|w| back[&w[0]].1 - back[&w[1]].1)
+                .collect();
             // What hung on it may be threads of their own.
             todo.extend(all.into_iter().filter(|&k| free[k]));
             out.push(Found {
                 m: back[&b].1,
+                legs,
+                counts: back[&b].1,
                 nodes: nodes.into_iter().map(|k| at[k]).collect(),
             });
         }
@@ -272,6 +312,29 @@ mod tests {
         // 0..5 and the branch is as long as 0..9; the rest hangs on.
         assert_eq!(f[0].m, 900.0);
         assert_eq!(f.iter().map(|x| x.nodes.len()).sum::<usize>(), 14);
+    }
+
+    #[test]
+    fn one_player_counts_up_to_the_cap() {
+        let (mut t, s) = (Thread::default(), line(12));
+        let all: Vec<usize> = (0..12).collect();
+        let mut f = t.find(&s, &all, |_| true);
+        assert_eq!(f[0].legs, [100.0; 11]);
+        t.count(&mut f, |_| Some(1));
+        assert_eq!(f[0].counts, 1100.0, "no cap");
+        t.cap_m = 500.0;
+        t.count(&mut f, |_| Some(1));
+        assert_eq!((f[0].m, f[0].counts), (1100.0, 500.0), "alone");
+        // One source of a friend at the end adds its own stretch, no more.
+        t.count(&mut f, |i| Some(u32::from(i == 0)));
+        assert_eq!(f[0].counts, 550.0);
+        t.count(&mut f, |i| Some(u32::from(i < 6)));
+        assert_eq!(f[0].counts, 1000.0, "half each");
+        t.count(&mut f, |i| Some(i as u32 % 3));
+        assert_eq!(f[0].counts, 1100.0, "three");
+        // Permanent sources are nobody's: around them all counts.
+        t.count(&mut f, |i| (i > 3).then_some(1));
+        assert_eq!(f[0].counts, 850.0);
     }
 
     #[test]
