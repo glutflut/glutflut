@@ -975,7 +975,8 @@ mod shipped {
         let mut on = super::Rules::from_file(root.join("threads.toml")).unwrap();
         assert!(!off.thread.enabled && on.thread.enabled);
         on.name = off.name.clone();
-        on.thread.enabled = false;
+        assert_eq!(on.thread.cap_m, 300.0);
+        on.thread = off.thread.clone();
         assert_eq!(format!("{on:?}"), format!("{off:?}"));
     }
 }

@@ -5,3 +5,5 @@ base = "default.toml"
 
 [thread]
 enabled = true
+# Longer than this takes more than one player (lab round 42).
+cap_m = 300
