@@ -11,6 +11,8 @@ All notable changes to Glut & Flut. Versions follow
 - Rule `[thread] cap_m` (off): only so many metres of a thread count from one
   player, for ageing and points; longer takes several. The app says so.
 - Links (https) in letters and chapter stories can be tapped.
+- Indoor import: `num` fixes a junction's id, so printed sheets stay good when the
+  graph changes; much faster on a big database.
 - Fix: the share picture shows the city's centre, not wherever most junctions are
   held (Konstanz got a picture of its neighbour town). Wider, with visible water
   and names, and with the permanent sources in their looks (a switch turns them

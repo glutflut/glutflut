@@ -10,9 +10,13 @@
 # `source: "fire" | "water"` (a natural source; not on screens). LineStrings
 # are paths between two junctions: `from`/`to` keys, or their end points
 # within 2 m of a junction. Draw it in QGIS or geojson.io over a hall plan.
+# `num` (0 to 999999) fixes a junction's number, and so its id and its printed
+# code: with it, junctions can move, be renamed or left out and the sheets on
+# the walls stay good. Without, they are numbered in file order after those.
 # The region starts active and unlisted (by link only), rule set `indoor`
 # (rules/indoor.toml, or your own `indoor.toml` next to ELEMENTS_RULES).
-# Re-running replaces junctions and paths (ids change: print the sheets again).
+# Re-running replaces junctions and paths; a junction without `num` may get
+# another id (print its sheet again). Then reload the region.
 # Env: LANGUAGE (de), TIMEZONE (Europe/Berlin), SHARD (eu), RULES (indoor).
 set -euo pipefail
 : "${ELEMENTS_DB:?set ELEMENTS_DB}"
@@ -32,6 +36,11 @@ import json, math, sys
 path, slug, name, lang, tz, shard, rules, lo = sys.argv[1:]
 g = json.load(open(path))
 pts, lines = {}, []
+nums = [(f.get("properties") or {}).get("num") for f in g["features"] if f["geometry"]["type"] == "Point"]
+nums = [n for n in nums if n is not None]
+if any(type(n) is not int or not 0 <= n < 1_000_000 for n in nums): sys.exit("num: a whole number from 0 to 999999")
+if len(set(nums)) < len(nums): sys.exit("num: the same number twice")
+free = max(nums, default=-1) + 1
 for f in g["features"]:
     t, p = f["geometry"]["type"], f.get("properties") or {}
     if t == "Point":
@@ -42,7 +51,9 @@ for f in g["features"]:
         if src and p.get("screen"): sys.exit(f"{k}: a screen can't be a source")
         lon, lat = f["geometry"]["coordinates"][:2]
         typ = "screen" if p.get("screen") else {"fire": "plain_fire_source", "water": "plain_water_source"}.get(src, "crossing")
-        pts[k] = (len(pts), lat, lon, str(p.get("label") or k), typ)
+        n = p.get("num")
+        if n is None: n, free = free, free + 1
+        pts[k] = (n, lat, lon, str(p.get("label") or k), typ)
     elif t == "LineString":
         lines.append((p, f["geometry"]["coordinates"]))
 def dist(a, b):
@@ -68,8 +79,10 @@ print(f"""INSERT INTO geo.regions (slug, name, active, listed, language, timezon
 print(f"CREATE TEMP TABLE r ON COMMIT DROP AS SELECT id FROM geo.regions WHERE slug = {q(slug)};")
 # Its own block of node ids (as new-region.sh): kept on a re-run, else the next free million.
 hi = 1_000_000_000 if int(lo) < 1_000_000_000 else int(lo) + 1_000_000_000
+# MATERIALIZED: else min(id) walks the whole id index (a minute on a big table).
 print(f"""CREATE TEMP TABLE o ON COMMIT DROP AS
-  SELECT coalesce((SELECT (min(id) / 1000000) * 1000000 FROM geo.nodes WHERE region_id = (SELECT id FROM r)),
+  WITH mine AS MATERIALIZED (SELECT id FROM geo.nodes WHERE region_id = (SELECT id FROM r))
+  SELECT coalesce((SELECT (min(id) / 1000000) * 1000000 FROM mine),
                   (SELECT (max(id) / 1000000 + 1) * 1000000 FROM geo.nodes WHERE id >= {lo} AND id < {hi}), {lo}) AS base;""")
 print("DELETE FROM geo.edges WHERE region_id = (SELECT id FROM r);")
 print("DELETE FROM geo.nodes WHERE region_id = (SELECT id FROM r);")
