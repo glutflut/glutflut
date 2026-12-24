@@ -685,12 +685,12 @@ async function main() {
       const day = new Date().toLocaleDateString("sv");
       if (dream.set(m.on) && load(KEYS.dreamSeen) !== day) {
         save(KEYS.dreamSeen, day);
-        toast(t("dream.night"));
+        toast(t("dream.night"), 9000, 6000);
       }
       // The morning after: how many dreams came true (once per dawn, within 12 h).
       if (!m.on && m.dreamt > 0 && Date.now() / 1000 - m.dawn < 12 * 3600 && load(KEYS.dawnSeen) !== String(m.dawn)) {
         save(KEYS.dawnSeen, String(m.dawn));
-        toast(t("dream.dawn", { n: m.came_true, of: m.dreamt }));
+        toast(t("dream.dawn", { n: m.came_true, of: m.dreamt }), 8000, 5000);
       }
     },
     ringclosed: (m) => {
