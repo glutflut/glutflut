@@ -1035,8 +1035,8 @@ body.game .maplibregl-ctrl-attrib a { color: #ccd; }
   50% { box-shadow: 0 0 0 8px rgba(255, 212, 59, 0.3); transform: scale(1.12); }
 }
 @media (prefers-reduced-motion: reduce) { #nav-invite.nudge { animation: none; } }
-#nav-radar.on { color: var(--water-light); border-color: var(--water-light); }
-#nav-clouds.on { color: #e2e8f0; border-color: #e2e8f0; }
+/* A map layer that is on (rain, clouds, mood). */
+#nav-drawer button.on { color: var(--water-light); }
 
 /* Claimed source building up on enemy ground: turning dashed ring. */
 .source .spin {

@@ -250,6 +250,7 @@ function setupProduct(
     on = v;
     if (!fixed) save(p.key, v ? "1" : "0");
     btn.classList.toggle("on", v);
+    btn.setAttribute("aria-pressed", String(v));
     clearInterval(timer);
     if (!v) return (clear(), Promise.resolve());
     timer = window.setInterval(() => void refresh().catch(() => {}), REFRESH_MS);

@@ -138,6 +138,7 @@ export function setupMood(map: maplibregl.Map, slug: () => string, auto: boolean
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     }
     btn.classList.toggle("on", visible);
+    btn.setAttribute("aria-pressed", String(visible));
   }
 
   /** `quiet`: nobody asked for it, so no word if there is nothing to show. */
