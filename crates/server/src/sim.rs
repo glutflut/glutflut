@@ -416,7 +416,12 @@ pub fn setup_elements(
         })
         .collect();
     let any_marked = !marked.is_empty();
-    let seeds = elements_shared::source::natural_seeds(marked, &elev);
+    // A hall: none, or just the marked ones (never by elevation, it's flat).
+    let seeds = match &rules.0.indoor {
+        i if i.enabled && !i.natural => Vec::new(),
+        i if i.enabled => marked,
+        _ => elements_shared::source::natural_seeds(marked, &elev),
+    };
     // Too close to a natural source for a permanent source (as in web.rs
     // `FromWeb::Keep`; a little wider, so the app never offers one it refuses).
     let no_keep = {
@@ -691,6 +696,25 @@ mod tests {
         let mut got: Vec<i64> = nk.iter().copied().collect();
         got.sort();
         assert_eq!(got, vec![1, 2, 4, 5]);
+    }
+
+    /// Small, flat, few or no marks: by elevation every point became a source.
+    #[test]
+    fn a_hall_starts_neutral() {
+        let owned = |r: &Rules, marks: &[(i64, &str)]| {
+            let (n, e) = line(16, 40.0, marks);
+            let mut w = world(r.clone(), n, e);
+            steps(&mut w, 20);
+            (1..=16).filter(|&i| state(&w, i).owner().is_some()).count()
+        };
+        let marks = [(3, "plain_fire_source"), (12, "plain_water_source")];
+        let mut r = Rules::default();
+        assert_eq!(owned(&r, &[]), 16, "a city falls back to elevation");
+        r.indoor.enabled = true;
+        assert_eq!((owned(&r, &[]), owned(&r, &marks)), (0, 0));
+        r.indoor.natural = true;
+        assert_eq!(owned(&r, &[]), 0, "never by elevation");
+        assert!(owned(&r, &marks) > 0);
     }
 
     #[test]

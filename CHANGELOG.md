@@ -20,6 +20,9 @@ All notable changes to Glut & Flut. Versions follow
   someone else there (their row was not written yet).
 - Halls: permanent sources fade within an hour (others can take one after about
   48 min) and are gone after 6 h without a top-up.
+- Halls start neutral: no natural sources there (`[indoor] natural`, off). Without
+  marked ones the server made up to 20 of the points sources by elevation, in a
+  small hall all of them.
 - No personal challenges in halls ("hold 20 junctions" has no room there).
 - A tap on the picture of a permanent source shows it large, also while watching;
   reporting is a button there.

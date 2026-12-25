@@ -7,7 +7,8 @@
 # graph.geojson: Points are junctions, with properties `key` (any unique
 # text, used by the lines), `label` (printed on the sheet), optional
 # `screen: true` (only the screen's changing code counts there) or
-# `source: "fire" | "water"` (a natural source; not on screens). LineStrings
+# `source: "fire" | "water"` (a natural source; not on screens; only counts
+# with `[indoor] natural = true`). LineStrings
 # are paths between two junctions: `from`/`to` keys, or their end points
 # within 2 m of a junction. Draw it in QGIS or geojson.io over a hall plan.
 # `num` (0 to 999999) fixes a junction's number, and so its id and its printed

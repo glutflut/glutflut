@@ -531,6 +531,17 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
             None
         }
     };
+    // A hall without natural sources: no marks on the map or the cards either.
+    if let Some(d) = data
+        .as_mut()
+        .filter(|_| rules.indoor.enabled && !rules.indoor.natural)
+    {
+        for n in &mut d.graph.nodes {
+            if elements_shared::source::marked(&n.node_type).is_some() {
+                n.node_type = "crossing".into();
+            }
+        }
+    }
     // Tiles for the web app (area loading).
     if let Some(d) = data.as_mut() {
         if let Some(meta) = d.meta.clone() {

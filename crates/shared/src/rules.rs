@@ -303,6 +303,10 @@ pub struct Indoor {
     /// Reach along the paths instead of metres: the held junction and the
     /// ones up to this many steps away (Weitblick: one more).
     pub reach_hops: u32,
+    /// Natural sources (`source` in the hall's graph). Off: the ground starts
+    /// neutral and goes back to it as claims fade; in a small graph a lasting
+    /// source colours everything and leaves its side nothing to claim.
+    pub natural: bool,
 }
 
 impl Default for Indoor {
@@ -312,6 +316,7 @@ impl Default for Indoor {
             hold_s: 180.0,
             window_s: 30,
             reach_hops: 1,
+            natural: false,
         }
     }
 }
@@ -989,7 +994,7 @@ mod shipped_indoor {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules");
         let r = super::Rules::from_file(root.join("indoor.toml")).unwrap();
         assert_eq!(r.name, "indoor");
-        assert!(r.indoor.enabled && r.keep.enabled);
+        assert!(r.indoor.enabled && !r.indoor.natural && r.keep.enabled);
         assert!(r.progression.enabled && !r.progression.challenges);
         assert_eq!(r.claim_radius_m, 25.0);
         // A fresh claim takes a permanent source within the hour, outside not in a day.

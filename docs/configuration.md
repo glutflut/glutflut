@@ -569,6 +569,7 @@ Where GPS fails, a scanned code places the player at a junction for `hold_s`; GP
 | `enabled` | false | true | Switch. |
 | `hold_s` | 180 | – | How long a scan places the player (s). Scanning the same junction again extends it. |
 | `window_s` | 30 | – | Lifetime of a screen code (s). E-ink screens: 60 or more. |
+| `natural` | false | – | Natural sources (points with `source` in the hall's graph). Off: the ground starts neutral and goes back to it as claims fade. In a graph this small a lasting source colours everything and leaves its side nothing to claim. On: only the marked ones, never by elevation. |
 | `reach_hops` | 1 | 1 | What a claim reaches: the held junction and those up to this many steps along the paths (Weitblick: one more), not the claim radius. The scan answer lists both (`reach`, `reach_far`). |
 
 The set `rules/indoor.toml` also turns off the personal challenges (too few junctions, no zones or ratings) and lets permanent sources fade in an hour (`[keep] fade_s = 3600`; others can take one after about 48 min) and go after 6 h without a top-up. The app switches between a hall and the city around it (`web/src/hall.ts`): a listed hall (`geo.regions.listed`) is offered to whoever is within 300 m, an unlisted one only on devices that opened it before. GPS never picks a hall.
