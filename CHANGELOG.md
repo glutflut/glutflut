@@ -8,6 +8,11 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- No weather in halls: no day's race, rain, sun or tide, no radar and clouds
+  (`[weather] days`).
+- Weather days: the app says why the two goals differ (who did more in the last
+  weeks gets the higher one), and the side the weather helps needs up to 15 % less
+  (`[weather] race`).
 - Halls and the city around them: a bar switches between the two and scans. The
   scanner follows a code of another region (a hall's sheet scanned in the city was
   "unknown"), and is in the "…" menu outdoors. A listed hall is offered nearby, an

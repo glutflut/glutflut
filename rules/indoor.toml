@@ -20,6 +20,15 @@ challenges = false
 fade_s = 3600
 expire_s = 21600
 
+# No weather under a roof: no day's race, no rain or sun, no tide.
+[weather]
+enabled = false
+days = false
+
+[tide]
+strength = 0.0
+decay = 0.0
+
 [indoor]
 enabled = true
 hold_s = 180.0

@@ -56,6 +56,15 @@ export function freshPlayer() {
 }
 
 /** The intro once when the chapter runs; the ending for the outcome once it is over. */
+/** Why a weather day asks more of one side (server: weather.rs `targets`): its
+ *  last weeks; a small gap may be the weather alone (at most 15 %). */
+function whyGoals(m: { kind?: string | null; target: number; target_water: number }): string {
+  const [f, w] = [m.target, m.target_water];
+  if (!m.kind || f === w) return "";
+  if (Math.min(f, w) >= 0.8 * Math.max(f, w)) return t("campaign.why.near");
+  return t(f > w ? "campaign.why.fire" : "campaign.why.water");
+}
+
 type Counts = { fire: number; water: number; target: number };
 function tell(key: string, title: string, story: Record<string, StoryParts> | undefined, phase: "intro" | "end", winner: string | null | undefined, extra = "", n?: Counts) {
   const s = storyOf(story);
@@ -156,7 +165,7 @@ export function setupCampaign(
         : m.target === m.target_water
         ? t("campaign.goal", { target: m.target.toLocaleString(lang), goal })
         : t("campaign.goal.sides", { fire: m.target.toLocaleString(lang), water: m.target_water.toLocaleString(lang), goal });
-    $("chapter-goal").textContent = [race, hint(m)].filter(Boolean).join(" ");
+    $("chapter-goal").textContent = [whyGoals(m) ? `${race}. ${whyGoals(m)}` : race, hint(m)].filter(Boolean).join(" ");
     const fill = (id: string, v: number, target: number) => (($(id) as HTMLElement).style.width = `${Math.min(100, (100 * v) / target)}%`);
     fill("chapter-fire", m.fire, m.target);
     fill("chapter-water", m.water, m.target_water);
@@ -181,7 +190,7 @@ export function setupCampaign(
     const name = texts(last);
     // Read now: one line again.
     fold(last.key);
-    notice("badge", t(last.kind ? "campaign.weather" : "campaign.chapter"), name.title, [name.text, hint(last)].filter(Boolean).join(" "), last.kind ? undefined : ["challenge", last.key]);
+    notice("badge", t(last.kind ? "campaign.weather" : "campaign.chapter"), name.title, [name.text, whyGoals(last), hint(last)].filter(Boolean).join(" "), last.kind ? undefined : ["challenge", last.key]);
   };
   // The link in the bar: not a tap on the bar.
   for (const id of ["chapter-chron", "chapter-cal"]) $(id).onclick = (e) => e.stopPropagation();

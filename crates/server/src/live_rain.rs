@@ -269,7 +269,11 @@ mod tests {
 
         w.insert_resource(LiveSun(LiveField::with(vec![1.0; 5])));
         w.insert_resource(BaseRules(r.clone()));
-        w.insert_resource(crate::campaign::Campaign::spawn(None, "test".into()));
+        w.insert_resource(crate::campaign::Campaign::spawn(
+            None,
+            "test".into(),
+            Default::default(),
+        ));
         w.run_system_once(crate::weather::apply).unwrap();
         let mut q = w.query::<&crate::sim::NaturalSource>();
         for n in q.iter(&w) {
@@ -314,7 +318,11 @@ mod tests {
         );
 
         w.insert_resource(BaseRules(r.clone()));
-        w.insert_resource(crate::campaign::Campaign::spawn(None, "test".into()));
+        w.insert_resource(crate::campaign::Campaign::spawn(
+            None,
+            "test".into(),
+            Default::default(),
+        ));
         w.run_system_once(crate::weather::apply).unwrap();
         // Every junction wet: natural fire at half strength, water unchanged.
         w.insert_resource(LiveRain(LiveField::with(vec![1.0; 5])));

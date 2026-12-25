@@ -518,7 +518,8 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
     let weeks = analytics::take_weeks(start.db.as_deref(), &start.slug);
     let keeps = keep::Keeps::new(start.db.clone(), start.slug.clone(), rules.keep.enabled);
     let live = live::Live::new(start.db.clone(), start.slug.clone());
-    let campaign = campaign::Campaign::spawn(start.db.clone(), start.slug.clone());
+    let campaign =
+        campaign::Campaign::spawn(start.db.clone(), start.slug.clone(), rules.weather.clone());
     let mut data = match (&start.graph_file, start.db.as_deref()) {
         (Some(path), _) => bench::load_file(path, &start.slug)
             .map_err(

@@ -431,6 +431,7 @@ Effect sizes at full intensity (0 = that effect off). The day's part (rain, heat
 | Key | Default | default.toml | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | false | true | Switch for the day's weather. |
+| `days` | true | – | Forecast, weather days (the day's race) and rain on the junction card. `indoor.toml`: false; the app then has no radar or clouds either. |
 | `rain_decay` | 0.0 | 0.3 | Rain: water sources age this much slower, fire faster. |
 | `rain_natural` | 0.0 | 0.5 | Rain: natural fire this much weaker. |
 | `heat_decay` | 0.0 | 0.3 | Warm or sunny: water ages faster, fire slower. |
@@ -445,6 +446,7 @@ Effect sizes at full intensity (0 = that effect off). The day's part (rain, heat
 | `live_full_mm_h` | 4.0 | – | … 1 from this rate (log scale). |
 | `sun_decay` | 0.0 | 0.3 | Live sun (clear sky by day): fire ages slower, water faster. |
 | `sun_natural` | 0.0 | 0.5 | Live sun: natural water weaker. |
+| `race` | 0.15 | – | The day's race: the side the weather helps (at a cold day water) needs up to this share less, by the strength of the day. |
 | `sun_clear_pct` | 20 | – | Sun intensity 1 at or below this cloud cover (%) … |
 | `sun_cloudy_pct` | 80 | – | … 0 from this. |
 | `sun_elev_full` | 10 | – | Times daylight, full from this sun elevation (°). |

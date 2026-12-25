@@ -995,6 +995,7 @@ mod shipped_indoor {
         let r = super::Rules::from_file(root.join("indoor.toml")).unwrap();
         assert_eq!(r.name, "indoor");
         assert!(r.indoor.enabled && !r.indoor.natural && r.keep.enabled);
+        assert!(!r.weather.enabled && !r.weather.days && !r.tide.enabled());
         assert!(r.progression.enabled && !r.progression.challenges);
         assert_eq!(r.claim_radius_m, 25.0);
         // A fresh claim takes a permanent source within the hour, outside not in a day.

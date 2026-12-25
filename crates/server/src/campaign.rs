@@ -274,7 +274,11 @@ pub struct Campaign {
 }
 
 impl Campaign {
-    pub fn spawn(db: Option<String>, region: String) -> Self {
+    pub fn spawn(
+        db: Option<String>,
+        region: String,
+        rule: elements_shared::weather::Weather,
+    ) -> Self {
         let mut c = Self {
             chapter: None,
             progress: [0; 2],
@@ -306,6 +310,7 @@ impl Campaign {
             region,
             saves,
             out: load_tx,
+            rule,
             fetched_at: None,
             reload_at: Instant::now(),
         }));
@@ -536,6 +541,7 @@ struct Worker {
     region: String,
     saves: Receiver<Out>,
     out: Sender<Loaded>,
+    rule: elements_shared::weather::Weather,
     fetched_at: Option<Instant>,
     reload_at: Instant,
 }
@@ -546,14 +552,14 @@ impl crate::writers::Lane for Worker {
         if Instant::now() >= self.reload_at {
             self.reload_at = Instant::now() + RELOAD;
             let mut weather = None;
-            if let Some(c) = pg.get(db) {
-                match weather_day(c, &self.region, &mut self.fetched_at) {
+            if let Some(c) = pg.get(db).filter(|_| self.rule.days) {
+                match weather_day(c, &self.region, &self.rule, &mut self.fetched_at) {
                     Ok(w) => weather = w,
                     Err(e) => warn!(error = %e, region = %self.region, "weather day"),
                 }
             }
             if let Some(c) = pg.get(db) {
-                match load(c, &self.region) {
+                match load(c, &self.region, self.rule.days) {
                     Ok(mut l) => {
                         l.weather = weather;
                         if self.out.send(l).is_err() {
@@ -598,6 +604,7 @@ impl crate::writers::Lane for Worker {
 fn weather_day(
     c: &mut postgres::Client,
     region: &str,
+    rule: &elements_shared::weather::Weather,
     fetched_at: &mut Option<Instant>,
 ) -> Result<Option<WeatherDay>, Box<dyn std::error::Error>> {
     let stored = |c: &mut postgres::Client| {
@@ -668,7 +675,8 @@ fn weather_day(
         let (fire, all): (i64, i64) = (r.get(0), r.get(1));
         (all >= min).then(|| fire as f64 / all as f64)
     };
-    let (fire, water) = crate::weather::targets(plan.total, share);
+    let helps = WeatherDay::from(day).helps(rule).filter(|_| rule.enabled);
+    let (fire, water) = crate::weather::targets(plan.total, share, helps, rule.race);
     c.execute(
         "INSERT INTO game.chapters (region, key, campaign, names, starts, ends, goal, target, target_water, kind) \
          SELECT $1, 'wx-' || d, 'weather', '{}', (d + time '09:00') AT TIME ZONE r.timezone, \
@@ -684,14 +692,16 @@ fn weather_day(
     Ok(Some(day.into()))
 }
 
-fn load(c: &mut postgres::Client, region: &str) -> Result<Loaded, postgres::Error> {
+/// `days`: weather days too (not in halls, also not one already stored).
+fn load(c: &mut postgres::Client, region: &str, days: bool) -> Result<Loaded, postgres::Error> {
     let chapter = c
         .query_opt(
             "SELECT key, campaign, names::text, extract(epoch FROM starts)::float8, \
              extract(epoch FROM ends)::float8, goal, target, coalesce(target_water, target), kind, \
              coalesce(nodes, '{}'), story::text \
-             FROM game.chapters WHERE region = $1 AND status = 'published' AND ends > now() ORDER BY starts LIMIT 1",
-            &[&region],
+             FROM game.chapters WHERE region = $1 AND status = 'published' AND ends > now() \
+             AND ($2 OR kind IS NULL) ORDER BY starts LIMIT 1",
+            &[&region, &days],
         )?
         .and_then(|r| {
             Some(Chapter {
@@ -934,7 +944,7 @@ mod tests {
     }
 
     fn with_chapter(goal: Goal, target: i64) -> Campaign {
-        let mut c = Campaign::spawn(None, "test".into());
+        let mut c = Campaign::spawn(None, "test".into(), Default::default());
         c.chapter = Some(Chapter {
             key: "k".into(),
             campaign: "c".into(),

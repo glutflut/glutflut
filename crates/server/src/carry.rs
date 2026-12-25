@@ -1307,7 +1307,11 @@ mod tests {
         assert_eq!((s.faction, s.strength), (Faction::Fire, 0.8));
         // Rain everywhere: natural fire weakens, the building doesn't.
         w.insert_resource(crate::weather::BaseRules(r.clone()));
-        w.insert_resource(crate::campaign::Campaign::spawn(None, "test".into()));
+        w.insert_resource(crate::campaign::Campaign::spawn(
+            None,
+            "test".into(),
+            Default::default(),
+        ));
         w.insert_resource(crate::live_rain::LiveRain(
             crate::live_rain::LiveField::with(vec![1.0; 5]),
         ));

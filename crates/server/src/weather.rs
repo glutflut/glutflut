@@ -1,6 +1,6 @@
 //! Weather days: today's
 //! forecast for the region (Open-Meteo, DWD ICON, CC BY 4.0) decides a race
-//! for the day. The side the weather favours gets the higher target. "Warm"
+//! for the day. The side the weather helps needs a little less ([`targets`]). "Warm"
 //! and "cold" are relative to the region's last 30 days (Bogotá is always ~20 °C).
 
 use bevy::prelude::*;
@@ -274,13 +274,28 @@ pub fn plan_without_finds(d: &Day) -> Plan {
 }
 
 /// Targets (fire, water): `total` split by fire's share of the last weeks
-/// (claims or points; one side often has more to claim), so a
-/// usual day is even and the weather rule tips it. Even without enough data;
-/// the share is kept within 25-75 %.
-pub fn targets(total: i32, fire_share: Option<f64>) -> (i32, i32) {
+/// (claims or points; one side often has more to claim), so a usual day is
+/// even (also without enough data; the share is kept within 25-75 %). The side
+/// the weather `helps` then needs up to `race` less: sources that last longer
+/// don't make more claims by themselves.
+pub fn targets(
+    total: i32,
+    fire_share: Option<f64>,
+    helps: Option<(elements_shared::elements::Faction, f32)>,
+    race: f32,
+) -> (i32, i32) {
+    use elements_shared::elements::Faction;
     let f = fire_share.map_or(0.5, |x| x.clamp(0.25, 0.75));
-    let fire = ((total as f64 * f).round() as i32).max(1);
-    (fire, (total - fire).max(1))
+    let fire = (total as f64 * f).round();
+    let less = |side: Faction| {
+        let x = helps.filter(|h| h.0 == side).map_or(0.0, |h| h.1);
+        1.0 - f64::from(x.clamp(0.0, 1.0) * race.clamp(0.0, 0.5))
+    };
+    let goal = |n: f64, side| ((n * less(side)).round() as i32).max(1);
+    (
+        goal(fire, Faction::Fire),
+        goal(f64::from(total) - fire, Faction::Water),
+    )
 }
 
 #[cfg(test)]
@@ -322,8 +337,53 @@ mod tests {
 
     #[test]
     fn targets_follow_the_measured_share() {
-        assert_eq!(targets(80, None), (40, 40), "no data: even");
-        assert_eq!(targets(80, Some(0.6)), (48, 32));
-        assert_eq!(targets(80, Some(0.95)), (60, 20), "at most 75 %");
+        assert_eq!(targets(80, None, None, 0.15), (40, 40), "no data: even");
+        assert_eq!(targets(80, Some(0.6), None, 0.15), (48, 32));
+        assert_eq!(
+            targets(80, Some(0.95), None, 0.15),
+            (60, 20),
+            "at most 75 %"
+        );
+    }
+
+    #[test]
+    fn the_helped_side_needs_less() {
+        use elements_shared::{elements::Faction, weather::Weather};
+        let w = Weather::default();
+        // The race in Konstanz on 25.12.2026: 66 to 24 before.
+        assert_eq!(
+            targets(90, Some(0.73), Some((Faction::Fire, 0.41)), 0.15),
+            (62, 24)
+        );
+        assert_eq!(
+            targets(80, None, Some((Faction::Water, 1.0)), 0.15),
+            (40, 34)
+        );
+        assert_eq!(
+            targets(80, None, Some((Faction::Water, 1.0)), 0.0),
+            (40, 40)
+        );
+        let on = Weather {
+            enabled: true,
+            rain_natural: 0.5,
+            heat_natural: 0.15,
+            frost_climb: 0.5,
+            ..w
+        };
+        let helps = |d: Day| elements_shared::weather::WeatherDay::from(d).helps(&on);
+        assert_eq!(
+            helps(day(20.0, 8.0, 0.0, 4.0, 14.0)).unwrap().0,
+            Faction::Fire
+        );
+        assert_eq!(
+            helps(day(12.0, 8.0, 15.0, 0.0, 12.0)).unwrap().0,
+            Faction::Water
+        );
+        assert_eq!(
+            helps(day(9.0, 4.0, 0.0, 2.0, 14.0)).unwrap().0,
+            Faction::Water,
+            "cold"
+        );
+        assert_eq!(helps(day(14.0, 7.0, 0.0, 4.0, 14.0)), None, "mild");
     }
 }

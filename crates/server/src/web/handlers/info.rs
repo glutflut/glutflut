@@ -69,7 +69,7 @@ pub(super) fn info(game: &mut Game, c: &Ctx, conn: u64, node: i64) {
         .filter_map(|n| game.nodes.get(n).ok().map(|(ng, _)| ng.elevation_m))
         .collect();
     let (terrain, dh) = crate::info::terrain(g.elevation_m, &around);
-    let radar = crate::radar::frame();
+    let radar = crate::radar::frame().filter(|_| rules.weather.days);
     let rain = radar.as_ref().and_then(|f| f.at(g.lat, g.lon));
     send(
         out,

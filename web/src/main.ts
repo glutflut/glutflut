@@ -317,7 +317,12 @@ async function main() {
   };
   const update = setupUpdate(() => ["sheet", "tunnel", "find-card", "node-card", "story"].some((id) => !$(id).hidden));
   const finds = setupFinds(map, net, toast);
-  void setupRadar(map, toast);
+  // Rain and clouds once the server says it isn't a hall.
+  let sky = false;
+  const startSky = () => {
+    if (!sky) void setupRadar(map, toast);
+    sky = true;
+  };
   setupTop((k) => t(k));
   setupPages();
   const campaign = setupCampaign(map, finds.notice);
@@ -525,6 +530,7 @@ async function main() {
           $("nav-rank").onclick = board.openRank;
         }
         introIndoor(m.indoor);
+        if (!m.indoor) startSky();
         // Indoors no GPS check: a scanned code is being there.
         if (!kiosk && m.indoor) {
           if (scanPending()) return join();
@@ -548,6 +554,7 @@ async function main() {
       sendProfile();
       // Indoors codes place the player, not GPS (test servers: taps too).
       indoor.welcome(m.indoor, m.codes);
+      if (!m.indoor) startSky();
       $("nav-scan").hidden = m.indoor || !m.codes;
       if (!m.indoor || (params.has("sim") && m.sim)) gps.start(params.has("sim") && m.sim);
       else {

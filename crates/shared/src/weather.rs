@@ -13,6 +13,9 @@ use crate::rules::Rules;
 #[serde(default)]
 pub struct Weather {
     pub enabled: bool,
+    /// Weather exists here: forecast, weather days, rain on the junction card.
+    /// Off in halls.
+    pub days: bool,
     /// Rain: water sources age this much slower, fire ones this much faster.
     pub rain_decay: f32,
     /// Rain: natural fire sources this much weaker.
@@ -46,12 +49,15 @@ pub struct Weather {
     pub sun_clear_pct: f32,
     pub sun_cloudy_pct: f32,
     pub sun_elev_full: f32,
+    /// The day's race: the side the weather helps needs up to this share less.
+    pub race: f32,
 }
 
 impl Default for Weather {
     fn default() -> Self {
         Self {
             enabled: false,
+            days: true,
             rain_decay: 0.0,
             rain_natural: 0.0,
             heat_decay: 0.0,
@@ -69,6 +75,7 @@ impl Default for Weather {
             sun_clear_pct: 20.0,
             sun_cloudy_pct: 80.0,
             sun_elev_full: 10.0,
+            race: 0.15,
         }
     }
 }
@@ -216,6 +223,21 @@ impl WeatherDay {
             sun_h: 0.0,
             ..*self
         }
+    }
+
+    /// The side the day helps and how much (0..1), for its race: the main
+    /// effect, else a day colder than usual (which changes no rule).
+    pub fn helps(&self, w: &Weather) -> Option<(Faction, f32)> {
+        if let Some((kind, x)) = self.effect(w) {
+            let side = if kind == "heat" {
+                Faction::Fire
+            } else {
+                Faction::Water
+            };
+            return Some((side, x));
+        }
+        let cold = ((self.usual_tmax - self.tmax - 2.0) / w.heat_full_k.max(0.1)).clamp(0.0, 1.0);
+        (cold >= 0.1).then_some((Faction::Water, cold))
     }
 
     /// The day's main effect for the app: `rain`, `heat` or `frost` and its
