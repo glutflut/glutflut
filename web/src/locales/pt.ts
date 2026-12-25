@@ -689,7 +689,7 @@ export const pt: Dict = {
   "campaign.goal.sides": "Quem chega primeiro? Fogo {fire}, Água {water} {goal}",
   "campaign.why.fire": "O Fogo fez mais ultimamente, por isso a meta dele é maior.",
   "campaign.why.water": "A Água fez mais ultimamente, por isso a meta dela é maior.",
-  "campaign.why.near": "As metas equilibram o que cada lado fez ultimamente e quem o tempo ajuda.",
+  "campaign.why.near": "As metas equilibram o que cada time fez ultimamente e quem o tempo ajuda.",
   "wx.rain.title": "Dia de chuva",
   "wx.rain.text": "A água está com o vento a favor. Fogo, leve calor para a cidade!",
   "wx.frost.title": "Geada",
