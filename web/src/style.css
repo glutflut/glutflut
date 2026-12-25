@@ -1631,14 +1631,14 @@ body.outside #actions { display: none; }
 #feedback-send:disabled { opacity: 0.45; }
 #feedback-open, #news-open { align-self: flex-start; }
 
-/* Install hint (install.ts), calendar card (remind.ts), way out of in-app browsers (inapp.ts). */
-#install, #remind, #inapp { --card-top: 80px; z-index: 9; border: 2px solid var(--line); background: rgba(22, 24, 29, 0.98); }
-#install p, #remind p, #inapp p { font-size: 14px; line-height: 1.4; margin: 6px 0 12px; }
-#install .row, #remind .row, #inapp .row { display: flex; justify-content: flex-end; gap: 8px; }
-#install button, #remind button, #remind a, #inapp button, #inapp a { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
+/* Install hint (install.ts), calendar card (remind.ts), way out of in-app browsers (inapp.ts), scan on an iPhone (scanapp.ts). */
+#install, #remind, #inapp, #scanapp { --card-top: 80px; z-index: 9; border: 2px solid var(--line); background: rgba(22, 24, 29, 0.98); }
+#install p, #remind p, #inapp p, #scanapp p { font-size: 14px; line-height: 1.4; margin: 6px 0 12px; }
+#install .row, #remind .row, #inapp .row, #scanapp .row { display: flex; justify-content: flex-end; gap: 8px; }
+#install button, #remind button, #remind a, #inapp button, #inapp a, #scanapp button { padding: 9px 16px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; background: var(--raised); color: var(--fg); }
 #remind a, #inapp a { text-decoration: none; }
-#install button.primary, #remind a.primary, #inapp a.primary { background: var(--gold); color: var(--ink); }
-#inapp { z-index: 21; }
+#install button.primary, #remind a.primary, #inapp a.primary, #scanapp button.primary { background: var(--gold); color: var(--ink); }
+#inapp, #scanapp { z-index: 21; }
 #inapp-help { margin-bottom: 12px; }
 #inapp-url { overflow-wrap: anywhere; user-select: all; }
 #inapp-url:empty { display: none; }

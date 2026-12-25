@@ -68,11 +68,12 @@ import { setupBeam } from "./beam";
 import { setupInset } from "./inset";
 import { setupNavMore } from "./navmore";
 import { setupRecovery } from "./recovery";
+import { askScanApp } from "./scanapp";
 import { onProfile, profileClaimed, renderProfiles, sendProfile } from "./profile";
 import { COLORS, distM, owner } from "./geo";
 import { $, params, toast } from "./page";
 import { KEYS, blocked, load, save } from "./store";
-import { join, joinFree, joinGate, kiosk, wantJoin, watching } from "./watch";
+import { joinFree, joinGate, kiosk, wantJoin, watching } from "./watch";
 import { freshSources, setupLive, startKiosk } from "./live";
 import { setupTimelapse } from "./timelapse";
 import { setKit } from "./looks";
@@ -533,12 +534,13 @@ async function main() {
         if (!m.indoor) startSky();
         // Indoors no GPS check: a scanned code is being there.
         if (!kiosk && m.indoor) {
-          if (scanPending()) return join();
+          if (scanPending() && !askScanApp()) return;
           joinFree();
-        } else if (!kiosk && m.codes && scanPending()) {
+        } else if (!kiosk) {
           // A place code from a poster: here and wants to play, GPS or not.
-          return join();
-        } else if (!kiosk) void joinGate(meta.region.slug, knownRegions);
+          if (m.codes && scanPending() && !askScanApp()) return;
+          void joinGate(meta.region.slug, knownRegions);
+        }
         $("gps-help-codes").hidden = !m.codes;
         $("nav-scan").hidden = kiosk || !(m.codes || m.indoor);
         if (!live) {
