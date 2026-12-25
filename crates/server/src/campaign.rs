@@ -673,7 +673,7 @@ fn weather_day(
             &[&region],
         )?;
         let (fire, all): (i64, i64) = (r.get(0), r.get(1));
-        (all >= min).then(|| fire as f64 / all as f64)
+        (all >= min).then_some(fire as f64 / all as f64)
     };
     let helps = WeatherDay::from(day).helps(rule).filter(|_| rule.enabled);
     let (fire, water) = crate::weather::targets(plan.total, share, helps, rule.race);
