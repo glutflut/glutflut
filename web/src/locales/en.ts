@@ -513,6 +513,7 @@ export const en: Dict = {
   "perm.pic.bad": "This picture can’t be opened.",
   "perm.pic.report": "Does this picture not belong here? We hide it and check it again. Report it?",
   "perm.pic.report.label": "Report picture",
+  "perm.pic.view": "View picture large",
   "perm.pic.reported": "Thanks, we’ll look at it.",
   "perm.map": "On the map",
   "perm.since": "yours since {d}",

@@ -9,7 +9,7 @@ import type { Faction, ServerMsg, SourceKind } from "./net";
 import { COLORS } from "./geo";
 import { mottoText } from "./mottos";
 import { t } from "./i18n";
-import { picUrl, reportPic } from "./keeppic";
+import { picUrl, viewPic } from "./keeppic";
 import { emblem } from "./looks";
 
 export type Src = {
@@ -164,15 +164,15 @@ export function setupSources(map: maplibregl.Map) {
       centre +
       `</svg>`;
     const marker = new maplibregl.Marker({ element: el }).setLngLat(s.ll).addTo(map);
-    // Someone else's image: a tap reports it.
-    const foreign = s.mine ? null : s.image;
-    if (foreign && picUrl(foreign)) {
+    // Its image: a tap shows it large (someone else's can be reported there).
+    const pic = s.kind === "keep" ? picOf(s) : undefined;
+    if (pic) {
       const b = document.createElement("button");
-      b.className = "pic-report";
-      b.setAttribute("aria-label", t("perm.pic.report.label"));
+      b.className = "pic-zoom";
+      b.setAttribute("aria-label", t("perm.pic.view"));
       b.onclick = (e) => {
         e.stopPropagation();
-        void reportPic(foreign);
+        viewPic(pic, s.faction, s.motto ? mottoText(s.motto) : "", s.mine ? null : s.image);
       };
       el.append(b);
     }

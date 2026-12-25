@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- A tap on the picture of a permanent source shows it large, also while watching;
+  reporting is a button there.
 - Fix: with Weitblick armed, "Drüben erobern" also works at an own linked source
   within its longer reach (the claim radius counted there); the nearest one counts.
 - Fix: an armed ability shows as armed after the app is reopened (the first tap

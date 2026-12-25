@@ -513,6 +513,7 @@ export const pl: Dict = {
   "perm.pic.bad": "Nie można otworzyć tego obrazka.",
   "perm.pic.report": "Ten obrazek nie powinien tu być? Ukryjemy go i sprawdzimy jeszcze raz. Zgłosić?",
   "perm.pic.report.label": "Zgłoś obrazek",
+  "perm.pic.view": "Pokaż obrazek w dużym rozmiarze",
   "perm.pic.reported": "Dziękujemy, przyjrzymy się temu.",
   "perm.map": "Na mapie",
   "perm.since": "twój od {d}",

@@ -512,6 +512,7 @@ export const de = {
   "perm.pic.bad": "Das Bild lässt sich nicht öffnen.",
   "perm.pic.report": "Gehört dieses Bild nicht hierher? Wir blenden es aus und prüfen es noch einmal. Melden?",
   "perm.pic.report.label": "Bild melden",
+  "perm.pic.view": "Bild groß ansehen",
   "perm.pic.reported": "Danke, wir sehen es uns an.",
   "perm.map": "Auf der Karte",
   "perm.since": "gehört dir seit {d}",

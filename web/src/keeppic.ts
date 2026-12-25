@@ -2,8 +2,9 @@
 // made small on the device, shown only there until sent in and approved.
 import { ask } from "./ask";
 import { t } from "./i18n";
+import type { Faction } from "./protocol";
 import { withRegion } from "./region";
-import { toast } from "./page";
+import { $, toast } from "./page";
 import { keysOf, loadJson, saveJson } from "./store";
 
 const SIDE = 160;
@@ -57,8 +58,39 @@ export function dropPics() {
 }
 type Pic = { ticket: string; pic?: string; picSent?: number; picState?: string };
 
+/** The image large, whole (the map cuts it round); with `foreign` (its name)
+ *  a button to report it. */
+export function viewPic(url: string, side: Faction, motto: string, foreign: string | null) {
+  const d = $("pic-view") as HTMLDialogElement;
+  const img = $("pic-view-img") as HTMLImageElement;
+  d.className = side;
+  d.setAttribute("aria-label", t("perm.pic.view"));
+  // Withdrawn or reported meanwhile.
+  img.onerror = () => {
+    if (!d.open) return;
+    d.close();
+    toast(t("perm.pic.bad"));
+  };
+  img.src = url;
+  $("pic-view-motto").textContent = motto;
+  $("pic-view-motto").hidden = !motto;
+  const report = $("pic-view-report");
+  report.hidden = !foreign;
+  report.onclick = () => {
+    // The question is a card of the page: under an open dialog.
+    d.close();
+    if (foreign) void reportPic(foreign);
+  };
+  const close = $("pic-view-close");
+  close.onclick = () => d.close();
+  // Beside the card: the backdrop.
+  d.onclick = (e) => e.target === d && d.close();
+  d.showModal();
+  close.focus();
+}
+
 /** Someone else's image: report it after a question. */
-export async function reportPic(name: string) {
+async function reportPic(name: string) {
   if (!(await ask(t("perm.pic.report")))) return;
   const res = await fetch(withRegion(`/api/keep-image/${name}/report`), { method: "POST" }).catch(() => null);
   toast(t(res?.ok ? "perm.pic.reported" : "perm.failed"), 6000);
