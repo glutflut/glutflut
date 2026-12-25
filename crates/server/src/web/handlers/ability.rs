@@ -29,6 +29,15 @@ pub struct Abilities {
 }
 
 impl Abilities {
+    /// The names of the armed ones.
+    pub(super) fn armed_now(&self) -> Vec<&'static str> {
+        ABILITIES
+            .iter()
+            .zip(self.armed)
+            .filter_map(|(a, on)| on.then_some(a.0))
+            .collect()
+    }
+
     pub(super) fn use_up(
         &mut self,
         i: usize,

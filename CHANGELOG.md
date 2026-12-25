@@ -8,6 +8,10 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Fix: with Weitblick armed, "Drüben erobern" also works at an own linked source
+  within its longer reach (the claim radius counted there); the nearest one counts.
+- Fix: an armed ability shows as armed after the app is reopened (the first tap
+  switched it off).
 - Notices for many regions at once (admin page, "Meldungen"): all, one shard's, a
   chosen list, or those with a tag; shown like the cities' notices, once per
   player's device. Regions can carry tags (`indoor` is automatic). Migration V49.

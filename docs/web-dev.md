@@ -33,6 +33,7 @@ node e2e/share.mjs http://127.0.0.1:5173 shots/                                 
 node e2e/boost.mjs                                                            # Verstärken for a permanent source (server settings in the file)
 node e2e/pages.mjs http://127.0.0.1:5173 shots/                                 # help and legal pages over the game
 node e2e/broadcasts.mjs                                                       # notices for many regions, two shards (servers in the file)
+node e2e/linkreach.mjs <x-slug> <y-slug>                                      # Weitblick at a linked source (server settings in the file)
 ```
 
 Links into another region (own far link, gift keys) on raw sockets, against one server with two regions of the same cell (`ELEMENTS_RULES=rules/default.toml`, `ELEMENTS_POW_BITS=0`, `ELEMENTS_RULES_OVERRIDE='claim_cooldown_s=1'`):

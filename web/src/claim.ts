@@ -44,8 +44,6 @@ export function setupClaim(d: {
   reachIds: () => Set<number> | null;
   /** Points that are no junctions (tiles.ts). */
   closed: ReadonlySet<number>;
-  /** The rules' claim radius (the armed reach aside). */
-  baseRadius: () => number;
   supply: () => number | null;
   reinforce: () => boolean;
   perm: { update(me: [number, number] | null, sources: Src[], faction: Faction | null): void };
@@ -95,7 +93,8 @@ export function setupClaim(d: {
   let linkTarget: { ticket: string; node: number; ll: [number, number]; far?: Far & { name?: string } } | null = null;
   /** Standing at a linked source with nothing offered: why (the button stays, dimmed). */
   let linkWhy: string | null = null;
-  let peeked: { ticket: string; at: number; far?: Far & { name?: string } } = { ticket: "", at: 0 };
+  /** `r`: the reach then; armed or used up, it is asked again. */
+  let peeked: { ticket: string; at: number; r: number; far?: Far & { name?: string } } = { ticket: "", at: 0, r: 0 };
   /** Where the claim just sent through a link goes (the camera shows it when it lands). */
   let flyTo: [number, number] | null = null;
   /** The link a claim just went through (until the answer). */
@@ -116,15 +115,16 @@ export function setupClaim(d: {
   }
   function peek() {
     const me = d.me();
-    // The server's radius around A, not the armed reach (that counts from B).
-    const l = me && d.faction() ? d.links().find((l) => distM(me, l.ll) <= d.baseRadius()) : undefined;
+    // The nearest own linked source in reach (the server: Weitblick counts here too).
+    const r = d.claimRadius();
+    const l = me && d.faction() ? d.links().map((l) => [l, distM(me, l.ll)] as const).filter(([, m]) => m <= r).sort((a, b) => a[1] - b[1])[0]?.[0] : undefined;
     if (!l) {
       linkTarget = null;
       linkWhy = null;
-      peeked = { ticket: "", at: 0 };
-    } else if (peeked.ticket !== l.ticket || Date.now() - peeked.at > PEEK_EVERY_MS) {
+      peeked = { ticket: "", at: 0, r: 0 };
+    } else if (peeked.ticket !== l.ticket || peeked.r !== r || Date.now() - peeked.at > PEEK_EVERY_MS) {
       const far = l.far && { region: l.far.region, key: l.far.key };
-      peeked = { ticket: l.ticket, at: Date.now(), far: l.far };
+      peeked = { ticket: l.ticket, at: Date.now(), r, far: l.far };
       net.send({ t: "peek", via: l.ticket, ...(far ? { far } : {}) });
     }
     drawLink();

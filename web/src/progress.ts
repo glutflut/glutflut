@@ -92,6 +92,8 @@ export function setupProgress(net: Net, sound: Sound, faction: () => Faction | n
     boost: { armed: false, until: 0 },
     double: { armed: false, until: 0 },
   };
+  /** Armed before a reconnect: no second "armed" line when the server repeats it. */
+  const quiet = new Set<AbilityName>();
   const abLabel = (n: AbilityName) => t(n === "double" ? (`ab.double.${faction()}` as Key) : (`ab.${n}` as Key));
   const claimRadius = () => (ab.reach.armed ? reachM : baseM);
   function drawAbilities() {
@@ -113,7 +115,10 @@ export function setupProgress(net: Net, sound: Sound, faction: () => Faction | n
         });
         b.classList.toggle("armed", ab[n].armed);
         b.setAttribute("aria-pressed", String(ab[n].armed));
-        b.onclick = () => net.send({ t: "ability", name: n, ...(n === "boost" ? { tickets: tickets() } : {}) });
+        b.onclick = () => {
+          quiet.delete(n);
+          net.send({ t: "ability", name: n, ...(n === "boost" ? { tickets: tickets() } : {}) });
+        };
         return b;
       }),
     );
@@ -198,6 +203,12 @@ export function setupProgress(net: Net, sound: Sound, faction: () => Faction | n
       baseM = m.claim_m ?? CLAIM_RADIUS_M;
       supply = m.supply ? (m.anchor_gap_m ?? 200) : null;
       reinforce = m.reinforce ?? false;
+      // The server says again what is still armed (nothing after its restart).
+      quiet.clear();
+      for (const n of Object.keys(ab) as AbilityName[]) {
+        if (ab[n].armed) quiet.add(n);
+        ab[n].armed = false;
+      }
     },
     onAbility(m: Msg<"ability">) {
       ab[m.name] = { armed: m.armed, until: Date.now() + m.ready_in * 1000 };
@@ -205,7 +216,7 @@ export function setupProgress(net: Net, sound: Sound, faction: () => Faction | n
         const why = m.reason === "nothing" ? (m.name === "boost" ? "ab.err.boost" : "ab.err.nourish") : m.reason === "level" ? "ab.err.level" : "ab.err.cooldown";
         toast(t(why as Key));
       } else if (m.armed) {
-        toast(t("ab.armed", { name: abLabel(m.name) }));
+        if (!quiet.delete(m.name)) toast(t("ab.armed", { name: abLabel(m.name) }));
       } else if (m.name === "nourish" || m.name === "boost") {
         toast(t(`ab.${m.name}.ok` as Key));
       }

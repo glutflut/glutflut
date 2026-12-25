@@ -124,6 +124,7 @@ pub(super) fn hello(
     let trusted =
         returning || slot.is_some_and(|s| game.scores.presence(s) > 0) || game.allow_sim.0;
     let state = game.parked.resume(slot, now, trusted);
+    let armed = state.2.armed_now();
     let entity = spawn_player(
         &mut game.commands,
         &mut game.next_id,
@@ -192,6 +193,20 @@ pub(super) fn hello(
             fool: rules.field.upside_down,
         },
     );
+    // Still armed from before (reconnect, app reloaded): the button shows it,
+    // else the first tap would switch it off.
+    for name in armed {
+        send(
+            &out,
+            &ServerMsg::Ability {
+                name,
+                ok: true,
+                reason: None,
+                armed: true,
+                ready_in: 0,
+            },
+        );
+    }
     // By tiles: state follows with the first `view`.
     if by_tiles && game.tiles.is_some() {
         game.views.0.insert(conn, Some(HashSet::new()));

@@ -117,13 +117,26 @@ fn front_spot(
     None
 }
 
-/// The far end of a link (`[keep] link`): standing within reach of own
-/// permanent source A (its ticket `via`), its partner B as (position, node).
+/// How far a claim reaches: the claim radius, more with Weitblick armed.
+pub(super) fn reach_of(
+    abilities: &Query<&mut Abilities>,
+    rules: &elements_shared::rules::Rules,
+    e: Entity,
+) -> f32 {
+    if rules.progression.enabled && abilities.get(e).is_ok_and(|a| a.armed[REACH]) {
+        rules.progression.reach_m
+    } else {
+        rules.claim_radius_m
+    }
+}
+
+/// The far end of a link (`[keep] link`): standing within `reach_m` (Weitblick
+/// counts) of own permanent source A (its ticket `via`), its partner B as (position, node).
 fn link_partner(
     keep_info: &Query<(Entity, &mut crate::keep::KeepInfo)>,
     sources: &Query<(&GeoNode, &mut crate::sim::ElementSource)>,
     region: &RegionInfo,
-    rules: &elements_shared::rules::Rules,
+    reach_m: f32,
     here: Vec2,
     via: &str,
 ) -> Option<(Vec2, i64)> {
@@ -134,7 +147,7 @@ fn link_partner(
     };
     let (ea, ka) = keep_info.iter().find(|(_, k)| k.ticket == ha)?;
     let (ga, _) = sources.get(ea).ok()?;
-    if at(ga).distance(here) > rules.claim_radius_m {
+    if at(ga).distance(here) > reach_m {
         return None;
     }
     let hb = ka.link?;
@@ -157,11 +170,7 @@ pub(super) fn power_of(
         Some(s) => actions::Power {
             mult: rules.progression.strength_factor(scores.xp(s).1),
             newcomer: scores.newcomer(s),
-            reach_m: if abilities.get(e).is_ok_and(|a| a.armed[REACH]) {
-                rules.progression.reach_m
-            } else {
-                rules.claim_radius_m
-            },
+            reach_m: reach_of(abilities, rules, e),
         },
         None => actions::Power::plain(rules),
     };
@@ -257,7 +266,7 @@ pub(super) fn peek(game: &mut Game, c: &Ctx, conn: u64, via: &str) {
             &game.keep_info,
             &game.sources,
             c.region,
-            c.rules,
+            power.reach_m,
             Vec2::new(pos.0.x, pos.0.z),
             via,
         )
@@ -363,7 +372,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
             &game.keep_info,
             &game.sources,
             region,
-            rules,
+            power.reach_m,
             Vec2::new(pos.0.x, pos.0.z),
             v,
         ) {

@@ -16,7 +16,7 @@ use crate::sim::SourceKind;
 use crate::web::{send, ServerMsg};
 
 use super::ability::{ABILITIES, REACH};
-use super::claim::{at_front, link_target, power_of};
+use super::claim::{at_front, link_target, power_of, reach_of};
 use super::{Ctx, Game};
 
 /// No answer from Y after this long: `linkdown`.
@@ -113,9 +113,10 @@ fn refused(out: &crate::gateway::Outbox, reason: &'static str, wait: f32) {
     );
 }
 
-/// The player of `conn` stands within reach of own permanent source A
-/// (ticket `via`) of their side.
-fn at_own_source(game: &Game, c: &Ctx, pos: Vec3, faction: Faction, via: &str) -> bool {
+/// Player `e` stands within reach (Weitblick counts) of own permanent source
+/// A (ticket `via`) of their side.
+fn at_own_source(game: &Game, c: &Ctx, e: Entity, pos: Vec3, faction: Faction, via: &str) -> bool {
+    let reach_m = reach_of(&game.abilities, c.rules, e);
     let Some((ha, _)) = crate::keep::hashes(via) else {
         return false;
     };
@@ -126,7 +127,7 @@ fn at_own_source(game: &Game, c: &Ctx, pos: Vec3, faction: Faction, via: &str) -
         let w = project_enu(g.lat, g.lon, c.region.centroid_lat, c.region.centroid_lon);
         s.kind == SourceKind::Keep
             && s.faction == faction
-            && Vec2::new(w.x, w.z).distance(Vec2::new(pos.x, pos.z)) <= c.rules.claim_radius_m
+            && Vec2::new(w.x, w.z).distance(Vec2::new(pos.x, pos.z)) <= reach_m
     })
 }
 
@@ -139,7 +140,7 @@ fn ask_far(game: &mut Game, c: &Ctx, conn: u64, far: &Far, via: &str, look: bool
     let Ok((&faction, pos, _, _, slot, motion)) = game.players.get(e) else {
         return false;
     };
-    if !at_own_source(game, c, pos.0, faction, via) {
+    if !at_own_source(game, c, e, pos.0, faction, via) {
         return false;
     }
     let power = power_of(
@@ -205,7 +206,7 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, via: &str, far: Far) {
     if !c.rules.keep.link || far.region == c.region.slug {
         return refused(&out, "linked", 0.0);
     }
-    if !at_own_source(game, c, pos.0, faction, via) {
+    if !at_own_source(game, c, e, pos.0, faction, via) {
         return refused(&out, "linkfar", 0.0);
     }
     if ask_far(game, c, conn, &far, via, false) {
@@ -227,7 +228,7 @@ pub(super) fn peek(game: &mut Game, c: &Ctx, conn: u64, via: String, far: Far) {
     let at_a = game
         .players
         .get(e)
-        .is_ok_and(|(&f, pos, ..)| at_own_source(game, c, pos.0, f, &via));
+        .is_ok_and(|(&f, pos, ..)| at_own_source(game, c, e, pos.0, f, &via));
     let reason = if !c.rules.keep.link || far.region == c.region.slug {
         Some("linked")
     } else if !at_a {

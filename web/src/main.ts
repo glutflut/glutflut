@@ -356,7 +356,6 @@ async function main() {
     reachIds: () => indoorReach(progress.reachArmed()),
     me: () => player.me(),
     claimRadius: progress.claimRadius,
-    baseRadius: progress.baseRadius,
     supply: progress.supply,
     reinforce: progress.reinforce,
     perm,
