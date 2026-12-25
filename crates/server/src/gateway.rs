@@ -648,6 +648,11 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                         "/api/ops/maintenance",
                         get(maintenance::list).post(maintenance::change),
                     )
+                    .route(
+                        "/api/ops/broadcasts",
+                        get(broadcasts::list).post(broadcasts::change),
+                    )
+                    .route("/api/ops/region-tags", post(region_tags::change))
                     .route("/api/ops/updates", get(updates::list).post(updates::change))
                     .route("/api/ops/updates/{id}", get(updates::report))
                     .route("/api/ops/layers", get(layers::list))
@@ -2469,7 +2474,8 @@ async fn ops_regions(
                 "SELECT r.slug, r.name, r.active, r.listed, r.rules, r.cell, r.language, \
                    (SELECT count(*) FROM game.player_region p WHERE p.region = r.slug AND p.last_seen = current_date), \
                    (SELECT count(*) FROM game.player_region p WHERE p.region = r.slug AND p.last_seen >= current_date - 6), \
-                   (SELECT count(*) FROM game.feedback f WHERE f.region = r.slug AND f.day >= current_date - 29) \
+                   (SELECT count(*) FROM game.feedback f WHERE f.region = r.slug AND f.day >= current_date - 29), \
+                   ARRAY(SELECT t.tag FROM ops.region_tags t WHERE t.region = r.slug ORDER BY t.tag) \
                  FROM geo.regions r WHERE r.shard = $1 ORDER BY r.name",
                 &[&shard],
             )
@@ -2506,6 +2512,7 @@ async fn ops_regions(
                 "players_today": r.get::<_, i64>(7),
                 "players_7d": r.get::<_, i64>(8),
                 "feedback_30d": r.get::<_, i64>(9),
+                "tags": r.get::<_, Vec<String>>(10),
             })
         })
         .collect();
@@ -3022,6 +3029,9 @@ mod areas;
 #[path = "calendar.rs"]
 mod calendar;
 
+/// News flashes (editor).
+#[path = "broadcasts.rs"]
+pub(crate) mod broadcasts;
 #[path = "chronicle.rs"]
 mod chronicle;
 /// Authoring tools (chapters), with this module's state and token checks.
@@ -3035,7 +3045,6 @@ mod editor_media;
 /// Campaign phrases (editor).
 #[path = "editor_mottos.rs"]
 mod editor_mottos;
-/// News flashes (editor).
 #[path = "editor_notices.rs"]
 mod editor_notices;
 /// Authoring tools stage 2 (places).
@@ -3057,6 +3066,8 @@ mod mood;
 /// Posts from the game: planned posts, drafts, the card (editor).
 #[path = "opens.rs"]
 mod opens;
+#[path = "region_tags.rs"]
+mod region_tags;
 
 #[path = "posts.rs"]
 mod posts;

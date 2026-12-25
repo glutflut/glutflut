@@ -42,3 +42,15 @@
 
 /* Update reports (Markdown as text). */
 pre.report { white-space: pre-wrap; font-size: 13px; line-height: 1.45; max-height: 70vh; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+
+/* Notices for many regions, and tags of regions. */
+.bc-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0 12px; max-height: 260px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.ed-form .bc-pick label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text-primary); }
+.bc-texts { display: flex; flex-direction: column; gap: 10px; }
+#bc-more summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+#bc-form [hidden] { display: none; }
+.bc-lacks { color: #c92a2a; font-size: 12px; }
+#tag-form input { font: inherit; padding: 5px 8px; }
+#tag-form button, #tab-meldungen .bar button { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer; }
+.ed-table .tag button { all: unset; cursor: pointer; margin-left: 4px; padding: 0 2px; }
+.ed-table .tag button:focus-visible { outline: 2px solid currentColor; }

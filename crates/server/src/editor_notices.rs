@@ -76,7 +76,7 @@ pub fn clean_url(u: &str) -> Result<Option<String>, &'static str> {
     Ok(Some(u.to_string()))
 }
 
-fn check_period(starts: f64, ends: f64) -> Result<(), &'static str> {
+pub fn check_period(starts: f64, ends: f64) -> Result<(), &'static str> {
     if !(starts.is_finite() && ends.is_finite()) || ends <= starts {
         return Err("ends before it starts");
     }

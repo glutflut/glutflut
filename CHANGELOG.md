@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Notices for many regions at once (admin page, "Meldungen"): all, one shard's, a
+  chosen list, or those with a tag; shown like the cities' notices, once per
+  player's device. Regions can carry tags (`indoor` is automatic). Migration V49.
 - Rule `[thread] cap_m` (off): only so many metres of a thread count from one
   player, for ageing and points; longer takes several. The app says so.
 - Links (https) in letters and chapter stories can be tapped.

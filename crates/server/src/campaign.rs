@@ -92,7 +92,8 @@ pub struct Chapter {
     pub story: serde_json::Value,
 }
 
-/// A news flash of the region (`game.notices`), shown while it runs.
+/// A news flash of the region (`game.notices`) or of the operator for many
+/// (`game.broadcasts`), shown while it runs.
 #[derive(Clone, PartialEq, Serialize, Debug, ts_rs::TS)]
 pub struct Notice {
     pub id: i64,
@@ -808,19 +809,26 @@ fn load(c: &mut postgres::Client, region: &str) -> Result<Loaded, postgres::Erro
         .map(|r| (r.get(0), r.get(1), r.get(2)))
         .collect();
     let periods = campaigns.iter().map(|(_, s, e)| (*s, *e)).collect();
-    let notices = c
-        .query(
-            "SELECT id, names::text, url FROM game.notices \
-             WHERE region = $1 AND starts <= now() AND ends > now() ORDER BY starts DESC, id DESC",
+    // The city's own and the operator's, newest first.
+    let mut notices = crate::gateway::broadcasts::running(c, region)?;
+    notices.extend(
+        c.query(
+            "SELECT id, names::text, url, extract(epoch FROM starts)::float8 FROM game.notices \
+             WHERE region = $1 AND starts <= now() AND ends > now()",
             &[&region],
         )?
         .into_iter()
-        .map(|r| Notice {
-            id: r.get(0),
-            names: serde_json::from_str(r.get(1)).unwrap_or_default(),
-            url: r.get(2),
-        })
-        .collect();
+        .map(|r| {
+            let n = Notice {
+                id: r.get(0),
+                names: serde_json::from_str(r.get(1)).unwrap_or_default(),
+                url: r.get(2),
+            };
+            (r.get(3), n)
+        }),
+    );
+    notices.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
+    let notices = notices.into_iter().map(|(_, n)| n).collect();
     let questions = c
         .query(
             "SELECT q.id, q.names::text, q.answers::text, s.lon, s.lat, q.radius_m FROM game.questions q \

@@ -101,7 +101,8 @@ pub(super) async fn public(State(s): State<AppState>, Query(q): Query<RegionQ>) 
         .into_response()
 }
 
-async fn admin(s: &AppState, c: Client, headers: &HeaderMap) -> Option<String> {
+/// Who, if an admin for all regions.
+pub(super) async fn admin(s: &AppState, c: Client, headers: &HeaderMap) -> Option<String> {
     let w = who(s, c, headers).await;
     (matches!(w.access(), Access::All) && w.role() >= Role::Admin)
         .then(|| w.user.clone().unwrap_or(w.label))

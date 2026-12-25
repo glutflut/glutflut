@@ -183,7 +183,8 @@ export type HotspotInfo = { node: number, ends_in: number, manual: boolean, ll: 
 export type ChapterGoal = "claims" | "fronts" | "finds" | "points" | "area" | "hold" | "moods";
 
 /**
- * A news flash of the region (`game.notices`), shown while it runs.
+ * A news flash of the region (`game.notices`) or of the operator for many
+ * (`game.broadcasts`), shown while it runs.
  */
 export type Notice = { id: number, names: Record<string, { title: string; text: string }>, url?: string, };
 

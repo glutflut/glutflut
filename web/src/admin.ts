@@ -2,12 +2,15 @@
 // shards — regions (`/api/ops/regions`), feedback (`/api/feedback`, mark
 // done), images and campaign phrases waiting for approval (`/api/ops/pending`),
 // "play here" wishes (`/api/wishes`), OSM updates (`/api/ops/updates`),
-// maintenance windows (`/api/ops/maintenance`) and indoor QR sheets (indoor-render.ts;
+// maintenance windows (`/api/ops/maintenance`), notices for many regions
+// (`/api/ops/broadcasts`, admin-broadcasts.ts), tags of regions
+// (`/api/ops/region-tags`) and indoor QR sheets (indoor-render.ts;
 // other shards' on their own indoor.html). Needs admin for all regions: the ops token, or a login
 // (opsauth.ts) in the group `<prefix>admin`. The other shards come from
 // this server's `peers` (ELEMENTS_ADMIN_PEERS, server admin.rs): the page asks
 // them itself with the same login (cookie) or token.
 import { authHeaders, getAccess, type Access } from "./opsauth";
+import { initBroadcasts, loadBroadcasts, renderBroadcasts } from "./admin-broadcasts";
 import { renderIndoor, type IndoorReply } from "./indoor-render";
 
 type Region = {
@@ -23,6 +26,8 @@ type Region = {
   players_today: number;
   players_7d: number;
   feedback_30d: number;
+  /** Set here; absent from an older server. `indoor` is separate (rule set). */
+  tags?: string[];
 };
 type Feedback = { id?: number; region: string; day: string; mood: number; text: string | null; lang: string | null; version: string | null; done_at?: string | null; done_by?: string | null };
 type PendMedia = {
@@ -149,14 +154,22 @@ const tag = (text: string, cls = "") => `<span class="tag ${cls}">${esc(text)}</
 const many = () => shards.length > 1;
 const playOf = (r: At) => (r.base ? (shards.find((s) => s.shard === r.shard)?.play ?? r.base) : "");
 
-function renderRegions() {
+/** With the automatic one. */
+const tagsOf = (r: Region) => [...(r.indoor ? ["indoor"] : []), ...(r.tags ?? [])];
+
+function shownRegions() {
   const q = $<HTMLInputElement>("region-q").value.trim().toLowerCase();
   const onlyActive = $<HTMLInputElement>("region-active").checked;
-  const rows = regions.filter((r) => (!onlyActive || r.active) && (!q || `${r.name} ${r.slug} ${r.rules ?? ""} ${r.shard}`.toLowerCase().includes(q)));
+  return regions.filter((r) => (!onlyActive || r.active) && (!q || `${r.name} ${r.slug} ${r.rules ?? ""} ${r.shard} ${tagsOf(r).join(" ")}`.toLowerCase().includes(q)));
+}
+
+function renderRegions() {
+  const rows = shownRegions();
+  $("tag-known").innerHTML = [...new Set(regions.flatMap((r) => r.tags ?? []))].sort().map((t) => `<option value="${esc(t)}"></option>`).join("");
   const sum = (k: "players_today" | "players_7d") => rows.reduce((n, r) => n + r[k], 0);
   $("region-sum").textContent = `${rows.length} von ${regions.length} · heute ${sum("players_today")} Spielende, 7 Tage ${sum("players_7d")}`;
   $("regions").innerHTML =
-    `<tr><th>Region</th>${many() ? "<th>Shard</th>" : ""}<th>Stand</th><th>Regelsatz</th><th class="num">heute</th><th class="num">7 Tage</th><th class="num">Rückm. 30 T</th><th>Öffnen</th><th></th></tr>` +
+    `<tr><th>Region</th>${many() ? "<th>Shard</th>" : ""}<th>Stand</th><th>Regelsatz</th><th>Tags</th><th class="num">heute</th><th class="num">7 Tage</th><th class="num">Rückm. 30 T</th><th>Öffnen</th><th></th></tr>` +
     rows
       .map((r) => {
         const s = encodeURIComponent(r.slug);
@@ -167,8 +180,11 @@ function renderRegions() {
           `<a href="${r.base}/editor.html?region=${s}" target="_blank">Redaktion</a>`,
           r.indoor ? `<a href="${r.base}/indoor.html?region=${s}" target="_blank">Aushänge</a>` : "",
         ].join("");
+        const tags =
+          (r.indoor ? tag("indoor", "in") : "") +
+          (r.tags ?? []).map((t) => `<span class="tag">${esc(t)}<button data-untag="${esc(t)}" data-slug="${esc(r.slug)}" data-shard="${esc(r.shard)}" aria-label="Tag ${esc(t)} von ${esc(r.name)} nehmen">×</button></span>`).join("");
         const reload = r.active ? `<button data-reload="${esc(r.slug)}" data-shard="${esc(r.shard)}">Neu laden</button>` : "";
-        return `<tr><td>${esc(r.name)}<div class="slug">${esc(r.slug)} · ${esc(r.language)}</div></td>${many() ? `<td>${esc(r.shard)}</td>` : ""}<td>${state}</td><td>${esc(r.rules ?? "Standard")}${r.indoor ? ` ${tag("drinnen", "in")}` : ""}</td><td class="num">${r.players_today}</td><td class="num">${r.players_7d}</td><td class="num">${r.feedback_30d || ""}</td><td class="links">${links}</td><td>${reload}</td></tr>`;
+        return `<tr><td>${esc(r.name)}<div class="slug">${esc(r.slug)} · ${esc(r.language)}</div></td>${many() ? `<td>${esc(r.shard)}</td>` : ""}<td>${state}</td><td>${esc(r.rules ?? "Standard")}</td><td>${tags}</td><td class="num">${r.players_today}</td><td class="num">${r.players_7d}</td><td class="num">${r.feedback_30d || ""}</td><td class="links">${links}</td><td>${reload}</td></tr>`;
       })
       .join("");
 }
@@ -182,6 +198,44 @@ $("regions").addEventListener("click", async (e) => {
   b.disabled = true;
   const res = await api(s.base, `/api/ops/reload?region=${encodeURIComponent(slug)}`, { method: "POST" }).catch(() => null);
   b.textContent = res?.ok ? "geladen ✓" : `Fehler ${res?.status ?? "Netz"}`;
+});
+
+/** Give or take a tag, per shard; false if one failed. */
+async function setTag(name: string, on: boolean, rows: (Region & At)[]) {
+  const fails: string[] = [];
+  await Promise.all(
+    shards.map(async (s) => {
+      const mine = rows.filter((r) => r.shard === s.shard && (r.tags ?? []).includes(name) !== on);
+      if (!mine.length) return;
+      const res = await api(s.base, "/api/ops/region-tags", { method: "POST", body: JSON.stringify({ regions: mine.map((r) => r.slug), tag: name, on }) }).catch(() => null);
+      if (!res?.ok) return void fails.push(`${s.shard}: ${await errText(res)}`);
+      for (const r of mine) r.tags = on ? [...(r.tags ?? []), name].sort() : (r.tags ?? []).filter((t) => t !== name);
+    }),
+  );
+  msg(fails.length ? `Tag ${name}: ${fails.join(" · ")}` : "");
+  renderRegions();
+}
+
+async function tagShown(on: boolean) {
+  const input = $<HTMLInputElement>("tag-name");
+  if (!input.reportValidity()) return;
+  const name = input.value.trim();
+  if (name === "indoor") return void msg("„indoor“ kommt aus dem Regelsatz und lässt sich nicht von Hand setzen.");
+  const rows = shownRegions().filter((r) => (r.tags ?? []).includes(name) !== on);
+  if (!rows.length) return void msg(on ? "Alle in der Liste haben den Tag schon." : "Keine in der Liste hat den Tag.");
+  if (!confirm(`Tag „${name}“ ${rows.length} Region${rows.length === 1 ? "" : "en"} aus der Liste ${on ? "geben" : "nehmen"}?`)) return;
+  await setTag(name, on, rows);
+}
+
+$("tag-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  void tagShown(true);
+});
+$("tag-remove").onclick = () => void tagShown(false);
+$("regions").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-untag]");
+  const r = b && regions.find((x) => x.slug === b.dataset.slug && x.shard === b.dataset.shard);
+  if (r) void setTag(b.dataset.untag!, false, [r]);
 });
 
 // --- feedback -------------------------------------------------------------
@@ -674,6 +728,29 @@ $("maint").addEventListener("click", async (e) => {
   renderMaint();
 });
 
+// --- notices for many regions (admin-broadcasts.ts) -----------------------
+
+const shardOf = (name: string) => shards.find((s) => s.shard === name);
+initBroadcasts({
+  shards: () => shards.map((s) => ({ shard: s.shard, ok: s.state === "ok" })),
+  regions: () => regions.map((r) => ({ slug: r.slug, name: r.name, active: r.active, shard: r.shard, tags: tagsOf(r) })),
+  get: async (name, path) => {
+    const s = shardOf(name);
+    return s ? load(s, path) : null;
+  },
+  post: async (name, path, body) => {
+    const s = shardOf(name);
+    if (!s) return "unbekannt";
+    // A text body: a simple request, also to another shard.
+    const res = await api(s.base, path, { method: "POST", body: JSON.stringify(body) }).catch(() => null);
+    return res?.ok ? null : errText(res);
+  },
+  esc,
+  tag,
+  when,
+  msg,
+});
+
 // --- tabs and start -------------------------------------------------------
 
 async function show(tab: string) {
@@ -725,7 +802,8 @@ async function start() {
   renderFeedback();
   renderPending();
   renderCodes();
-  await Promise.all([loadMaint(), loadUpdates()]);
+  await Promise.all([loadMaint(), loadUpdates(), loadBroadcasts()]);
+  renderBroadcasts();
   renderMaint();
   renderUpdates();
   wishes = null;

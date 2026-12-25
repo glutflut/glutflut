@@ -33,15 +33,23 @@
         <button type="button" role="tab" data-tab="wuensche">Standortwünsche</button>
         <button type="button" role="tab" data-tab="codes">QR-Codes</button>
         <button type="button" role="tab" data-tab="updates">Updates <span class="badge" id="badge-upd"></span></button>
+        <button type="button" role="tab" data-tab="meldungen">Meldungen <span class="badge" id="badge-bc"></span></button>
         <button type="button" role="tab" data-tab="wartung">Wartung <span class="badge" id="badge-maint"></span></button>
       </nav>
 
       <section id="tab-regionen" class="tab" hidden>
         <div class="bar">
-          <input id="region-q" type="search" placeholder="Suchen (Name, Slug, Regelsatz)" />
+          <input id="region-q" type="search" placeholder="Suchen (Name, Slug, Regelsatz, Tag)" />
           <label><input id="region-active" type="checkbox" checked /> nur aktive</label>
           <small id="region-sum"></small>
         </div>
+        <form id="tag-form" class="bar">
+          <label>Tag <input id="tag-name" list="tag-known" maxlength="30" pattern="[a-z0-9][a-z0-9-]*" title="a–z, 0–9 und -" placeholder="z. B. bodensee" required /></label>
+          <datalist id="tag-known"></datalist>
+          <button type="submit" id="tag-add">Allen in der Liste geben</button>
+          <button type="button" id="tag-remove">Allen in der Liste nehmen</button>
+          <small>„indoor“ kommt von selbst aus dem Regelsatz.</small>
+        </form>
         <div class="scroll"><table class="ed-table" id="regions"></table></div>
       </section>
 
@@ -109,6 +117,42 @@
           <h2 id="upd-report-title"></h2>
           <pre id="upd-report-text" class="report"></pre>
         </section>
+      </section>
+
+      <section id="tab-meldungen" class="tab" hidden>
+        <p class="hint">Meldungen für mehrere Regionen auf einmal: alle Regionen, alle eines Shards, eine Auswahl oder alle mit einem Tag. Im Spiel wie „Aktuelles“ der Städte: einmal als Karte, danach unter „Neuigkeiten“. Das Spiel übernimmt Änderungen innerhalb von fünf Minuten. Höchstens zehn offene je Shard, höchstens 60 Tage lang. Sprachen ohne eigenen Text zeigen den englischen. Meldungen für eine einzelne Stadt stehen weiter in ihrer Redaktion.</p>
+        <div class="bar"><button type="button" id="bc-new">Neue Meldung</button></div>
+        <form id="bc-form" class="ed-form place-form" hidden>
+          <h3 id="bc-title"></h3>
+          <label>Für
+            <select id="bc-scope">
+              <option value="all">alle Regionen</option>
+              <option value="shard">alle Regionen eines Shards</option>
+              <option value="regions">ausgewählte Regionen</option>
+              <option value="tags">Regionen mit Tag</option>
+            </select>
+          </label>
+          <label id="bc-shard-field" hidden>Shard <select id="bc-shard"></select></label>
+          <div id="bc-regions-field" hidden>
+            <div class="bar"><input id="bc-region-q" type="search" placeholder="Suchen (Name, Slug, Shard, Tag)" /><small id="bc-region-sum"></small></div>
+            <div id="bc-region-list" class="bc-pick"></div>
+          </div>
+          <div id="bc-tags-field" hidden><div id="bc-tag-list" class="bc-pick"></div></div>
+          <small id="bc-hits"></small>
+          <div id="bc-main" class="bc-texts"></div>
+          <details id="bc-more"><summary>Weitere Sprachen</summary><div id="bc-other" class="bc-texts"></div></details>
+          <label>Link (optional, https://…)<input id="bc-url" type="url" maxlength="500" /></label>
+          <div class="ed-row">
+            <label>Beginn (Zeitzone dieses Browsers)<input id="bc-starts" type="datetime-local" required /></label>
+            <label>Ende<input id="bc-ends" type="datetime-local" required /></label>
+          </div>
+          <div class="ed-row">
+            <button type="submit" id="bc-save" class="primary">Speichern</button>
+            <button type="button" id="bc-cancel">Abbrechen</button>
+          </div>
+          <p id="bc-error" class="ed-error"></p>
+        </form>
+        <div class="scroll"><table class="ed-table" id="bc-list"></table></div>
       </section>
 
       <section id="tab-wartung" class="tab" hidden>
