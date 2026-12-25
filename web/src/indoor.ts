@@ -6,10 +6,11 @@
 // Outdoors (`[codes]`) the same codes stand in for GPS a while: sent when
 // the location is denied or doesn't come; the phone's own fix ends the hold.
 import { t, type Key } from "./i18n";
-import { codeFromScan } from "./indoor-code";
+import { codeFromScan, regionFromScan } from "./indoor-code";
 import type { Net } from "./net";
 import { setProfileIndoor } from "./profile";
 import { $, toast } from "./page";
+import { listRegions, openRegion } from "./region";
 import { join, watching } from "./watch";
 
 // Kept for this tab across the reload that joining makes.
@@ -45,6 +46,8 @@ export function introIndoor(on: boolean) {
     intro.textContent = t(intro.dataset.i18n as Key);
   }
   setProfileIndoor(on);
+  // No location to help with.
+  for (const e of document.querySelectorAll<HTMLElement>(".intro-loc, .help-item.gps-help-open")) e.hidden = on;
 }
 
 export function takeScanCode() {
@@ -57,6 +60,9 @@ export function takeScanCode() {
     history.replaceState(history.state, "", u);
   }
 }
+
+/** Forget a code not sent yet (going to another region). */
+export const dropPending = () => pendingSet(null);
 
 /** A code came with the link: whoever scans one is there and wants to play. */
 export const scanPending = () => pendingGet() !== null;
@@ -88,6 +94,8 @@ const GPS_WAIT_MS = 8000;
 
 export function setupIndoor(d: {
   net: Net;
+  /** The region played here. */
+  slug: string;
   /** Placed by the server at a junction, or nowhere (`null`). */
   place: (p: [number, number] | null) => void;
 }) {
@@ -103,6 +111,8 @@ export function setupIndoor(d: {
   let timer = 0;
   let stream: MediaStream | null = null;
   let scanning = false;
+  /** The last code came from the scanner here: always say what became of it. */
+  let byHand = false;
   const box = $("scanner");
   const video = box.querySelector("video") as HTMLVideoElement;
   const canvas = document.createElement("canvas");
@@ -114,6 +124,20 @@ export function setupIndoor(d: {
       return join();
     }
     d.net.send({ t: "scan", code });
+  };
+  /** A code from the scanner; of another region (a hall's sheet, scanned in
+   * the city): go there with it. */
+  const scanned = async (text: string, code: string) => {
+    const to = regionFromScan(text);
+    if (!to || to === d.slug) {
+      byHand = true;
+      return send(code);
+    }
+    const r = (await listRegions().catch(() => [])).find((r) => r.slug === to);
+    if (!r) return void toast(t("indoor.unknown"), 5000);
+    toast(t("hall.going", { name: r.city }), 5000);
+    dropPending();
+    void openRegion(r, false, undefined, code);
   };
   const sendPending = () => {
     const code = pendingGet();
@@ -158,7 +182,7 @@ export function setupIndoor(d: {
       if (code) {
         close();
         navigator.vibrate?.(40);
-        send(code);
+        void scanned(text, code);
         return;
       }
       if (text) $("scanner-hint").textContent = t("indoor.foreign");
@@ -214,14 +238,17 @@ export function setupIndoor(d: {
     /** The scanner, from the location help (outdoors). */
     scan: () => void open(),
     answer(m: { ok: boolean; reason?: string; lat?: number; lon?: number; hold_s: number; label?: string; reach?: number[]; reach_far?: number[] }) {
+      const hand = byHand;
+      byHand = false;
+      const gpsWorks = () => hand && toast(t("codes.gps"), 6000);
       if (!m.ok || m.lat === undefined || m.lon === undefined) {
-        // Located already: nothing to say, play on.
-        if (m.reason === "gps") return;
+        // Located already: play on.
+        if (m.reason === "gps") return void gpsWorks();
         const why =
           m.reason === "old" ? "indoor.old" : m.reason === "moving" ? "indoor.moving" : m.reason === "screen" ? "indoor.screen" : m.reason === "again" ? "codes.again" : "indoor.unknown";
         return void toast(t(why), 5000);
       }
-      if (outdoor && located()) return; // GPS came first meanwhile
+      if (outdoor && located()) return void gpsWorks(); // GPS came first meanwhile
       until = Date.now() + m.hold_s * 1000;
       label = m.label ?? "";
       reachNear = m.reach ? new Set(m.reach) : null;

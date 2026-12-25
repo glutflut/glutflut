@@ -9,6 +9,8 @@ export const KEYS = {
   firstBurst: "elements.burst.first",
   lang: "elements.lang",
   region: "elements.region",
+  /** The hall last opened (hall.ts): offered from the city around it. */
+  hall: "elements.hall",
   intro: "elements.intro",
   /** Tapped "Mitspielen" (watch.ts); before that a first visit only watches. */
   joined: "elements.joined",

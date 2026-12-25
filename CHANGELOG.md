@@ -8,6 +8,19 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Halls and the city around them: a bar switches between the two and scans. The
+  scanner follows a code of another region (a hall's sheet scanned in the city was
+  "unknown"), and is in the "…" menu outdoors. A listed hall is offered nearby, an
+  unlisted one only where it was opened before. GPS never picks a hall;
+  `/api/regions` marks them `indoor`.
+- Fix: in a hall the location button goes to the scanned junction, or opens the
+  scanner (it waited for GPS); a tap on a junction opens its card there; no
+  location help.
+- Fix: a new player who went to another region within half a minute became
+  someone else there (their row was not written yet).
+- Halls: permanent sources fade within an hour (others can take one after about
+  48 min) and are gone after 6 h without a top-up.
+- No personal challenges in halls ("hold 20 junctions" has no room there).
 - A tap on the picture of a permanent source shows it large, also while watching;
   reporting is a button there.
 - Fix: with Weitblick armed, "Drüben erobern" also works at an own linked source

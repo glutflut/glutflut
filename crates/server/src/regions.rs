@@ -235,10 +235,21 @@ impl Host {
                 Err(e) => warn!(error = %e, "region list: cells query failed"),
             }
         }
+        // Halls (`[indoor]`, a property of the rule set): the app offers them
+        // from the city around, and never picks them by GPS.
+        let mut indoor: HashMap<&str, bool> = HashMap::new();
         let json: Vec<serde_json::Value> = list
             .iter()
             .map(|l| {
                 let mut v = l.json.clone();
+                if let Some(set) = l.rules.as_deref() {
+                    if *indoor.entry(set).or_insert_with(|| {
+                        elements_shared::rules::Rules::from_file(crate::actions::rules_path(set))
+                            .is_ok_and(|r| r.indoor.enabled)
+                    }) {
+                        v["indoor"] = true.into();
+                    }
+                }
                 if l.shard != self.cfg.shard {
                     v["url"] = self.cfg.shard_urls.get(&l.shard).cloned().into();
                 }

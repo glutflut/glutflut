@@ -398,6 +398,37 @@ pub struct Scores {
     pub periods: Vec<(f64, f64)>,
 }
 
+impl Rec {
+    /// The row to write; clean afterwards.
+    fn row_out(&mut self) -> RowOut {
+        let r = self;
+        r.dirty = false;
+        RowOut {
+            xp: {
+                let (b, c, k) = r.day_xp.parts();
+                (r.xp_prev, b, c, k)
+            },
+            xp_day: r.xp_day,
+            xp_since: r.xp_since,
+            collect: r.collect,
+            claims: r.claims,
+            week: r.week,
+            points_week: r.points_week,
+            id: r.id,
+            recovery: r.recovery,
+            faction: r.faction.as_str(),
+            name: r.name.clone(),
+            total: r.total,
+            today: r.today,
+            campaign: r.campaign,
+            day: r.day,
+            hidden: r.hidden,
+            last_seen: r.last_seen,
+            streak: r.streak,
+        }
+    }
+}
+
 impl Scores {
     /// Load the region's rows (deleting stale ones) and start the writer.
     /// Days are the region's local days from the start: loading by the UTC
@@ -1266,6 +1297,16 @@ impl Scores {
         self.fac_claims = [0; 2];
     }
 
+    /// Write this player's row now, if changed: a new one, or one leaving, may
+    /// be in another region (which reads the row) before the next flush.
+    pub fn flush_slot(&mut self, slot: u32) {
+        let Some(tx) = &self.tx else { return };
+        let rec = self.recs.get_mut(slot as usize).and_then(Option::as_mut);
+        if let Some(r) = rec.filter(|r| r.dirty) {
+            let _ = tx.send(Write::Upsert(vec![r.row_out()]));
+        }
+    }
+
     fn flush(&mut self) {
         let Some(tx) = &self.tx else {
             // No database: nothing to write, rows are as good as written.
@@ -1277,32 +1318,7 @@ impl Scores {
             .iter_mut()
             .flatten()
             .filter(|r| r.dirty)
-            .map(|r| {
-                r.dirty = false;
-                RowOut {
-                    xp: {
-                        let (b, c, k) = r.day_xp.parts();
-                        (r.xp_prev, b, c, k)
-                    },
-                    xp_day: r.xp_day,
-                    xp_since: r.xp_since,
-                    collect: r.collect,
-                    claims: r.claims,
-                    week: r.week,
-                    points_week: r.points_week,
-                    id: r.id,
-                    recovery: r.recovery,
-                    faction: r.faction.as_str(),
-                    name: r.name.clone(),
-                    total: r.total,
-                    today: r.today,
-                    campaign: r.campaign,
-                    day: r.day,
-                    hidden: r.hidden,
-                    last_seen: r.last_seen,
-                    streak: r.streak,
-                }
-            })
+            .map(Rec::row_out)
             .collect();
         if !rows.is_empty() {
             let _ = tx.send(Write::Upsert(rows));

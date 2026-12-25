@@ -28,6 +28,7 @@ import { setupFeedback } from "./feedback";
 import { Sound } from "./sound";
 import { isCounted } from "./consent";
 import { presenceAnswer, takePresenceCode } from "./presence";
+import { setupHall } from "./hall";
 import { indoorReach, introIndoor, scanPending, setupIndoor, takeScanCode } from "./indoor";
 import { freshPlayer, setupCampaign } from "./campaign";
 import { setupTunnel } from "./tunnel";
@@ -432,7 +433,9 @@ async function main() {
     map.jumpTo({ center: [+keepAt[1], +keepAt[2]], zoom: 17 });
     history.replaceState(null, "", location.pathname + location.search);
   }
-  const indoor = setupIndoor({ net, place: player.place });
+  const indoor = setupIndoor({ net, slug: meta.region.slug, place: player.place });
+  $("nav-scan").onclick = indoor.scan;
+  if (!kiosk) setupHall(meta.region.slug, knownRegions, indoor.scan);
   const gps = setupGps(
     map,
     (p, acc, spd) => {
@@ -531,6 +534,7 @@ async function main() {
           return join();
         } else if (!kiosk) void joinGate(meta.region.slug, knownRegions);
         $("gps-help-codes").hidden = !m.codes;
+        $("nav-scan").hidden = kiosk || !(m.codes || m.indoor);
         if (!live) {
           live = setupLive(map, () => t("watch.label"), (node, side) => burst(node, side, "other"));
           if (kiosk) startKiosk(map, meta.hotspot ?? meta.region.centroid, live, hotspots.at, lapse, board);
@@ -544,7 +548,14 @@ async function main() {
       sendProfile();
       // Indoors codes place the player, not GPS (test servers: taps too).
       indoor.welcome(m.indoor, m.codes);
+      $("nav-scan").hidden = m.indoor || !m.codes;
       if (!m.indoor || (params.has("sim") && m.sim)) gps.start(params.has("sim") && m.sim);
+      else {
+        player.onLost(indoor.scan);
+        // Junction cards: outdoors gps.ts listens.
+        if (!watchTap) map.on("click", (e) => tapCard(e.point));
+        watchTap = true;
+      }
       document.body.classList.toggle("test", m.sim); // test server: dev data, sim allowed
       fxOn(m.sim);
       applyFaction(m.faction);

@@ -12,6 +12,8 @@ export interface RegionInfo {
   outline: GeoJSON.Polygon | GeoJSON.MultiPolygon;
   /** False for beta cities: not on the list, but picked by link or location. */
   listed?: boolean;
+  /** A hall: codes instead of GPS (hall.ts). */
+  indoor?: boolean;
   /** "im Furttal" per language, where "in {city}" reads wrong. */
   city_in?: Record<string, string> | null;
   /** Set when another server runs it. */
@@ -108,13 +110,14 @@ function inPolygon(rings: GeoJSON.Position[][], x: number, y: number): boolean {
   return inRing(rings[0], x, y) && !rings.slice(1).some((h) => inRing(h, x, y));
 }
 
-/** The region at [lon, lat], if any; listed ones first, unlisted (beta) ones too. */
+/** The region at [lon, lat], if any; listed ones first, unlisted (beta) ones too.
+ *  Never a hall: GPS means the city around it. */
 export function regionAt(list: RegionInfo[], [x, y]: [number, number]): RegionInfo | undefined {
-  const hit = list.filter((r) =>
+  const hit = list.filter((r) => !r.indoor && (
     r.outline.type === "Polygon"
       ? inPolygon(r.outline.coordinates, x, y)
-      : r.outline.coordinates.some((p) => inPolygon(p, x, y)),
-  );
+      : r.outline.coordinates.some((p) => inPolygon(p, x, y))
+  ));
   return hit.find((r) => r.listed !== false) ?? hit[0];
 }
 
@@ -181,8 +184,9 @@ export const locate = (timeoutMs: number) => locateWhy(timeoutMs).then((r) => (t
 
 /** Open the app for `slug`; on another server with a passport, so the
  *  player stays who they are (same side, name, badges). */
-/** `look`: where the map starts there (an own permanent source; same server only). */
-export async function openRegion(r: RegionInfo, watch = false, look?: [number, number]) {
+/** `look`: where the map starts there (an own permanent source; same server only);
+ *  `code`: a scanned junction code of that region (indoor.ts takes it there). */
+export async function openRegion(r: RegionInfo, watch = false, look?: [number, number], code?: string) {
   const u = new URL(r.url ? `${r.url}${location.pathname}` : location.href);
   u.search = location.search;
   u.searchParams.set("region", r.slug);
@@ -191,6 +195,7 @@ export async function openRegion(r: RegionInfo, watch = false, look?: [number, n
   // From the city list or the globe: only watch there (watch.ts); walking in: play.
   if (watch) u.searchParams.set("watch", "");
   else u.searchParams.delete("watch");
+  if (code) u.searchParams.set("q", code);
   const hash: string[] = [];
   if (look) hash.push(`keep=${look[0].toFixed(6)},${look[1].toFixed(6)}`);
   if (r.url) {

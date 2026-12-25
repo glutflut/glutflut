@@ -9,6 +9,17 @@ claim_radius_m = 25.0
 [field]
 reach_scale = 60.0
 
+# No personal challenges: a hall has fewer junctions than "hold 20", no zones
+# and no place ratings.
+[progression]
+challenges = false
+
+# Permanent sources for an event, not for days: others can take one after about
+# 48 min without a top-up (outside 19 h), it is gone after 6 h (3 days).
+[keep]
+fade_s = 3600
+expire_s = 21600
+
 [indoor]
 enabled = true
 hold_s = 180.0

@@ -35,6 +35,9 @@ export const screenCode = (secret: Uint8Array, node: number, w: number) =>
 export const codeLink = (base: string, region: string, code: string) =>
   `${base.replace(/\/$/, "")}/?region=${encodeURIComponent(region)}&q=${code}`;
 
+/** The region a scanned game link names, if any. */
+export const regionFromScan = (text: string): string | null => /[?&]region=([a-z0-9-]{1,80})(?:[&#]|$)/.exec(text.trim())?.[1] ?? null;
+
 /** The code from a scanned text: a game link with `q=`, or the bare code. */
 export function codeFromScan(text: string): string | null {
   const t = text.trim();

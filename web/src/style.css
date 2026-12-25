@@ -1990,6 +1990,16 @@ body.kiosk #lapse-play, body.kiosk #lapse-close { visibility: hidden; }
   background: var(--gold);
 }
 body.watching #scan { display: none; }
+/* A hall and the city around it (hall.ts): switch, and scan. */
+#hall-bar { display: flex; gap: 8px; width: min(100%, 420px); }
+#hall-bar[hidden] { display: none; }
+#hall-bar button { height: 44px; padding: 0 12px; font-size: 14px; font-weight: 700; border: 1px solid var(--line); border-radius: 12px; color: var(--fg); background: var(--page); }
+#hall-bar #hall-go { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+#hall-go svg { flex: none; }
+#hall-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hall-bar #hall-scan { color: #111; background: var(--gold); border-color: transparent; }
+/* Playing indoors, the scan button is in the row below. */
+body.indoor:not(.watching) #hall-scan { display: none; }
 /* Indoors the scan button takes the place of "Wie ist es hier?" (a city survey). */
 body.indoor #rate { display: none; }
 body.indoor #gps { cursor: pointer; }

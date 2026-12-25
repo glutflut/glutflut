@@ -15,7 +15,7 @@ Common conventions:
 | --- | --- |
 | `GET /api/health` | `{ok, db, region, version}`; 200 or 503. For monitoring; never wakes a region or the database. |
 | `GET /api/version` | `{version, shard, cell, weather?}`, plus `region, city, city_in, demo_label, demo_day, language` for the region. |
-| `GET /api/regions[?v=2]` | All active regions of all shards; `v=2` packs the outlines. ETag, `max-age=300`. |
+| `GET /api/regions[?v=2]` | All active regions of all shards; `v=2` packs the outlines. Halls (`[indoor]`) carry `indoor: true`. ETag, `max-age=300`. |
 | `GET /api/region/meta` | Region settings and the tile index. |
 | `GET /api/region` | The whole street graph as GeoJSON (large). |
 | `GET /{s,k,m,t,ig,h,p,plan,tv}` | Short links (sticker, card, mystery card, play-day flyer, Instagram, lecture hall, press, ARG, kiosk screen): 302 to `/`, counts one hit per day and code in `analytics.link_day` (no cookie; bots and repeats from one client within 10 minutes left out). |

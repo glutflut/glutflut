@@ -144,6 +144,9 @@ pub(super) fn hello(
             Some(by) if known.is_none() => game.scores.invited(slot, by),
             _ => game.scores.invite_hello(slot, &invite),
         }
+        if known.is_none() {
+            game.scores.flush_slot(slot);
+        }
     }
     send(
         &out,
@@ -702,6 +705,7 @@ pub(super) fn bye(game: &mut Game, c: &Ctx, conn: u64) {
                 game.agg.forget(t.pseudo);
             }
             if let Some(slot) = slot {
+                game.scores.flush_slot(slot.0);
                 let ab = game
                     .abilities
                     .get_mut(e)

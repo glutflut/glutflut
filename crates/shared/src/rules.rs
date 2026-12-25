@@ -990,6 +990,13 @@ mod shipped_indoor {
         let r = super::Rules::from_file(root.join("indoor.toml")).unwrap();
         assert_eq!(r.name, "indoor");
         assert!(r.indoor.enabled && r.keep.enabled);
+        assert!(r.progression.enabled && !r.progression.challenges);
         assert_eq!(r.claim_radius_m, 25.0);
+        // A fresh claim takes a permanent source within the hour, outside not in a day.
+        let out = super::Rules::from_file(root.join("default.toml")).unwrap();
+        let bar = r.claim_strength * r.takeover_below;
+        assert!(r.keep.strength(40.0 * 60.0, 0.0) > bar && r.keep.strength(50.0 * 60.0, 0.0) < bar);
+        assert!(out.keep.strength(18.0 * 3600.0, 0.0) > bar);
+        assert!(r.keep.fade_s < r.keep.expire_s && r.keep.expire_s < out.keep.expire_s);
     }
 }

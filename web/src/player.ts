@@ -4,6 +4,7 @@
 import * as maplibregl from "maplibre-gl";
 import { t } from "./i18n";
 import type { Net } from "./net";
+import { hallNear } from "./hall";
 import { checkRegion } from "./outside";
 import { presenceToSend } from "./presence";
 import type { Meta, TileLayer } from "./tiles";
@@ -46,8 +47,10 @@ export function setupPlayer(d: {
     else map.easeTo({ center: me, zoom });
     return true;
   };
+  /** Indoors, without a scanned junction: the scanner (no GPS to wait for). */
+  let lost = () => toast(t("gps.searching"));
   $("nav-me").onclick = () => {
-    if (!goHome()) toast(t("gps.searching"));
+    if (!goHome()) lost();
   };
   $("nav-city").onclick = () => {
     setFollow(false);
@@ -94,6 +97,7 @@ export function setupPlayer(d: {
     }
     d.moved();
     checkRegion(p);
+    hallNear(p);
   }
 
   return {
@@ -116,6 +120,8 @@ export function setupPlayer(d: {
     drawRange,
     follow: () => follow,
     setFollow,
+    /** What the "me" button does without a position. */
+    onLost: (f: () => void) => void (lost = f),
     /** Keep the camera where it is (a link's far end) until the player asks to go home. */
     holdView() {
       hold = true;
