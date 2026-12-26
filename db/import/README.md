@@ -49,7 +49,7 @@ and when it is ready:
   city: `'["name"="Görlitz"]["admin_level"="8"];area["name"="Zgorzelec"]["admin_level"="7"]'`.
   Names repeat: the scripts stop unless each area matches exactly one
   boundary; `OSM_PARENT` (same syntax) keeps only the areas inside it.
-- `LANGUAGE` (de), `TIMEZONE` (Europe/Berlin), `SHARD` (eu, na, sa: picks the
+- `REGION_LANGUAGE` (de), `TIMEZONE` (Europe/Berlin), `SHARD` (eu, na, sa: picks the
   node id band, so regions can move between databases).
 - Finer terrain: `DEM_FILES="$(ls dem/*.tif)" DEM_SRS=EPSG:25832 DEM_RES_M=5`
   is sampled after GLO-30 (junctions outside it keep the GLO-30 height).

@@ -16,7 +16,8 @@
 # terrain, as `<script> new <slug> '<osm-area>' [<hook args> ...]` with
 # ELEMENTS_DB, REGION_UUID and NODES set (your own terrain, sources, zones, finds).
 # Env: OSM_PARENT (admin areas the others lie in, for repeated names),
-# LANGUAGE (de), TIMEZONE (Europe/Berlin), SHARD (eu; picks the node id band).
+# REGION_LANGUAGE (de; not LANGUAGE, the desktop sets that), TIMEZONE
+# (Europe/Berlin), SHARD (eu; picks the node id band).
 # Re-running redoes everything for the region (players and results stay).
 set -euo pipefail
 : "${ELEMENTS_DB:?set ELEMENTS_DB}"
@@ -28,6 +29,8 @@ NAME="${2:?name}"
 AREA="${3:?admin area, e.g. [\"name\"=\"Freiburg im Breisgau\"][\"admin_level\"=\"6\"]}"
 shift 3
 [[ "$SLUG" =~ ^region-[a-z0-9-]+$ ]] || { echo "slug: region-<lowercase>"; exit 2; }
+RLANG="${REGION_LANGUAGE:-de}"
+[[ "$RLANG" =~ ^[a-z]{2}$ ]] || { echo "REGION_LANGUAGE: two letters, e.g. de"; exit 2; }
 cd "$(dirname "$0")/../.."
 q() { psql "$ELEMENTS_DB" -XAt -v ON_ERROR_STOP=1 -c "$1"; }
 quiet() { "$@" 2>&1 >/dev/null | grep -vE "NOTICE|DETAIL|drop cascades" >&2 || true; }
@@ -43,8 +46,8 @@ if [ -z "$UUID" ]; then
   # Random: unique across shards (counted ids clashed when two shards imported at once).
   UUID="$(q "SELECT gen_random_uuid()")"
   q "INSERT INTO geo.regions (id, slug, name, active, listed, language, timezone, shard)
-     VALUES ('$UUID', '$SLUG', \$\$${NAME}\$\$, false, false, '${LANGUAGE:-de}', '${TIMEZONE:-Europe/Berlin}', '${SHARD:-eu}')" >/dev/null
-  echo ">> new region $SLUG ($UUID), unlisted"
+     VALUES ('$UUID', '$SLUG', \$\$${NAME}\$\$, false, false, '$RLANG', '${TIMEZONE:-Europe/Berlin}', '${SHARD:-eu}')" >/dev/null
+  echo ">> new region $SLUG ($UUID), language $RLANG, unlisted"
 fi
 # Each shard its own id band, so regions can move between databases without
 # clashes: eu below 1e9, na 1e9-2e9, sa 2e9-3e9, oc 3e9-4e9, as 4e9-5e9, af 5e9-6e9.
