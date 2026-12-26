@@ -169,7 +169,7 @@ Run on this machine. Database URLs come from `~/.config/elements/env` (`set -a; 
 | `FLYWAY_MIGRATIONS`, `FLYWAY_CONF` | `flyway.sh` | `db/migrations`, `db/flyway.conf` | Own migrations on top of these, with their own config (own `flyway.table` and schema); run them after this repo's. |
 | `FROM_DB`, `TO_DB` | `via.sh` | none | Also tunnelled when set. |
 
-Import scripts (`db/import/`) take many more (`REGION_SLUG`, `REGION_NAME`, `REGION_UUID`, `ID_OFFSET`, `SHARD`, `LANGUAGE`, `TIMEZONE`, `OSM_AREA`, `OSM_FILE`, `OSM_CLIP`, `OSM_PARENT`, `PLACES`, `COAST`, `WATER_R`, `WATER_SHARE`, `SOURCES`, `WATER_SOURCES`, `FOUNTAINS`, `AFFINITY`, `DEM_*`, `GRADE_K_*`, `COST_MULT_*`, `NEW_SINCE`, `OVERPASS`, `KEEP`, `DRY`, …). They are data jobs, documented in `db/import/README.md` and in each script's header.
+Import scripts (`db/import/`) take many more (`REGION_SLUG`, `REGION_NAME`, `REGION_UUID`, `REGION_LANGUAGE` (`indoor-region.sh`), `ID_OFFSET`, `SHARD`, `LANGUAGE`, `TIMEZONE`, `OSM_AREA`, `OSM_FILE`, `OSM_CLIP`, `OSM_PARENT`, `PLACES`, `COAST`, `WATER_R`, `WATER_SHARE`, `SOURCES`, `WATER_SOURCES`, `FOUNTAINS`, `AFFINITY`, `DEM_*`, `GRADE_K_*`, `COST_MULT_*`, `NEW_SINCE`, `OVERPASS`, `KEEP`, `DRY`, …). They are data jobs, documented in `db/import/README.md` and in each script's header.
 
 ### Web build, dev server and checks
 

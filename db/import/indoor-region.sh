@@ -18,7 +18,7 @@
 # (rules/indoor.toml, or your own `indoor.toml` next to ELEMENTS_RULES).
 # Re-running replaces junctions and paths; a junction without `num` may get
 # another id (print its sheet again). Then reload the region.
-# Env: LANGUAGE (de), TIMEZONE (Europe/Berlin), SHARD (eu), RULES (indoor).
+# Env: REGION_LANGUAGE (de; not LANGUAGE, the desktop sets that), TIMEZONE (Europe/Berlin), SHARD (eu), RULES (indoor).
 set -euo pipefail
 : "${ELEMENTS_DB:?set ELEMENTS_DB}"
 . "$(dirname "$0")/../tunnel.sh"
@@ -27,12 +27,14 @@ SLUG="${1:?slug, e.g. region-40c3}"
 NAME="${2:?name}"
 FILE="${3:?graph.geojson}"
 [[ "$SLUG" =~ ^region-[a-z0-9-]+$ ]] || { echo "slug: region-<lowercase>"; exit 2; }
+RLANG="${REGION_LANGUAGE:-de}"
+[[ "$RLANG" =~ ^[a-z]{2}$ ]] || { echo "REGION_LANGUAGE: two letters, e.g. de"; exit 2; }
 case "${SHARD:-eu}" in
   eu) LO=1000000 ;; na) LO=1000000000 ;; sa) LO=2000000000 ;;
   oc) LO=3000000000 ;; as) LO=4000000000 ;; af) LO=5000000000 ;;
   *) echo "SHARD: eu, na, sa, oc, as or af"; exit 2 ;;
 esac
-python3 - "$FILE" "$SLUG" "$NAME" "${LANGUAGE:-de}" "${TIMEZONE:-Europe/Berlin}" "${SHARD:-eu}" "${RULES:-indoor}" "$LO" <<'PY' |
+python3 - "$FILE" "$SLUG" "$NAME" "$RLANG" "${TIMEZONE:-Europe/Berlin}" "${SHARD:-eu}" "${RULES:-indoor}" "$LO" <<'PY' |
 import json, math, sys
 path, slug, name, lang, tz, shard, rules, lo = sys.argv[1:]
 g = json.load(open(path))
