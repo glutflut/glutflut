@@ -523,6 +523,9 @@ impl Default for Tunnel {
 /// players who stayed `shared_dwell_s` within `shared_m` (or the find's own
 /// reach), on at least `shared_days` days (and from both sides with
 /// `shared_both`); generous, since nobody is told and riddles only hint.
+/// Halls (`[indoor]`): with `visits` > 0 neither a claim nor staying uncovers;
+/// the player has to scan within `uncover_m` of it that many times, coming
+/// back from another junction and at least `visit_gap_s` later each time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Finds {
@@ -535,6 +538,8 @@ pub struct Finds {
     pub shared_dwell_s: f32,
     pub shared_days: u32,
     pub shared_both: bool,
+    pub visits: u32,
+    pub visit_gap_s: f32,
 }
 
 impl Default for Finds {
@@ -549,6 +554,8 @@ impl Default for Finds {
             shared_dwell_s: 30.0,
             shared_days: 2,
             shared_both: false,
+            visits: 0,
+            visit_gap_s: 1200.0,
         }
     }
 }
@@ -998,6 +1005,7 @@ mod shipped_indoor {
         assert!(!r.weather.enabled && !r.weather.days && !r.tide.enabled());
         assert!(r.progression.enabled && !r.progression.challenges);
         assert_eq!(r.claim_radius_m, 25.0);
+        assert_eq!((r.finds.visits, r.finds.uncover_m), (3, 25.0));
         // A fresh claim takes a permanent source within the hour, outside not in a day.
         let out = super::Rules::from_file(root.join("default.toml")).unwrap();
         let bar = r.claim_strength * r.takeover_below;

@@ -260,7 +260,24 @@ fn uncover_near(
     now: f64,
 ) {
     let running = campaign.running(now);
-    for find in f.near(at, uncover_m, &running, now) {
+    let near = f.near(at, uncover_m, &running, now);
+    uncover_these(f, near, s, faction, scores, campaign, out, now);
+}
+
+/// Uncover `finds` for the player in `slot`.
+#[allow(clippy::too_many_arguments)]
+fn uncover_these(
+    f: &Finds,
+    finds: Vec<&crate::finds::Find>,
+    s: u32,
+    faction: Faction,
+    scores: &mut Scores,
+    campaign: &mut crate::campaign::Campaign,
+    out: &Outbox,
+    now: f64,
+) {
+    let running = campaign.running(now);
+    for find in finds {
         let Some(stored) = scores.uncover(s, find.id) else {
             continue;
         };

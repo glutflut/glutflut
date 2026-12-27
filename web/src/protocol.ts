@@ -5,7 +5,7 @@
  * What the server sends.
  */
 export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: number, }
-  | { "t": "scan", ok: boolean, reason?: string, node?: number, lat?: number, lon?: number, hold_s: number, label?: string, reach?: Array<number>, reach_far?: Array<number>, }
+  | { "t": "scan", ok: boolean, reason?: string, node?: number, lat?: number, lon?: number, hold_s: number, label?: string, reach?: Array<number>, reach_far?: Array<number>, visits?: FindVisits, }
   | { "t": "pong" }
   | { "t": "busy" }
   | { "t": "recover", ok: boolean, reason: "unknown" | "wait", }
@@ -134,6 +134,11 @@ export type SourceKind = "" | "spark" | "anchor" | "cut" | "keep";
  * What `SourceItem` serializes to (TS only).
  */
 export type SourceRow = [number, Faction, number, number, boolean, number, number, number, number, SourceKind, boolean, string | null, boolean, boolean, number, [number, string | null] | null];
+
+/**
+ * Visits to a hidden find so far, needed, and minutes before the next counts.
+ */
+export type FindVisits = { n: number, of: number, gap_min: number, };
 
 /**
  * A tag line (`elements_shared::mottos`): its key, side, the level it

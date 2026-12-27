@@ -11,6 +11,14 @@ use crate::score::Mine;
 use crate::tiles::TileKey;
 use crate::{campaign, challenge, finds, info, weather};
 
+/// Visits to a hidden find so far, needed, and minutes before the next counts.
+#[derive(Serialize, Clone, Copy, TS)]
+pub struct FindVisits {
+    pub n: u32,
+    pub of: u32,
+    pub gap_min: u32,
+}
+
 /// What the server sends.
 #[derive(Serialize, TS)]
 #[serde(tag = "t", rename_all = "lowercase")]
@@ -57,6 +65,10 @@ pub enum ServerMsg<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         reach_far: Option<Vec<i64>>,
+        /// A find hidden here opens after more visits (`[finds] visits`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        visits: Option<FindVisits>,
     },
     /// Answer to `ping`, from the gateway.
     Pong,
@@ -1059,6 +1071,7 @@ fn typescript() -> String {
         AbilityName,
         SourceKind,
         SourceRow,
+        FindVisits,
         MottoItem,
         LookPart,
         LookKit,

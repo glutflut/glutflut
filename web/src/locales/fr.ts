@@ -203,6 +203,7 @@ export const fr: Dict = {
   "indoor.moving": "Personne ne va si vite d’un nœud à l’autre. Attends un peu.",
   "indoor.screen": "Ce nœud a un écran : scanne le code qui s’y affiche.",
   "indoor.unknown": "Le jeu ne connaît pas ce code ici.",
+  "indoor.visits": "Quelque chose est caché ici : visite {n} sur {of}. Scanne ailleurs, puis reviens dans {m} min au plus tôt.",
   "codes.help": "Pas de localisation ? Les affiches Glut & Flut ont un QR code. Scanne-le et tu joues quelques minutes à ce carrefour.",
   "codes.scan": "Scanner le QR code",
   "codes.gps": "Ta position fonctionne : pas besoin de code ici.",

@@ -495,6 +495,10 @@ At an own natural source, building or permanent source a player takes a load (wa
 | `shared_dwell_s` | 30 | … after staying this long, or at once with a claim there (s). |
 | `shared_days` | 2 | Revealed only when the counted players came on at least this many days. |
 | `shared_both` | false | … and from both sides. |
+| `visits` | 0 (indoor.toml: 3) | Halls only (`[indoor]`): a find opens on this visit, not by a claim or by staying. A visit is a scan within `uncover_m` (indoor.toml: 25). The app shows how many are done. 0: a claim opens it. |
+| `visit_gap_s` | 1200 | The next visit counts this long after the last one, and only after a scan somewhere else in between (after 4 h also without). |
+
+Visits are kept in memory only, 24 h after the last one; a restart or an unloaded region (`ELEMENTS_IDLE_MIN`) forgets them (`ELEMENTS_PRELOAD` keeps a hall loaded).
 
 Shared finds stay hidden from everyone (no hint, not in the collection counts) until `quorum` trusted players (played on an earlier day or confirmed on site, not flagged) were near. Nobody is told they counted. On the reveal those who helped get the find and a `together:<id>` badge, everyone online sees a notice, and from then on it is an ordinary find. Seekers live in `game.find_seekers` only until then.
 

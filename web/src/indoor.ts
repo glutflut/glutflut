@@ -8,6 +8,7 @@
 import { t, type Key } from "./i18n";
 import { codeFromScan, regionFromScan } from "./indoor-code";
 import type { Net } from "./net";
+import type { FindVisits } from "./protocol";
 import { setProfileIndoor } from "./profile";
 import { $, toast } from "./page";
 import { listRegions, openRegion } from "./region";
@@ -237,7 +238,7 @@ export function setupIndoor(d: {
     holding: () => until > Date.now(),
     /** The scanner, from the location help (outdoors). */
     scan: () => void open(),
-    answer(m: { ok: boolean; reason?: string; lat?: number; lon?: number; hold_s: number; label?: string; reach?: number[]; reach_far?: number[] }) {
+    answer(m: { ok: boolean; reason?: string; lat?: number; lon?: number; hold_s: number; label?: string; reach?: number[]; reach_far?: number[]; visits?: FindVisits }) {
       const hand = byHand;
       byHand = false;
       const gpsWorks = () => hand && toast(t("codes.gps"), 6000);
@@ -255,6 +256,7 @@ export function setupIndoor(d: {
       reachFar = m.reach_far ? new Set(m.reach_far) : reachNear;
       // Which code the camera read (sheets side by side: the neighbour's).
       if (label) toast(label, 2500);
+      if (m.visits) toast(t("indoor.visits", { n: m.visits.n, of: m.visits.of, m: m.visits.gap_min }), 7000);
       d.place([m.lon, m.lat]);
       tick();
       timer ||= window.setInterval(tick, 1000);

@@ -6,8 +6,12 @@ use bevy::prelude::*;
 use elements_shared::prelude::*;
 
 use crate::analytics::{Profile, Tracked};
+use crate::protocol::FindVisits;
+use crate::score::ScoreSlot;
 use crate::sim::NodeById;
-use crate::web::{send, send_challenge, ServerMsg, CATEGORIES, RATE_COOLDOWN_S, RATE_RADIUS_M};
+use crate::web::{
+    send, send_challenge, uncover_these, ServerMsg, CATEGORIES, RATE_COOLDOWN_S, RATE_RADIUS_M,
+};
 
 use super::{Ctx, Game};
 
@@ -98,6 +102,7 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
                 label: None,
                 reach: None,
                 reach_far: None,
+                visits: None,
             },
         )
     };
@@ -110,7 +115,7 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
     };
     let (lat, lon) = (g.lat, g.lon);
     let label = game.labels.as_ref().and_then(|l| l.0.get(&node).cloned());
-    let Ok((_, mut pos, _, tracked, slot, mut motion)) = game.players.get_mut(*e) else {
+    let Ok((&faction, mut pos, _, tracked, slot, mut motion)) = game.players.get_mut(*e) else {
         return;
     };
     let at = project_enu(lat, lon, region.centroid_lat, region.centroid_lon);
@@ -169,6 +174,36 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
         .copied()
         .filter(|n| near.contains(n))
         .collect();
+    // Finds in halls open by coming back (`[finds] visits`).
+    let (mut visits, mut ripe) = (None, Vec::new());
+    let of = rules.finds.visits;
+    if let (true, false, Some(f), Some(s)) = (
+        indoor && of > 0,
+        shadowed,
+        game.finds.as_deref(),
+        slot.map(|s| s.0),
+    ) {
+        let known = game.scores.finds(s).map(|k| k.1).unwrap_or_default();
+        let running = game.campaign.running(now);
+        let near: Vec<i64> = f
+            .near(Vec2::new(at.x, at.z), rules.finds.uncover_m, &running, now)
+            .into_iter()
+            .map(|x| x.id)
+            .filter(|id| !known.contains(id))
+            .collect();
+        let gap = rules.finds.visit_gap_s;
+        for (id, n) in game.scores.visit(s, &near, f64::from(gap), now) {
+            if n >= of {
+                ripe.push(id);
+            } else if visits.is_none_or(|v: FindVisits| v.n < n) {
+                visits = Some(FindVisits {
+                    n,
+                    of,
+                    gap_min: (gap / 60.0).ceil() as u32,
+                });
+            }
+        }
+    }
     info!(conn, node, outdoor, "code scan");
     send(
         out,
@@ -182,8 +217,23 @@ pub(super) fn scan(game: &mut Game, c: &Ctx, conn: u64, code: &str) {
             label,
             reach: Some(reach),
             reach_far: Some(reach_far),
+            visits: visits.filter(|v| v.n < v.of),
         },
     );
+    // The last visit: the find's card after the scan's answer.
+    if let (Some(f), Some(ScoreSlot(s)), false) = (game.finds.as_deref(), slot, ripe.is_empty()) {
+        let finds = ripe.iter().filter_map(|&id| f.get(id)).collect();
+        uncover_these(
+            f,
+            finds,
+            *s,
+            faction,
+            &mut game.scores,
+            &mut game.campaign,
+            out,
+            now,
+        );
+    }
 }
 
 pub(super) fn rate(game: &mut Game, c: &Ctx, conn: u64, node: i64, cats: &[String]) {

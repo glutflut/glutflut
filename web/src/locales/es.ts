@@ -204,6 +204,7 @@ export const es: Dict = {
   "indoor.moving": "Nadie va tan rápido de un nodo a otro. Espera un momento.",
   "indoor.screen": "Este nodo tiene pantalla: escanea el código que muestra.",
   "indoor.unknown": "El juego no conoce este código aquí.",
+  "indoor.visits": "Aquí hay algo escondido: visita {n} de {of}. Escanea en otro lugar y vuelve dentro de {m} min o más.",
   "codes.help": "¿Sin ubicación? Los carteles de Glut & Flut tienen un código QR. Escanéalo y juegas unos minutos en ese cruce.",
   "codes.scan": "Escanear código QR",
   "codes.gps": "Tu ubicación funciona: aquí no necesitas código.",

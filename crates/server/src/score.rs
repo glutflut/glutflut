@@ -101,6 +101,20 @@ pub fn code_hash(input: &str) -> Option<[u8; 32]> {
 
 // Names: adjective + animal of the lake region + number. German strong
 // adjective endings by gender (m -er, f -e, n -es).
+#[derive(Clone, Copy, Debug)]
+struct Visits {
+    n: u32,
+    /// When the last one counted.
+    at: f64,
+    /// Scanned somewhere else since.
+    away: bool,
+}
+
+/// Visits are forgotten this long after the last one (privacy page).
+const VISIT_KEEP_S: f64 = 86_400.0;
+/// So long after the last visit it counts without a scan elsewhere (slept).
+const VISIT_LONG_S: f64 = 4.0 * 3600.0;
+
 pub struct Rec {
     pub id: [u8; 32],
     /// A visitor's home shard and id there (from the passport); known once
@@ -136,6 +150,9 @@ pub struct Rec {
     /// Presence codes confirmed on site (stored, no times).
     presence: HashSet<String>,
     pub seen: HashSet<i64>,
+    /// Visits to finds not uncovered yet (halls, `[finds] visits`); memory
+    /// only, forgotten `VISIT_KEEP_S` after the last one.
+    visits: HashMap<i64, Visits>,
     /// Claims in all regions, badges earned (no times).
     claims: i32,
     pub badges: HashSet<String>,
@@ -633,6 +650,7 @@ impl Scores {
                 found: HashSet::new(),
                 presence: HashSet::new(),
                 seen: HashSet::new(),
+                visits: HashMap::new(),
                 claims: 0,
                 badges: HashSet::new(),
                 streak: Streak::default(),
@@ -885,6 +903,7 @@ impl Scores {
         if r.found.contains(&find) || r.seen.contains(&find) {
             return None;
         }
+        r.visits.remove(&find);
         let collect = r.collect;
         self.streak_day(slot);
         let r = self.get_mut(slot)?;
@@ -900,6 +919,42 @@ impl Scores {
             let _ = tx.send(Write::Find { id, find });
         }
         Some(true)
+    }
+
+    /// A scan with the finds `near` (not known yet) in reach: visits per find
+    /// so far, this one included if it counts.
+    pub fn visit(&mut self, slot: u32, near: &[i64], gap_s: f64, now: f64) -> Vec<(i64, u32)> {
+        let Some(r) = self.get_mut(slot) else {
+            return Vec::new();
+        };
+        r.visits.retain(|_, v| now - v.at < VISIT_KEEP_S);
+        for (id, v) in &mut r.visits {
+            v.away |= !near.contains(id);
+        }
+        near.iter()
+            .map(|&id| {
+                let v = r.visits.entry(id).or_insert(Visits {
+                    n: 0,
+                    at: f64::NEG_INFINITY,
+                    away: true,
+                });
+                let since = now - v.at;
+                if since >= gap_s && (v.away || since >= VISIT_LONG_S) {
+                    *v = Visits {
+                        n: v.n + 1,
+                        at: now,
+                        away: false,
+                    };
+                }
+                (id, v.n)
+            })
+            .collect()
+    }
+
+    fn forget_visits(&mut self, now: f64) {
+        for r in self.recs.iter_mut().flatten() {
+            r.visits.retain(|_, v| now - v.at < VISIT_KEEP_S);
+        }
     }
 
     /// Opt in to collecting (this session's finds count too) or out (stored
@@ -1759,6 +1814,7 @@ fn load(conn: &str, region: &str, today: i64) -> Result<Loaded, Box<dyn std::err
             found: HashSet::new(),
             presence: HashSet::new(),
             seen: HashSet::new(),
+                visits: HashMap::new(),
             claims: r.get(15),
             badges: HashSet::new(),
             streak: streak_of(&r, 19),
@@ -2200,6 +2256,7 @@ pub fn tick(
     }
     if now >= *hold_at {
         *hold_at = now + HOLD_EVERY_S;
+        scores.forget_visits(now);
         // A campaign started: levels start again (not at an end).
         if let Some(b) = campaign.as_ref().and_then(|c| c.start) {
             scores.campaign_reset(b, now);
@@ -2349,6 +2406,29 @@ mod tests {
             let s = Scores::new(None, "t".into(), SharedBoard::default(), clock.clone());
             assert_eq!(s.today, clock.day(now_s()), "{tz}");
         }
+    }
+
+    #[test]
+    fn a_find_counts_returns_not_waiting() {
+        let mut s = scores();
+        let p = s.create("p", Faction::Fire);
+        let gap = 1200.0;
+        let mut at = |near: &[i64], t: f64| s.visit(p, near, gap, t).first().map(|v| v.1);
+        assert_eq!(at(&[7], 0.0), Some(1), "the first scan counts");
+        assert_eq!(at(&[7], 180.0), Some(1), "scanned again");
+        assert_eq!(at(&[7], 2000.0), Some(1), "stayed: no return");
+        assert_eq!(at(&[], 2100.0), None);
+        assert_eq!(at(&[7], 2200.0), Some(2), "back from elsewhere");
+        assert_eq!(at(&[8], 2300.0), Some(1), "another find is elsewhere too");
+        assert_eq!(at(&[7], 2400.0), Some(2), "back too soon");
+        assert_eq!(at(&[7], 3500.0), Some(3), "the way elsewhere still counts");
+        assert_eq!(at(&[7], 3500.0 + 5.0 * 3600.0), Some(4), "slept");
+        assert_eq!(at(&[7], 200_000.0), Some(1), "forgotten after a day");
+        s.uncover(p, 7);
+        assert!(s.get(p).unwrap().visits.is_empty());
+        s.visit(p, &[9], gap, 200_000.0);
+        s.forget_visits(200_000.0 + VISIT_KEEP_S);
+        assert!(s.get(p).unwrap().visits.is_empty(), "without a scan too");
     }
 
     fn global(name: &str, faction: Faction, xp_prev: f32) -> Global {

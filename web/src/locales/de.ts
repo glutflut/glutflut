@@ -202,6 +202,7 @@ export const de = {
   "indoor.moving": "So schnell kommt niemand von Knoten zu Knoten. Warte kurz.",
   "indoor.screen": "Dieser Knoten hat einen Bildschirm: Scanne den Code dort.",
   "indoor.unknown": "Diesen Code kennt das Spiel hier nicht.",
+  "indoor.visits": "Hier ist etwas versteckt: Besuch {n} von {of}. Scanne woanders und komm frühestens in {m} min wieder.",
   "codes.help": "Kein Standort? An Plakaten von Glut & Flut hängt ein QR-Code. Scanne ihn, dann spielst du ein paar Minuten an dieser Kreuzung.",
   "codes.scan": "QR-Code scannen",
   "codes.gps": "Dein Standort funktioniert: Du brauchst hier keinen Code.",

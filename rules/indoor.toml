@@ -20,6 +20,13 @@ challenges = false
 fade_s = 3600
 expire_s = 21600
 
+# Finds open on the third visit (claiming would open them at once): scan near
+# one, go elsewhere, come back 20 min later or more. Counted for a day at most.
+[finds]
+uncover_m = 25.0
+visits = 3
+visit_gap_s = 1200
+
 # No weather under a roof: no day's race, no rain or sun, no tide.
 [weather]
 enabled = false

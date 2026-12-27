@@ -1769,6 +1769,7 @@ async fn handle_socket(
                         label: None,
                         reach: None,
                         reach_far: None,
+                        visits: None,
                     };
                     let _ = out.send(msg.to_json());
                     continue;

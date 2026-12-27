@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Finds in halls open on the third visit, not with the first claim: scan nearby, go
+  elsewhere, come back 20 min later or more; the app counts along
+  (`[finds] visits`, `visit_gap_s`). In memory only, for a day at most.
 - No weather in halls: no day's race, rain, sun or tide, no radar and clouds
   (`[weather] days`).
 - Weather days: the app says why the two goals differ (who did more in the last

@@ -561,6 +561,7 @@ pub(super) fn pos(
             .into_iter()
             .find(|x| !known.contains(&x.id))
             .map(|x| x.id)
+            .filter(|_| !(c.rules.indoor.enabled && c.rules.finds.visits > 0))
             .filter(|_| !game.scores.shadowed(slot, now));
         match (here, motion.at_find) {
             (Some(id), Some((was, since))) if id == was => {

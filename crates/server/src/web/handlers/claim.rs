@@ -602,8 +602,10 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
             let p = project_enu(g.lat, g.lon, region.centroid_lat, region.centroid_lon);
             Vec2::new(p.x, p.z)
         });
+    // Halls: by coming back instead (`presence.rs::scan`).
+    let by_visits = rules.indoor.enabled && rules.finds.visits > 0;
     if let (true, false, Some(s), Some(at), Some(f)) = (
-        res.is_ok(),
+        res.is_ok() && !by_visits,
         tunnel || link.is_some(),
         slot,
         at,
