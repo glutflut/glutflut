@@ -242,6 +242,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Fixed
 
+- Fix: after "no front in reach" the claim button offers reinforcing there again
+  after 30 s or a claim, not only after a reload.
 - Watchers see the looks of permanent sources and the city's phrases on them,
   also on the maps for posts; until now only players did.
 - Hexagon seconds get their own fixed offset (−10 to +10 min per row), so a

@@ -223,9 +223,11 @@ export function setupClaim(d: {
     } else claimWait = window.setTimeout(() => toast(t("connection.retry")), 5_000);
   }
 
-  /** The last claim sent was a reinforcement; where the server found no front. */
+  /** The last claim sent was a reinforcement; where the server found no front,
+   * and until when that counts (the front moves). */
   let reinforcing = false;
-  let noFront: [number, number] | null = null;
+  let noFront: { at: [number, number]; until: number } | null = null;
+  const NO_FRONT_MS = 30_000;
 
   // What the claim button takes: a spark of the other element in range
   // (even while its junction still looks like ours), else the nearest node in
@@ -273,7 +275,7 @@ export function setupClaim(d: {
   /** Own junction without a source in range, nearest first (the server
    * finds the front from there); not where the server just found none. */
   function front(p: [number, number], mine: number, src: Map<number, Src>): Target | null {
-    if (noFront && distM(noFront, p) < 30) return null;
+    if (noFront && Date.now() < noFront.until && distM(noFront.at, p) < 30) return null;
     let best: [number, number] | null = null;
     for (const [id, c] of nodePos) {
       const dist = distM(p, c);
@@ -382,6 +384,7 @@ export function setupClaim(d: {
         peeked.at = 0;
         drawLink();
       }
+      if (m.ok) noFront = null;
       if (m.ok && !m.far) lastClaim = nodePos.get(m.node) ?? null;
       if (!m.far) {
         if (m.ok) tooStrong.delete(m.node);
@@ -430,8 +433,8 @@ export function setupClaim(d: {
           : t(why[m.reason ?? ""] ?? "claim.failed");
       // No front within reach here: say so instead of offering it again.
       if (reinforcing && !m.ok && m.reason === "supplied") {
-        noFront = d.me();
         const me = d.me();
+        noFront = me && { at: me, until: Date.now() + NO_FRONT_MS };
         if (me) msg = nothing(me);
         drawWait();
       }
