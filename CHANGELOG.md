@@ -242,6 +242,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Fixed
 
+- Fix: the claim button no longer sticks to a natural source of the own side on
+  contested ground ("already your side's source" on every tap); it takes the next
+  junction.
 - Fix: after "no front in reach" the claim button offers reinforcing there again
   after 30 s or a claim, not only after a reload.
 - Watchers see the looks of permanent sources and the city's phrases on them,

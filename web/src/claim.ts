@@ -80,6 +80,11 @@ export function setupClaim(d: {
   const tooStrong = new Map<number, number>();
   const STRONG_MS = 120_000;
   const strong = (id: number) => (tooStrong.get(id) ?? 0) > Date.now();
+  /** Junctions the server just called our own source (`own`) though none is
+   * listed: natural ones on contested ground. Skipped too, else the nearest
+   * one is tried again and again. */
+  const ownThere = new Map<number, number>();
+  const ours = (id: number, src: { has(id: number): boolean }) => !src.has(id) && (ownThere.get(id) ?? 0) > Date.now();
   const inReach = (id: number, dist: number, src: { has(id: number): boolean }) => {
     const ids = d.reachIds();
     return ids ? ids.has(id) : dist <= d.claimRadius() && junction(id, src);
@@ -246,7 +251,7 @@ export function setupClaim(d: {
       let best: [number, number] | null = null;
       for (const [id, c] of nodePos) {
         const dist = distM(p, c);
-        if ((best && dist >= best[1]) || !inReach(id, dist, src) || !ok(id)) continue;
+        if ((best && dist >= best[1]) || !inReach(id, dist, src) || ours(id, src) || !ok(id)) continue;
         best = [id, dist];
       }
       return best?.[0] ?? null;
@@ -279,7 +284,7 @@ export function setupClaim(d: {
     let best: [number, number] | null = null;
     for (const [id, c] of nodePos) {
       const dist = distM(p, c);
-      if (src.has(id) || !inReach(id, dist, src) || (best && dist >= best[1])) continue;
+      if (src.has(id) || ours(id, src) || !inReach(id, dist, src) || (best && dist >= best[1])) continue;
       const [f, w] = state.get(id) ?? [0, 0];
       if (owner(f, w) === mine) best = [id, dist];
     }
@@ -295,7 +300,7 @@ export function setupClaim(d: {
     const keeps = new Set(d.sources().filter((s) => s.faction === faction || s.kind === "keep").map((s) => s.node));
     let front: [[number, number], number] | null = null;
     for (const [id, c] of nodePos) {
-      if (keeps.has(id) || strong(id) || !junction(id, src)) continue;
+      if (keeps.has(id) || strong(id) || ours(id, src) || !junction(id, src)) continue;
       const dist = distM(p, c);
       const [f, w] = state.get(id) ?? [0, 0];
       if (owner(f, w) !== mine && (!front || dist < front[1])) front = [c, dist];
@@ -389,6 +394,7 @@ export function setupClaim(d: {
       if (!m.far) {
         if (m.ok) tooStrong.delete(m.node);
         else if (m.reason === "strong") tooStrong.set(m.node, Date.now() + STRONG_MS);
+        else if (m.reason === "own") ownThere.set(m.node, Date.now() + STRONG_MS);
       }
       if (m.wait && m.wait > 0.3) {
         const now = Date.now();
