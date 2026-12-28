@@ -6,6 +6,11 @@
 //! Plus the phone's own (Doppler) speed, which catches city driving with its
 //! stops right from the first fix: one fix above ~40 km/h, or two above
 //! ~25 km/h within 30 s (a fast cyclist may hit it now and then: 1 min wait).
+//!
+//! Phones often start with a coarse or old position and correct it by hundreds
+//! of metres. So after a start or a gap the GPS settles for a moment: a
+//! correction starts over instead of locking, if the last place before the gap
+//! allows it and nothing was done yet (else a reconnect would be a teleport).
 
 use std::collections::VecDeque;
 
@@ -26,12 +31,28 @@ impl AllowSim {
 /// presence all fail by distance.
 pub const NOWHERE: Vec3 = Vec3::new(1.0e7, 0.0, 1.0e7);
 
+/// What became of a GPS fix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fix {
+    Ok,
+    /// Too coarse to believe the jump: the player stays where they were.
+    Ignored,
+    Locked,
+}
+
+/// The GPS is settling: until when, and the last place before the gap.
+struct Settle {
+    until: f64,
+    from: Option<(Vec3, f64)>,
+}
+
 #[derive(Component, Default)]
 pub struct Motion {
     recent: VecDeque<(Vec3, f64)>,
     /// Times of fixes whose reported speed was above `fast_ms` (cheat.rs).
     fast: VecDeque<f64>,
     locked_until: f64,
+    settle: Option<Settle>,
     /// Made-up tracks at walking speed (see plausible.rs).
     pub track: crate::plausible::Track,
     /// Find not known yet within reach, and since when (uncover by being there).
@@ -73,9 +94,71 @@ pub fn trust_after_s() -> f64 {
 }
 
 impl Motion {
-    /// Record a fix with the device's speed in m/s, if it reported one; false
-    /// if it was implausible (the player is then locked).
+    /// Record a fix of the phone's GPS (`speed` in m/s, `acc` in m).
+    pub fn gps(&mut self, p: Vec3, now: f64, speed: Option<f32>, acc: Option<f32>) -> Fix {
+        let c = crate::cheat::get();
+        let last = self.recent.back().copied();
+        let gap = last.is_none_or(|(_, t)| now - t > c.gap_s);
+        // Reachable from an earlier place, by bus or train if away for long?
+        let reach = |(q, t): (Vec3, f64)| {
+            let dt = (now - t).max(0.0);
+            let v = if dt >= c.away_min_s {
+                c.away_ms.max(c.max_speed_ms)
+            } else {
+                c.max_speed_ms
+            };
+            p.distance(q) <= v * dt as f32 + c.jump_slack_m
+        };
+        let far = if gap {
+            last.is_some_and(|l| !reach(l))
+        } else {
+            self.too_fast(p, now)
+        };
+        if far && acc.is_some_and(|a| a > c.poor_m) {
+            return Fix::Ignored;
+        }
+        if gap {
+            self.settle = Some(Settle {
+                until: now + c.settle_s,
+                from: last,
+            });
+        }
+        let settles = self
+            .settle
+            .as_ref()
+            .is_some_and(|s| now < s.until && s.from.is_none_or(reach));
+        if settles && (gap || far) {
+            self.recent.clear();
+        }
+        if self.record(p, now, speed) {
+            return Fix::Ok;
+        }
+        // For tuning: how far and how long, never where.
+        info!(
+            gap,
+            metres = last.map(|(q, _)| p.distance(q) as u32),
+            secs = last.map(|(_, t)| (now - t) as u32),
+            ?speed,
+            ?acc,
+            "implausible fix: locked"
+        );
+        Fix::Locked
+    }
+
+    /// The player did something here: no more free corrections.
+    pub fn acted(&mut self) {
+        self.settle = None;
+    }
+
+    /// Record a scanned place, checked strictly; false if it was implausible
+    /// (the player is then locked).
     pub fn fix(&mut self, p: Vec3, now: f64, speed: Option<f32>) -> bool {
+        self.settle = None;
+        self.record(p, now, speed)
+    }
+
+    /// Too far from the last fix, or too fast over the window?
+    fn too_fast(&self, p: Vec3, now: f64) -> bool {
         let c = crate::cheat::get();
         let too_far = |&(q, t): &(Vec3, f64), slack: f32| {
             p.distance(q) > c.max_speed_ms * (now - t).max(0.0) as f32 + slack
@@ -90,6 +173,12 @@ impl Motion {
             .front()
             .filter(|(_, t)| now - t >= c.window_min_s)
             .is_some_and(|f| too_far(f, c.window_slack_m));
+        jump || window
+    }
+
+    fn record(&mut self, p: Vec3, now: f64, speed: Option<f32>) -> bool {
+        let c = crate::cheat::get();
+        let too_fast = self.too_fast(p, now);
         while self.fast.front().is_some_and(|t| now - t > c.fast_window_s) {
             self.fast.pop_front();
         }
@@ -98,7 +187,7 @@ impl Motion {
             self.fast.push_back(now);
         }
         let driving = speed > c.drive_ms || self.fast.len() >= 2;
-        let ok = !jump && !window && !driving;
+        let ok = !too_fast && !driving;
         if ok {
             if let Some(dt) = self
                 .last_ok
@@ -115,6 +204,7 @@ impl Motion {
             self.locked_until = now + c.lock_s;
             self.recent.clear();
             self.fast.clear();
+            self.settle = None;
         }
         self.recent.push_back((p, now));
         while self
@@ -201,6 +291,70 @@ mod tests {
         assert!(m.fix(Vec3::ZERO, 0.0, None));
         assert!(!m.fix(Vec3::new(300.0, 0.0, 0.0), 1.0, None));
         assert!(m.locked(30.0) && !m.locked(62.0));
+    }
+
+    fn at(x: f32) -> Vec3 {
+        Vec3::new(x, 0.0, 0.0)
+    }
+
+    #[test]
+    fn first_fixes_may_be_corrected() {
+        // Cell tower, Wi-Fi, GPS.
+        let mut m = Motion::default();
+        assert_eq!(m.gps(at(1500.0), 0.0, None, Some(1200.0)), Fix::Ok);
+        assert_eq!(m.gps(at(200.0), 3.0, None, Some(60.0)), Fix::Ok);
+        assert_eq!(m.gps(at(0.0), 8.0, None, Some(8.0)), Fix::Ok);
+        assert!(!m.locked(8.0));
+        // Settled: a jump locks again.
+        assert_eq!(m.gps(at(0.0), 30.0, None, Some(8.0)), Fix::Ok);
+        assert_eq!(m.gps(at(900.0), 50.0, None, Some(8.0)), Fix::Locked);
+    }
+
+    #[test]
+    fn no_correction_after_an_action() {
+        let mut m = Motion::default();
+        assert_eq!(m.gps(at(0.0), 0.0, None, Some(8.0)), Fix::Ok);
+        m.acted();
+        assert_eq!(m.gps(at(500.0), 5.0, None, Some(8.0)), Fix::Locked);
+    }
+
+    #[test]
+    fn a_gap_is_no_teleport() {
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        // A minute later 3 km away: no.
+        assert_eq!(m.gps(at(3000.0), 60.0, None, Some(8.0)), Fix::Locked);
+        // Nor in two steps, the first one reachable.
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        assert_eq!(m.gps(at(400.0), 60.0, None, Some(8.0)), Fix::Ok);
+        assert_eq!(m.gps(at(3000.0), 62.0, None, Some(8.0)), Fix::Locked);
+        // An old position first, then back: fine.
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        assert_eq!(m.gps(at(400.0), 60.0, None, Some(8.0)), Fix::Ok);
+        assert_eq!(m.gps(at(10.0), 62.0, None, Some(8.0)), Fix::Ok);
+    }
+
+    #[test]
+    fn a_ride_while_away_passes() {
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        // 12 km in 10 minutes, the app closed.
+        assert_eq!(m.gps(at(12_000.0), 600.0, None, Some(8.0)), Fix::Ok);
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        assert_eq!(m.gps(at(100_000.0), 600.0, None, Some(8.0)), Fix::Locked);
+    }
+
+    #[test]
+    fn a_coarse_jump_is_ignored() {
+        let mut m = Motion::default();
+        m.gps(at(0.0), 0.0, None, Some(8.0));
+        m.acted();
+        assert_eq!(m.gps(at(2000.0), 10.0, None, Some(1500.0)), Fix::Ignored);
+        assert_eq!(m.gps(at(5.0), 12.0, None, Some(8.0)), Fix::Ok);
+        assert!(!m.locked(12.0));
     }
 
     #[test]

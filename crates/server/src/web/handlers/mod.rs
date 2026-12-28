@@ -112,6 +112,19 @@ pub fn inbox(
     };
     let g = &mut game;
     for ev in inbox.0.try_iter() {
+        // Whoever acts somewhere stands by that position (`motion.rs`).
+        if let FromWeb::Claim { conn, .. }
+        | FromWeb::Keep { conn, .. }
+        | FromWeb::Rate { conn, .. }
+        | FromWeb::Take { conn }
+        | FromWeb::Lay { conn, .. } = &ev
+        {
+            if let Some((e, _)) = g.clients.0.get(conn) {
+                if let Ok((.., mut motion)) = g.players.get_mut(*e) {
+                    motion.acted();
+                }
+            }
+        }
         match ev {
             FromWeb::Hello {
                 conn,

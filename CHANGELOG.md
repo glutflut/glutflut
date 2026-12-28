@@ -8,6 +8,12 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Fix: no forced wait right after the first GPS fix. Phones often start with a
+  coarse or old position; correcting it within 45 s no longer counts as a jump
+  (until the first action), a jump to a fix worse than 100 m is ignored, and a
+  bus or train ride with the app closed for 5 min or more is fine. Locks are
+  logged with distance and time, no position (`ELEMENTS_CHEAT`: `gap_s`,
+  `settle_s`, `poor_m`, `away_min_s`, `away_ms`).
 - Finds in halls open on the third visit, not with the first claim: scan nearby, go
   elsewhere, come back 20 min later or more; the app counts along
   (`[finds] visits`, `visit_gap_s`). In memory only, for a day at most.

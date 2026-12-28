@@ -9,7 +9,7 @@ use elements_shared::prelude::*;
 use crate::actions::AttackCooldown;
 use crate::analytics::{Profile, Tracked};
 use crate::gateway::Outbox;
-use crate::motion::Motion;
+use crate::motion::{Fix, Motion};
 use crate::score::{Global, ScoreSlot};
 use crate::tiles::TileKey;
 use crate::web::{
@@ -436,11 +436,20 @@ pub(super) fn pos(
     if c.rules.indoor.enabled && !game.allow_sim.0 {
         return;
     }
+    let p = project_enu(lat, lon, c.region.centroid_lat, c.region.centroid_lon);
+    let fix = if game.allow_sim.0 {
+        Fix::Ok
+    } else {
+        motion.gps(p, now, speed, acc)
+    };
+    if fix == Fix::Ignored {
+        return; // a coarse outlier: they stay where they were
+    }
     // Outdoors the phone's own GPS ends a code's hold.
     // (A jump from the code's junction locks as usual.)
     motion.held = None;
-    pos.0 = project_enu(lat, lon, c.region.centroid_lat, c.region.centroid_lon);
-    if !game.allow_sim.0 && (!motion.fix(pos.0, now, speed) || motion.locked(now)) {
+    pos.0 = p;
+    if !game.allow_sim.0 && (fix == Fix::Locked || motion.locked(now)) {
         return; // implausible: no analytics while locked
     }
     motion.last_fix = Some((pos.0, now));

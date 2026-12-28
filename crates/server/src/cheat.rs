@@ -17,6 +17,15 @@ pub struct Cheat {
     pub window_max_s: f64,
     /// How long an implausible fix locks claims.
     pub lock_s: f64,
+    /// No fix for this long (s): the GPS starts over and settles again.
+    pub gap_s: f64,
+    /// While it settles (s), a correction doesn't lock; the first action ends it.
+    pub settle_s: f64,
+    /// A jump to a fix less accurate than this (m) is ignored, not locked.
+    pub poor_m: f32,
+    /// Away at least this long (s), `away_ms` is plausible (bus, train).
+    pub away_min_s: f64,
+    pub away_ms: f32,
     /// One reported speed above this locks (m/s, ~40 km/h).
     pub drive_ms: f32,
     /// Two reported speeds above this within `fast_window_s` lock (~25 km/h).
@@ -45,6 +54,11 @@ impl Default for Cheat {
             window_min_s: 20.0,
             window_max_s: 60.0,
             lock_s: 60.0,
+            gap_s: 30.0,
+            settle_s: 45.0,
+            poor_m: 100.0,
+            away_min_s: 300.0,
+            away_ms: 35.0,
             drive_ms: 11.0,
             fast_ms: 7.0,
             fast_window_s: 30.0,
