@@ -39,18 +39,21 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
-      <div id="score">
-        <span class="fire" id="n-fire">–</span>
-        <span class="front" id="n-front">–</span>
-        <span class="water" id="n-water">–</span>
-        <button id="wx" data-i18n-title="wx.now" data-i18n-aria="wx.now" hidden></button>
-        <button id="tide" data-i18n-title="tide.now" data-i18n-aria="tide.now" hidden>🌊</button>
+      <div class="hud-tools">
         <a id="help" href="/info.html" data-i18n-title="help" data-i18n-aria="help">?</a>
       </div>
       <button id="fold" aria-expanded="true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
       </button>
     </header>
+
+    <div id="score">
+      <span class="fire" id="n-fire">–</span>
+      <span class="front" id="n-front">–</span>
+      <span class="water" id="n-water">–</span>
+      <button id="wx" data-i18n-title="wx.now" data-i18n-aria="wx.now" hidden></button>
+      <button id="tide" data-i18n-title="tide.now" data-i18n-aria="tide.now" hidden>🌊</button>
+    </div>
 
     <div id="chapter" role="button" tabindex="0" hidden>
       <div class="chapter-head"><b id="chapter-title"></b><span id="chapter-time"></span>

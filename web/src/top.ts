@@ -1,10 +1,10 @@
-// Top of the screen: the player bar (#hud) folds to a small pill, the chapter
-// bar below it is one line unless opened (and goes with a folded header).
+// Top of the screen: the player bar (#hud) folds to a small pill; below it the
+// junction counts (#score, left) and the chapter bar, which is one line unless opened (both go with a folded header).
 // Kept per device. The map buttons follow whatever is left.
 import { $ } from "./page";
 import { KEYS, load, save } from "./store";
 
-/** Chapter bar below the header, map buttons below both (via `--card-top`,
+/** Counts and chapter bar below the header, map buttons below header and chapter (via `--card-top`,
  *  which counts from the safe-area inset). */
 export function layoutTop() {
   const hud = $("hud");
@@ -12,10 +12,16 @@ export function layoutTop() {
   // The header sits at the inset plus its margin.
   const inset = r.top - parseFloat(getComputedStyle(hud).marginTop);
   let bottom = r.bottom;
+  const score = $("score");
+  let left = bottom;
+  if (score.getClientRects().length) {
+    score.style.setProperty("--card-top", `${bottom + 6 - inset}px`);
+    left = score.getBoundingClientRect().bottom;
+  }
   const bar = $("chapter");
   // Hidden or gone with the folded header.
   if (!bar.hidden && bar.getClientRects().length) {
-    bar.style.setProperty("--card-top", `${bottom + 6 - inset}px`);
+    bar.style.setProperty("--card-top", `${left + 6 - inset}px`);
     bottom = bar.getBoundingClientRect().bottom;
   }
   $("nav").style.setProperty("--card-top", `${bottom + 10 - inset}px`);

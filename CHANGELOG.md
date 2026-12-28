@@ -8,6 +8,8 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- App: the junction counts (fire, front, water), weather and tide sit in a small pill below
+  the top bar, so the player's name has room.
 - Fix: no forced wait right after the first GPS fix. Phones often start with a
   coarse or old position; correcting it within 45 s no longer counts as a jump
   (until the first action), a jump to a fix worse than 100 m is ignored, and a

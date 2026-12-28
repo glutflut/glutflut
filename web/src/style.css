@@ -99,11 +99,21 @@ body.watching #board .you { display: none; }
   color: var(--ink);
 }
 
+.hud-tools { display: flex; flex: 0 0 auto; align-items: center; }
+
+/* Junctions of fire, front, water, then weather and tide: a small pill below the bar (top.ts). */
 #score {
+  position: absolute;
+  --card-top: 63px;
+  left: 10px;
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 3px 10px;
+  background: var(--bg);
+  border-radius: 999px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -113,7 +123,8 @@ body.watching #board .you { display: none; }
 /* Folded: only the side's dot and the button to unfold. */
 #hud.folded { right: auto; gap: 4px; padding: 6px 10px; }
 #hud.folded .me-text,
-#hud.folded #score { display: none; }
+#hud.folded .hud-tools,
+#hud.folded ~ #score { display: none; }
 #hud.folded #fold svg { transform: rotate(180deg); }
 
 #score .fire { color: var(--fire); }
@@ -452,10 +463,11 @@ body.watching #nav-me { display: none; }
   background: var(--neutral);
 }
 
-/* Overlays below the status bar: each sets --card-top; top.ts moves #chapter
-   and #nav by setting it. `.card` is the common look of the top cards. */
+/* Overlays below the status bar: each sets --card-top; top.ts moves #score,
+   #chapter and #nav by setting it. `.card` is the common look of the top cards. */
 .card,
 #nav,
+#score,
 #chapter,
 #ar .ar-bar,
 #ar .ar-radar,
@@ -481,7 +493,6 @@ body.watching #nav-me { display: none; }
   width: 26px;
   height: 26px;
   padding: 0;
-  margin-left: 2px;
   border: none;
   border-radius: 50%;
   background: none;
@@ -1164,6 +1175,7 @@ body.game .maplibregl-ctrl-attrib a { color: #ccd; }
 
 /* Outside every region (outside.ts): a page instead of the map. */
 body.outside #hud,
+body.outside #score,
 body.outside #nav,
 body.outside #actions { display: none; }
 #outside {
