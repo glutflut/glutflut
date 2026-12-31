@@ -21,6 +21,8 @@ docker build -f deploy/Dockerfile -t elements \
 
 `ELEMENTS_VERSION` shows in the app and at `/api/version` (default `dev`). Credits of your own data (e.g. the terrain sources of your regions in the legal notice): put `<name>.<lang>.html` files in `web/credits.local/` before the build (`docs/configuration.md`, `ELEMENTS_CREDITS_DIR`). For an ARM (aarch64) host the same file cross-compiles on an x86 machine without emulation: `--platform linux/arm64` (not tried yet). The runtime stage runs no commands; CA certificates and the `elements` user come from the build stage.
 
+The dependencies (Bevy and the rest) are a layer of their own: the first build compiles everything, later ones only our two crates, until `Cargo.toml` or `Cargo.lock` changes or the layer is gone (`docker image prune` removes it).
+
 Build where you like and copy the image over (`docker save elements | gzip | ssh user@host 'gunzip | docker load'`), so the host never compiles Rust.
 
 ## Host

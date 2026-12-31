@@ -22,16 +22,27 @@ ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
     AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
 WORKDIR /app
+# Builds the server for the target into /elements-server.
+RUN printf '%s\n' '#!/bin/sh -e' \
+      'if [ "$TARGETARCH" = arm64 ]; then' \
+      '  t=aarch64-unknown-linux-gnu; rustup target add $t' \
+      '  cargo build --release --target $t -p elements-server --bin elements-server' \
+      '  cp target/$t/release/elements-server /elements-server' \
+      'else' \
+      '  cargo build --release -p elements-server --bin elements-server' \
+      '  cp target/release/elements-server /elements-server' \
+      'fi' > /usr/local/bin/build-server && chmod +x /usr/local/bin/build-server
+# The dependencies in a layer of their own, with empty crates in our place: only
+# a changed manifest or lock file builds them again, not every change to our code.
 COPY Cargo.toml Cargo.lock ./
+COPY crates/server/Cargo.toml crates/server/
+COPY crates/shared/Cargo.toml crates/shared/
+RUN mkdir crates/server/src crates/shared/src && touch crates/shared/src/lib.rs \
+    && echo 'fn main() {}' > crates/server/src/main.rs \
+    && TARGETARCH=$TARGETARCH build-server
 COPY crates ./crates
-RUN if [ "$TARGETARCH" = arm64 ]; then \
-      rustup target add aarch64-unknown-linux-gnu \
-      && cargo build --release --target aarch64-unknown-linux-gnu -p elements-server --bin elements-server \
-      && cp target/aarch64-unknown-linux-gnu/release/elements-server /elements-server; \
-    else \
-      cargo build --release -p elements-server --bin elements-server \
-      && cp target/release/elements-server /elements-server; \
-    fi
+# Newer than the empty ones, whatever the files' own dates (cargo goes by them).
+RUN touch crates/server/src/main.rs crates/shared/src/lib.rs && TARGETARCH=$TARGETARCH build-server
 
 # ---- web (plain files) ----
 FROM --platform=$BUILDPLATFORM docker.io/library/node:22-slim AS web

@@ -42,6 +42,13 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# Our own crates change with every build: compiled in parallel (a server change:
+# 1.7 instead of 4.9 min on 8 cores). Dependencies keep one unit.
+[profile.release.package.elements-server]
+codegen-units = 16
+[profile.release.package.elements-shared]
+codegen-units = 16
+
 # Lints applied across the whole workspace. Opt in per-crate with
 # `[lints] workspace = true`.
 [workspace.lints.rust]
