@@ -11,11 +11,20 @@ claim_cooldown_s = 10
 claim_ttl_s = 540
 claim_strength = 0.8
 claim_ramp_s = 120
-natural_fire_strength = 0.6
-natural_water_strength = 1.0
+# Natural sources at 0.65 of what they were (2026-12-31): about 10 points more
+# grey ground at rest, and claims shape twice as much of the map (lab round 44).
+natural_fire_strength = 0.39
+natural_water_strength = 0.65
+natural_spring_strength = 0.52
 decay = "linear"
 takeover_stronger = true
 takeover_below = 0.5
+
+# Natural sources are weaker while their places are closed, where hours are
+# known (geo.node_hours, V50). 0.7, not 0.5: fire hangs on them far more than water.
+[hours]
+enabled = true
+closed = 0.7
 
 # Only real junctions can be claimed, where at least three streets meet, not
 # dead ends or spots in the middle of a street (lonely ones stay).
@@ -28,6 +37,8 @@ min_streets = 3
 reach_scale = 300.0
 affinity_weight = 0.15
 slope_k = 8.0
+# Flat regions: slopes count up to twice as much (hilly ones stay as they are).
+relief_pct = 1.6
 water_climb_m = 5.0
 fire_drop_m = 5.0
 

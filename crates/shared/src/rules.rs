@@ -968,6 +968,7 @@ mod shipped {
         let r = super::Rules::from_file(root.join("default.toml")).unwrap();
         assert_eq!(r.name, "default");
         assert!(r.keep.enabled && r.weather.enabled && r.streak.enabled);
+        assert!(r.hours.enabled && r.field.relief_pct > 0.0);
     }
 
     /// The set for a region without emblems changes only them.

@@ -225,9 +225,9 @@ The server logs the effective values of each region's set, base chain resolved, 
 | `capture_radius_m` | 30 | – | ignored | See `capture_s`. |
 | `energy_max` | 0 | – | ignored | Claim budget (0 = unlimited); a claim costs 1. |
 | `energy_per_min` | 1.0 | – | ignored | Budget refill per minute. |
-| `natural_fire_strength` | 1.0 | 0.6 (Bogotá 0.40) | server | Pinned intensity of natural fire sources. |
-| `natural_water_strength` | 1.0 | – | server | Pinned intensity of natural water sources (shore). |
-| `natural_spring_strength` | 0.8 | – | server | Small water sources (fountains `spring_source`, baths `bath_source`). |
+| `natural_fire_strength` | 1.0 | 0.39 (Bogotá 0.26) | server | Pinned intensity of natural fire sources. |
+| `natural_water_strength` | 1.0 | 0.65 | server | Pinned intensity of natural water sources (shore). |
+| `natural_spring_strength` | 0.8 | 0.52 | server | Small water sources (fountains `spring_source`, baths `bath_source`). |
 | `decay` | `"none"` | `"linear"` | server | How a claimed source weakens: `none` (until it expires), `linear` (to 0 at the end), `halflife`. |
 | `decay_halflife_s` | 180 | – | server | Half-life for `halflife` (s). |
 | `fire_decay` | 1.0 | – | server | Ageing speed of fire sources (> 1 = faster). |
@@ -258,7 +258,7 @@ The import makes a point wherever a way ends, so about four in ten are no juncti
 | `slope_max` | 3.0 | – | Upper clamp. |
 | `water_climb_m` | 0.0 | 5.0 | Water climbing `h` m keeps `exp(−h / water_climb_m)` of its transmission (0 = off). |
 | `fire_drop_m` | 0.0 | 5.0 | Fire going down `h` m keeps `exp(−h / fire_drop_m)` (0 = off). |
-| `relief_pct` | 0.0 (off) | – | Relief per region: where the median grade of the streets (%) is below this, slopes count more (factor = this / median). 1.6 is Konstanz. Hilly regions stay as they are. |
+| `relief_pct` | 0.0 (off) | 1.6 | Relief per region: where the median grade of the streets (%) is below this, slopes count more (factor = this / median). 1.6 is Konstanz. Hilly regions stay as they are. |
 | `relief_max` | 2.0 | – | At most this many times. |
 | `relief_reach` | 0.33 | – | Share of the extra factor added to `reach_scale`, since stronger slopes cost reach (factor 2: a third more). |
 
@@ -431,10 +431,10 @@ A permanent source shares the aether with every lasting source (natural, built, 
 
 Opening hours at natural sources (`hours.rs`): while all known places behind one are closed, it is weaker. From `geo.node_hours` (filled by an import, format in migration V50); a junction without a row, or a database without the table, counts as open. The junction card says when it opens.
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `enabled` | false | On. |
-| `closed` | 0.5 | Strength while closed, as a share of the usual. |
+| Key | Default | default.toml | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | false | true | On. |
+| `closed` | 0.5 | 0.7 | Strength while closed, as a share of the usual. |
 
 #### `[weather]` (`weather.rs`)
 

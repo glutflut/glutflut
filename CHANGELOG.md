@@ -8,7 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
-- Rules, off by default: `[field] relief_pct` makes slopes count more in flat
+- `default.toml`: natural sources at 0.65 of their former strength, so more ground
+  stays neutral until someone claims it.
+- Rules, on in `default.toml`: `[field] relief_pct` makes slopes count more in flat
   regions; `[hours]` weakens natural sources while their places are closed
   (table `geo.node_hours`, migration V50), and the junction card says when they open.
 - New players choose their side: the first card suggests one (that of whoever
