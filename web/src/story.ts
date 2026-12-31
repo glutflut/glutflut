@@ -16,6 +16,8 @@ export interface Story {
   line?: string;
   /** Paragraphs separated by blank lines. */
   text: string;
+  /** Own content under the text (the side picker). */
+  extra?: HTMLElement;
   media?: [Media["kind"], string];
   /** A link under the text, with its label. */
   url?: string;
@@ -72,7 +74,7 @@ function render(s: Story & { done?: () => void }) {
   $("story-title").textContent = s.title;
   $("story-line").textContent = s.line ?? "";
   $("story-line").hidden = !s.line;
-  $("story-text").replaceChildren(...paragraphs(s.text));
+  $("story-text").replaceChildren(...paragraphs(s.text), ...(s.extra ? [s.extra] : []));
   const link = $("story-link");
   const a = link.querySelector("a")!;
   link.hidden = !s.url;

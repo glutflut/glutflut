@@ -235,7 +235,7 @@ The server logs the effective values of each region's set, base chain resolved, 
 | `decay_affinity` | 0.0 | – | server | Surroundings: at a node fully leaning to the source's element it ages this fraction slower, at an opposite one faster. |
 | `takeover_stronger` | false | true | server | A claim on an enemy claimed source needs more strength than it has left. |
 | `takeover_below` | 1.0 | 0.5 | server | With `takeover_stronger`: the enemy source must be below this fraction of a fresh claim. |
-| `join_weaker` | 0.67 | – | server | Chance a new player joins the weaker side (fewer players today, else less land); 0.5 = coin, 1 = always. |
+| `join_weaker` | 0.67 | – | server | Chance a new player is suggested the weaker side (fewer players today, else less land); 0.5 = coin, 1 = always. From an invite link: the friend's side. Players can change it until their first claim. |
 
 #### `[junction]` (what can be claimed, `junction.rs`)
 

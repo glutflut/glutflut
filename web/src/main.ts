@@ -82,6 +82,7 @@ import { setMottos } from "./mottos";
 import { lookFromHash, setupGlobe } from "./globe";
 import { openRegion } from "./region";
 import { setupMaintenance } from "./maintenance";
+import { setupSide } from "./side";
 
 // No token yet when the page loaded: the first `welcome` as a player makes
 // this browser a new player (the side reveal card below).
@@ -209,7 +210,10 @@ async function main() {
   /** Wind now at the region's centre, once the server sent it. */
   let wind: Wind | null = null;
 
-  // Side colours everywhere; on test servers also the switch in the settings.
+  // Side colours everywhere; the switch in the settings until the first claim
+  // (test servers: always).
+  const pick = setupSide((m) => net.send(m));
+  let testServer = false;
   const sideBtn = $("side-switch") as HTMLButtonElement;
   function applyFaction(f: Faction) {
     faction = f;
@@ -223,7 +227,8 @@ async function main() {
     map.setPaintProperty("range", "fill-color", color);
     map.setPaintProperty("range-line", "line-color", color);
     const other: Faction = f === "fire" ? "water" : "fire";
-    sideBtn.textContent = t("side.switch", { side: t(`side.${other}`) });
+    sideBtn.hidden = !(testServer || pick.open());
+    sideBtn.textContent = t(pick.open() ? "side.change" : "side.switch", { side: t(`side.${other}`) });
     sideBtn.onclick = () => net.send({ t: "side", faction: other });
   }
 
@@ -379,6 +384,8 @@ async function main() {
     tunnel,
     card,
     claimed: () => {
+      pick.close();
+      if (faction) applyFaction(faction);
       invite.claimed();
       firstClaimCard();
       void remindClaimed();
@@ -567,8 +574,9 @@ async function main() {
       }
       document.body.classList.toggle("test", m.sim); // test server: dev data, sim allowed
       fxOn(m.sim);
+      testServer = m.sim;
+      pick.welcome(m.faction, m.pick, m.friend ?? null);
       applyFaction(m.faction);
-      sideBtn.hidden = !m.sim;
       // Test servers with levels: jump to a level (abilities, challenges).
       $("level-test").hidden = !(m.sim && m.levels);
       ($("level-test-pick") as HTMLSelectElement).onchange = (e) =>
@@ -595,25 +603,25 @@ async function main() {
       card.refresh();
       progress.show();
       perm.drawList();
-      // First time as a player: the side this browser got and what to do
-      // first. Only a bias picks the side (server `join_side`), so the card
+      // First time as a player: choose the side (one is suggested) and what to
+      // do first. Only a bias suggests it (server `join_side`), so the card
       // says nothing about weaker or stronger.
       if (newcomer && !storySeen("side") && !(m.sim && want && want !== m.faction)) {
         markStorySeen("side");
-        const fire = m.faction === "fire";
-        const text = t(fire ? "side.card.fire" : "side.card.water");
-        // Welcome still open: the side goes into it (one card, not two).
+        // Welcome still open: the choice goes into it (one card, not two).
         if (!$("intro").hidden) {
-          const parts = text.split(/\n\s*\n/);
-          const el = $("intro-side");
-          el.className = m.faction;
-          el.replaceChildren(Object.assign(document.createElement("b"), { textContent: t(fire ? "you.fire" : "you.water") }), ` ${parts[0]} ${parts.at(-1)}`);
-          el.hidden = false;
-        } else showStory({ cls: m.faction, kicker: t("side.card.kicker"), title: t(fire ? "you.fire" : "you.water"), text });
+          $("intro-side").replaceChildren(pick.picker(false));
+          $("intro-side").hidden = false;
+        } else showStory({ cls: m.faction, kicker: t("side.card.kicker"), title: t("side.pick.title"), text: "", extra: pick.picker(true) });
       }
     },
     side(m) {
+      const same = m.faction === faction;
+      pick.set(m.faction);
+      // Too late (claimed on another device): the switch goes.
+      if (same) pick.close();
       applyFaction(m.faction);
+      if (same) return;
       claim.update();
       card.refresh();
       progress.show();

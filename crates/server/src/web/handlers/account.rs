@@ -1,5 +1,5 @@
 //! The player's score row: name, hidden, deletion, recovery codes, finds
-//! opt-in, the test-server side switch, and what other regions tell us.
+//! opt-in, choosing the side, and what other regions tell us.
 
 use bevy::prelude::*;
 
@@ -62,21 +62,38 @@ pub(super) fn code(game: &mut Game, conn: u64) {
 }
 
 pub(super) fn side(game: &mut Game, c: &Ctx, conn: u64, faction: &str) {
-    // Test servers only: a tester plays both sides without a new identity.
-    if !game.allow_sim.0 {
-        return;
-    }
     let Some(f) = Faction::parse(faction) else {
         return;
     };
     let Some((e, out)) = game.clients.0.get(&conn) else {
         return;
     };
-    game.commands.entity(*e).insert(f);
-    if let Some(slot) = slot_of(&game.clients, &game.players, conn) {
-        game.scores.set_faction(slot, f);
+    let slot = slot_of(&game.clients, &game.players, conn);
+    // Free until the first claim (or a source of theirs, which `rise` places
+    // without one); on test servers always: a tester plays both sides.
+    let free = game.allow_sim.0
+        || slot.is_some_and(|s| {
+            game.scores.unplayed(s) && !game.sources.iter().any(|x| x.1.by == Some(s))
+        });
+    if !free {
+        // Too late: the app shows the side it has.
+        if let Ok(p) = game.players.get(*e) {
+            send(
+                out,
+                &ServerMsg::Side {
+                    faction: p.0.as_str(),
+                },
+            );
+        }
+        return;
     }
-    info!(conn, ?f, "side switched (test server)");
+    game.commands.entity(*e).insert(f);
+    if let Some(slot) = slot {
+        game.scores.set_faction(slot, f);
+        // Another region reads the row on the next hello there.
+        game.scores.flush_slot(slot);
+    }
+    info!(conn, ?f, "side chosen");
     send(
         out,
         &ServerMsg::Side {

@@ -100,7 +100,7 @@ pub struct Rules {
     pub aether: Aether,
     /// Weekly streaks of play days (`[streak]`, server).
     pub streak: crate::streak::StreakRules,
-    /// Chance that a new player joins the weaker side (fewer players today,
+    /// Chance that a new player is suggested the weaker side (fewer players today,
     /// else less land); 0.5 = a coin, 1 = always the weaker one.
     pub join_weaker: f32,
     /// Indoors (`[indoor]`): a scanned code places the player, not GPS.

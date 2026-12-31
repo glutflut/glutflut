@@ -1142,7 +1142,12 @@ impl Scores {
         }
     }
 
-    /// Switch sides (test servers), with a name that fits the new side.
+    /// No claim yet, in any region: the side is still open.
+    pub fn unplayed(&self, slot: u32) -> bool {
+        self.get(slot).is_some_and(|r| r.claims == 0)
+    }
+
+    /// Switch sides, with a name that fits the new side.
     pub fn set_faction(&mut self, slot: u32, faction: Faction) {
         let lang = self.lang.clone();
         if let Some(r) = self.get_mut(slot) {
@@ -1881,6 +1886,8 @@ pub fn invite_code(id: &[u8; 32]) -> String {
 pub struct InviteHello {
     /// A new player: who invited them (from the code in the link).
     pub by: Option<[u8; 32]>,
+    /// The side of `by`: suggested to the new player.
+    pub by_side: Option<Faction>,
     /// A known player: their open invite (who, day joined).
     pub pending: Option<([u8; 32], i64)>,
     /// A known player: invites of theirs that counted, now paid (marked here).
@@ -1901,7 +1908,7 @@ pub fn invite_hello(
         let code = code.filter(|c| c.len() == 12 && c.bytes().all(|b| b.is_ascii_hexdigit()));
         if let Some(code) = code {
             let rows = c.query(
-                "SELECT id FROM game.players WHERE invite = $1 LIMIT 2",
+                "SELECT id, faction FROM game.players WHERE invite = $1 LIMIT 2",
                 &[&code.to_ascii_lowercase()],
             )?;
             // Two players with one code: neither.
@@ -1909,6 +1916,7 @@ pub fn invite_hello(
                 h.by = <[u8; 32]>::try_from(r.get::<_, Vec<u8>>(0))
                     .ok()
                     .filter(|by| Some(*by) != id);
+                h.by_side = h.by.and_then(|_| Faction::parse(r.get(1)));
             }
         }
         return Ok(h);
@@ -2450,6 +2458,23 @@ mod tests {
             streak: Default::default(),
             home: None,
         }
+    }
+
+    #[test]
+    fn the_side_is_open_until_the_first_claim() {
+        let mut s = scores();
+        let p = s.create("p", Faction::Fire);
+        assert!(s.unplayed(p));
+        s.set_faction(p, Faction::Water);
+        assert_eq!(s.get(p).unwrap().faction, Faction::Water);
+        assert!(s.unplayed(p));
+        s.claimed(p);
+        assert!(!s.unplayed(p));
+        // Claims made in another region count too.
+        let mut g = global("Weit", Faction::Fire, 0.0);
+        g.claims = 1;
+        let q = s.adopt("q", g);
+        assert!(!s.unplayed(q));
     }
 
     #[test]

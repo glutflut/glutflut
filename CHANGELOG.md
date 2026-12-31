@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- New players choose their side: the first card suggests one (that of whoever
+  invited them, else usually the weaker one), and it can be changed until the
+  first claim, also in the settings. `welcome` has `pick` and `friend`.
 - App: the junction counts (fire, front, water), weather and tide sit in a small pill below
   the top bar, so the player's name has room.
 - Fix: no forced wait right after the first GPS fix. Phones often start with a

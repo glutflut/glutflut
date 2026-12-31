@@ -528,11 +528,21 @@ body.watching #nav-me { display: none; }
 }
 
 #intro p { margin: 6px 0 12px; }
-#intro-side { padding: 8px 10px; border-left: 4px solid var(--fg); border-radius: 6px; background: rgba(255, 255, 255, 0.05); }
-#intro-side.fire { border-color: var(--fire); }
-#intro-side.water { border-color: var(--water); }
-#intro-side.fire b { color: var(--fire-pale); }
-#intro-side.water b { color: var(--water-pale); }
+#intro-side { margin: 6px 0 12px; }
+.side-pick-row { display: flex; gap: 8px; margin: 4px 0 10px; }
+.side-pick-row button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fg);
+  background: none;
+  border: 2px solid var(--raised);
+  border-radius: 10px;
+}
+.side-pick-row button.fire[aria-pressed="true"] { border-color: var(--fire); color: var(--fire-pale); background: rgba(255, 255, 255, 0.07); }
+.side-pick-row button.water[aria-pressed="true"] { border-color: var(--water); color: var(--water-pale); background: rgba(255, 255, 255, 0.07); }
+.side-pick .side-pick-hint { font-size: 14px; color: var(--soft); }
 #profile-ask { --card-top: 108px; z-index: 6; font-size: 15px; line-height: 1.45; }
 #profile-ask .row { display: flex; justify-content: flex-end; margin-top: 10px; }
 #profile-ask-ok { padding: 10px 18px; font-size: 15px; font-weight: 700; border: none; border-radius: 10px; color: var(--ink); background: var(--fg); }

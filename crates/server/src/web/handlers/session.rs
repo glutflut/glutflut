@@ -87,6 +87,8 @@ pub(super) fn hello(
     ) {
         (Some(r), _) => r.faction,
         (None, Some(&f)) => f,
+        // From someone's link: their side, so friends start together.
+        (None, None) if invite.by_side.is_some() => invite.by_side.unwrap_or(Faction::Fire),
         (None, None) => {
             let land = game.sim.as_deref().map(|sim| match totals(sim) {
                 ServerMsg::Totals { fire, water, .. } => [fire, water],
@@ -153,6 +155,11 @@ pub(super) fn hello(
         &ServerMsg::Welcome {
             token: if watch { "" } else { &token },
             faction: faction.as_str(),
+            pick: slot.is_some_and(|s| game.scores.unplayed(s)),
+            friend: invite
+                .by_side
+                .filter(|_| known.is_none() && !watch)
+                .map(|f| f.as_str()),
             sim: game.allow_sim.0,
             levels: rules.progression.enabled,
             abilities: rules.progression.enabled && rules.progression.abilities,
@@ -758,7 +765,8 @@ fn spawn_player(
         .id()
 }
 
-/// The side a new player joins: the weaker one (fewer players today; on a
+/// The side suggested to a new player (free to change until the first claim,
+/// `account::side`): the weaker one (fewer players today; on a
 /// tie, fewer junctions) with chance `weaker`, else the other; a full tie is
 /// a coin. `u` is a uniform draw in [0, 1). Friends who start together can
 /// end up on the same side, and the balance still leans the right way.

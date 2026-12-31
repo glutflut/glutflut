@@ -90,6 +90,12 @@ pub enum ServerMsg<'a> {
         token: &'a str,
         #[ts(as = "Faction")]
         faction: &'static str,
+        /// No claim yet: the side can still be chosen (`side`).
+        pick: bool,
+        /// A new player from someone's link: the side of whoever invited them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional, as = "Option<Faction>")]
+        friend: Option<&'static str>,
         /// Tap-to-move (`?sim`) allowed.
         sim: bool,
         /// Levels and abilities on (rule set), and Weitblick's reach.
@@ -377,7 +383,7 @@ pub enum ServerMsg<'a> {
     },
     /// Wind now at the region's centre (`wind.rs`), for carrying.
     Wind(crate::wind::Shown),
-    /// Side switched (test servers).
+    /// This player's side now: chosen, or unchanged when it was too late.
     Side {
         #[ts(as = "Faction")]
         faction: &'static str,
@@ -962,7 +968,8 @@ pub enum ClientMsg {
     Recover {
         code: String,
     },
-    /// Switch sides ("fire" / "water"); test servers (`ELEMENTS_ALLOW_SIM`) only.
+    /// Choose the side ("fire" / "water"): until the first claim; on test
+    /// servers (`ELEMENTS_ALLOW_SIM`) always.
     Side {
         #[ts(as = "Faction")]
         faction: String,

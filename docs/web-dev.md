@@ -8,7 +8,7 @@ ELEMENTS_ALLOW_SIM=1 ELEMENTS_DB=<test database> ELEMENTS_REGION=region-konstanz
 cd web && npm install && npm run dev                                                          # terminal 2
 ```
 
-Open `http://localhost:5173/?sim&at=47.66038,9.17639` (sim mode: tap the map to move). Without `?sim` the app uses the device GPS. On a sim server, `&side=fire` or `&side=water` picks the side, and the settings panel has a switch button ("Zu Wasser wechseln (Test)"); both only work with `ELEMENTS_ALLOW_SIM=1`.
+Open `http://localhost:5173/?sim&at=47.66038,9.17639` (sim mode: tap the map to move). Without `?sim` the app uses the device GPS. On a sim server, `&side=fire` or `&side=water` picks the side, and the settings panel has a switch button ("Zu Wasser wechseln (Test)"); after the first claim both only work with `ELEMENTS_ALLOW_SIM=1`.
 
 ## Phone on the same Wi-Fi
 
