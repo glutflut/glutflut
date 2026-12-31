@@ -74,6 +74,8 @@ export const KEYS = {
   clouds: "elements.clouds",
   /** Day of the last invite nudge (invite.ts). */
   inviteNudge: "elements.invite.nudge",
+  /** Claims since then (invite.ts). */
+  inviteClaims: "elements.invite.claims",
   /** Keys to others' permanent sources (gift.ts). */
   gifts: "elements.gifts",
 } as const;

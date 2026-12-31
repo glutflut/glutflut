@@ -40,8 +40,8 @@ export function inviteUsed() {
   } catch {}
 }
 
-/** Claims in a day before the nav button shows up and pulses once (a nudge,
- * no popup); until then the profile has the invite. */
+/** Claims before the nav button shows up, for good; until then the profile has
+ * the invite. It pulses then and once a day after as many more (no popup). */
 const NUDGE_AFTER = 3;
 const today = () => Math.floor(Date.now() / 86_400_000);
 
@@ -49,10 +49,7 @@ export function setupInvite() {
   const card = $("invite");
   const navBtn = $("nav-invite");
   let url = "";
-  let claims = 0;
   let code = "";
-  /** Shown today already (third claim of the day reached). */
-  const ready = () => load(KEYS.inviteNudge) === String(today());
   const text = () => t("invite.text");
   function open() {
     const q = qrcode(0, "M");
@@ -78,15 +75,18 @@ export function setupInvite() {
     welcome(c: string, points: number) {
       code = c;
       $("invite-me").hidden = !code;
-      navBtn.hidden = !code || !ready();
+      navBtn.hidden = !code || !load(KEYS.inviteNudge);
       if (!code) return;
       const q = region ? `?region=${encodeURIComponent(region)}` : "";
       url = `${location.origin}/${q}#i=${code}`;
       $("invite-note").textContent = t("invite.note", { n: points });
     },
-    /** A claim took: on the third of the day, once a day, the button pulses. */
+    /** A claim took: on the third since the last pulse, at most once a day, the button pulses. */
     claimed() {
-      if (!code || ++claims !== NUDGE_AFTER || ready()) return;
+      if (!code || load(KEYS.inviteNudge) === String(today())) return;
+      const claims = (Number(load(KEYS.inviteClaims)) || 0) + 1;
+      save(KEYS.inviteClaims, String(claims >= NUDGE_AFTER ? 0 : claims));
+      if (claims < NUDGE_AFTER) return;
       save(KEYS.inviteNudge, String(today()));
       navBtn.hidden = false;
       navBtn.classList.remove("nudge");
