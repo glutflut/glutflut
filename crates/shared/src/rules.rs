@@ -107,6 +107,8 @@ pub struct Rules {
     pub indoor: Indoor,
     /// Outdoors (`[codes]`): a junction's code is a short stand-in for GPS.
     pub codes: Codes,
+    /// Opening hours at natural sources (`[hours]`).
+    pub hours: crate::hours::Hours,
 }
 
 /// The dreaming city (vault `wilde-ideen.md`): from `from_h` to `to_h` local
@@ -624,6 +626,7 @@ impl Default for Rules {
             join_weaker: 0.67,
             indoor: Default::default(),
             codes: Default::default(),
+            hours: Default::default(),
         }
     }
 }

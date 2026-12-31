@@ -23,6 +23,7 @@ pub mod field;
 pub mod fog;
 pub mod geo;
 pub mod hinterland;
+pub mod hours;
 pub mod junction;
 pub mod looks;
 pub mod mottos;

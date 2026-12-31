@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Rules, off by default: `[field] relief_pct` makes slopes count more in flat
+  regions; `[hours]` weakens natural sources while their places are closed
+  (table `geo.node_hours`, migration V50), and the junction card says when they open.
 - New players choose their side: the first card suggests one (that of whoever
   invited them, else usually the weaker one), and it can be changed until the
   first claim, also in the settings. `welcome` has `pick` and `friend`.

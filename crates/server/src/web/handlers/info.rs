@@ -84,6 +84,9 @@ pub(super) fn info(game: &mut Game, c: &Ctx, conn: u64, node: i64) {
                         s.kind = "built";
                         s.why = None;
                     }
+                    if s.kind == "natural" && rules.hours.enabled {
+                        s.shut = shut(game, node, c.now);
+                    }
                     s
                 }),
             take,
@@ -99,6 +102,15 @@ pub(super) fn info(game: &mut Game, c: &Ctx, conn: u64, node: i64) {
             rain_at: rain.and(radar.map(|f| f.time.clone())),
         },
     );
+}
+
+/// Seconds until the places at a natural source open; `None`: open now, or
+/// not known.
+fn shut(game: &Game, node: i64, now: f64) -> Option<u32> {
+    let week = game.hours.as_ref()?.0.get(&node)?;
+    let k = week.opens_in(game.scores.clock.week_slot(now))?;
+    // The rest of this half hour, then whole ones.
+    (k > 0).then(|| k * 1800 - (now.rem_euclid(1800.0)) as u32)
 }
 
 pub(super) fn ops_hotspot(game: &mut Game, c: &Ctx, node: i64, minutes: f64) {

@@ -303,6 +303,7 @@ export const pt: Dict = {
   "node.why.poi": "Bares e geladarias",
   "node.why.fountain": "Chafariz",
   "node.why.bath": "Piscina",
+  "node.shut": ". Fechado agora e por isso mais fraco; abre em {t}",
   "node.src.claim": "Fonte conquistada ({side}), mais {t}",
   "node.src.claim.yours": "A sua fonte, mais {t}",
   "node.src.anchor": "Base ({side}), mais {t}",

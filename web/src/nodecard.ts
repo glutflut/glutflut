@@ -153,6 +153,7 @@ export function setupNodeCard(
                 : t(`node.src.keep.${s.faction}${mine ? ".yours" : ""}` as Key, { t: left })
               : t(`node.src.${s.kind}${mine ? ".yours" : ""}` as Key, { side: sideName, t: left });
       if (s.build > 0) src += t("node.build", { t: span(s.build) });
+      if (s.shut !== undefined) src += t("node.shut", { t: span(s.shut) });
       if (s.aether !== undefined) src += t("node.aether", { p: s.aether });
     }
     $("node-source").textContent = src;

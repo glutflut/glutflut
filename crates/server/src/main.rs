@@ -796,6 +796,8 @@ pub struct RegionData {
     pub labels: indoor::Labels,
     /// Carrying: sites and buildings (`carry.rs`).
     pub carry: carry::Carry,
+    /// Opening hours at natural sources (`[hours]`).
+    pub hours: weather::OpenHours,
 }
 
 /// Spawn the region's graph from `prepare` as ECS entities (S2), with its
@@ -825,11 +827,13 @@ fn load_geo(
         tide,
         rivers,
         labels,
+        hours,
         carry,
     } = data;
     commands.insert_resource(carry);
     commands.insert_resource(rivers);
     commands.insert_resource(labels);
+    commands.insert_resource(hours);
     // Automatic hotspots never at the waterline (`tide.rs`).
     let shore = tide.as_ref().map(tide::Setup::shore).unwrap_or_default();
     commands.insert_resource(tide::LiveTide::new(tide));

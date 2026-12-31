@@ -171,6 +171,10 @@ pub fn load_region_data(conn_str: &str, slug: &str) -> Option<crate::RegionData>
         tiles: None,
         tide,
         rivers,
+        hours: load_hours(conn_str, slug).unwrap_or_else(|e| {
+            warn!(error = %e, "no opening hours");
+            Default::default()
+        }),
         labels: load_labels(conn_str, slug).unwrap_or_else(|e| {
             warn!(error = %e, "no junction names");
             Default::default()
@@ -188,6 +192,31 @@ fn load_labels(conn_str: &str, slug: &str) -> Result<crate::indoor::Labels, Box<
     )?;
     Ok(crate::indoor::Labels(
         rows.iter().map(|r| (r.get(0), r.get(1))).collect(),
+    ))
+}
+
+/// Opening hours at the region's junctions; none on a database without the
+/// table yet.
+fn load_hours(conn_str: &str, slug: &str) -> Result<crate::weather::OpenHours, Box<dyn Error>> {
+    let mut c = connect(conn_str)?;
+    let there: bool = c
+        .query_one("SELECT to_regclass('geo.node_hours') IS NOT NULL", &[])?
+        .get(0);
+    if !there {
+        return Ok(Default::default());
+    }
+    let rows = c.query(
+        "SELECT h.node_id, h.week FROM geo.node_hours h JOIN geo.nodes n ON n.id = h.node_id \
+         JOIN geo.regions r ON r.id = n.region_id WHERE r.slug = $1 AND n.is_active",
+        &[&slug],
+    )?;
+    Ok(crate::weather::OpenHours(
+        rows.iter()
+            .filter_map(|r| {
+                let week = elements_shared::hours::Week::from_bytes(r.get::<_, &[u8]>(1))?;
+                Some((r.get(0), week))
+            })
+            .collect(),
     ))
 }
 

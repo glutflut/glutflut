@@ -236,6 +236,27 @@ mod tests {
     }
 
     #[test]
+    fn closed_places_weaken_their_natural_source() {
+        let mut r = Rules::default();
+        r.hours.enabled = true;
+        let (n, e) = line(5, 200.0, &[(1, "fire_source"), (5, "water_source")]);
+        let mut w = world(r.clone(), n, e);
+        w.insert_resource(BaseRules(r.clone()));
+        w.insert_resource(crate::clock::Clock::default());
+        w.insert_resource(crate::campaign::Campaign::spawn(
+            None,
+            "test".into(),
+            Default::default(),
+        ));
+        let never = elements_shared::hours::Week::from_bytes(&[0; 42]).unwrap();
+        w.insert_resource(crate::weather::OpenHours([(1, never)].into()));
+        w.run_system_once(crate::weather::apply).unwrap();
+        let at = |id| w.get::<ElementSource>(ent(&w, id)).unwrap().strength;
+        assert_eq!(at(1), r.natural_fire_strength * r.hours.closed);
+        assert_eq!(at(5), r.natural_water_strength, "no hours known: open");
+    }
+
+    #[test]
     fn water_ages_faster_in_the_sun_and_natural_water_weakens() {
         let mut r = rules();
         r.weather.sun_decay = 0.3;

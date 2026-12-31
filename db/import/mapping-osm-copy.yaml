@@ -52,6 +52,8 @@ tables:
       - {name: wikidata, type: string, key: wikidata}
       - {name: wikipedia, type: string, key: wikipedia}
       - {name: heritage, type: string, key: heritage}
+      # Natural sources of closed places are weaker (rule [hours]).
+      - {name: opening_hours, type: string, key: opening_hours}
 
   # Trees with a name (finds): street trees without one are most of the data.
   trees:

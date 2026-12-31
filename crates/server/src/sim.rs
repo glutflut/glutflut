@@ -371,6 +371,10 @@ pub fn setup_elements(
         )
     };
     let field = Field::new(n, &costs, &affinity, &rules.0.field);
+    let relief = rules.0.field.relief(&costs);
+    if relief > 1.0 {
+        info!(relief, "flat region: slopes count more");
+    }
     let metres = elements_shared::scoring::node_metres(n, &costs);
     let streets =
         (rules.0.supply.enabled || rules.0.thread.enabled).then(|| Streets::new(n, &costs));

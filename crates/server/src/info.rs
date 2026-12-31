@@ -40,6 +40,11 @@ pub struct Src {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub aether: Option<u8>,
+    /// Natural: its places are closed, so it is weaker (`[hours]`); seconds
+    /// until the first opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shut: Option<u32>,
 }
 
 /// Effective ageing speed of a source at a node with `affinity`.
@@ -131,6 +136,7 @@ pub fn source(
             .flatten(),
         aether: (s.kind == SourceKind::Keep && s.aether < 0.995)
             .then(|| (s.aether * 100.0).round() as u8),
+        shut: None,
     }
 }
 

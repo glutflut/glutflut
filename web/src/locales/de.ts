@@ -302,6 +302,7 @@ export const de = {
   "node.why.poi": "Bars und Eisdielen",
   "node.why.fountain": "Brunnen",
   "node.why.bath": "Schwimmbad",
+  "node.shut": ". Gerade geschlossen und darum schwächer, öffnet in {t}",
   "node.src.claim": "Eroberte Quelle ({side}), noch {t}",
   "node.src.claim.yours": "Deine Quelle, noch {t}",
   "node.src.anchor": "Anker ({side}), noch {t}",

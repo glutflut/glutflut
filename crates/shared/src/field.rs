@@ -32,6 +32,14 @@ pub struct FieldParams {
     /// unaffected, long gentle ones and short steep ones alike.
     pub water_climb_m: f32,
     pub fire_drop_m: f32,
+    /// Relief per region (0 = off): where the median grade of the streets (%)
+    /// is below this, slopes count up to `relief_max` times as much, so fire
+    /// and water part in flat cities too. The stronger slope costs reach;
+    /// `relief_reach` of the extra factor goes on top of `reach_scale`
+    /// (0.33: twice the slope, a third more). Only with `slope_k`.
+    pub relief_pct: f32,
+    pub relief_max: f32,
+    pub relief_reach: f32,
     /// Fool's day (`Rules::fool`): every slope the other way round, fire
     /// runs downhill and water climbs.
     pub upside_down: bool,
@@ -48,7 +56,41 @@ impl Default for FieldParams {
             slope_max: 3.0,
             water_climb_m: 0.0,
             fire_drop_m: 0.0,
+            relief_pct: 0.0,
+            relief_max: 2.0,
+            relief_reach: 0.33,
             upside_down: false,
+        }
+    }
+}
+
+impl FieldParams {
+    /// How many times as much slopes count on this graph (`relief_pct`).
+    pub fn relief(&self, edges: &[EdgeCosts]) -> f32 {
+        if self.relief_pct <= 0.0 || self.slope_k <= 0.0 {
+            return 1.0;
+        }
+        let mut g: Vec<f32> = edges
+            .iter()
+            .map(|e| e.dh.abs() / e.len.max(MIN_RUN_M))
+            .collect();
+        // No heights at all (a hall): nothing to scale.
+        if g.iter().all(|&x| x == 0.0) {
+            return 1.0;
+        }
+        let mid = g.len() / 2;
+        let median = *g.select_nth_unstable_by(mid, f32::total_cmp).1 * 100.0;
+        (self.relief_pct / median.max(0.01)).clamp(1.0, self.relief_max.max(1.0))
+    }
+
+    /// These parameters with slopes counting `k` times.
+    fn scaled(&self, k: f32) -> Self {
+        Self {
+            slope_k: self.slope_k * k,
+            water_climb_m: self.water_climb_m / k,
+            fire_drop_m: self.fire_drop_m / k,
+            reach_scale: self.reach_scale * (1.0 + (k - 1.0) * self.relief_reach),
+            ..self.clone()
         }
     }
 }
@@ -98,6 +140,7 @@ pub struct Field {
 
 impl Field {
     pub fn new(n: usize, edges: &[EdgeCosts], affinity: &[f32], p: &FieldParams) -> Self {
+        let p = &p.scaled(p.relief(edges));
         let t = |cost: f32| p.reach_scale / (p.reach_scale + cost.max(p.min_cost));
         let tilt = |i: usize, sign: f32| {
             let a = affinity.get(i).copied().unwrap_or(0.0);
@@ -585,6 +628,42 @@ mod tests {
         assert_eq!(f.extrema(&elev, 2, 1.0), (vec![1, 6], vec![4]));
         // A 3 m margin keeps only the 4 m hilltop.
         assert_eq!(f.extrema(&elev, 2, 3.0), (vec![1], vec![]));
+    }
+
+    #[test]
+    fn relief_scales_flat_regions_only() {
+        let edge = |dh| EdgeCosts {
+            dh,
+            ..line(2, 100.0)[0]
+        };
+        let p = FieldParams {
+            slope_k: 8.0,
+            water_climb_m: 5.0,
+            fire_drop_m: 5.0,
+            relief_pct: 1.6,
+            ..Default::default()
+        };
+        assert_eq!(p.relief(&[edge(0.6)]), 2.0, "flat: at most relief_max");
+        assert!((p.relief(&[edge(-1.0)]) - 1.6).abs() < 1e-4);
+        assert_eq!(p.relief(&[edge(3.0)]), 1.0, "hilly: as before");
+        assert_eq!(p.relief(&[edge(0.0)]), 1.0, "no heights");
+        let off = FieldParams {
+            relief_pct: 0.0,
+            ..p.clone()
+        };
+        assert_eq!(off.relief(&[edge(0.6)]), 1.0);
+        // The same as setting the values by hand.
+        let hand = FieldParams {
+            slope_k: 16.0,
+            water_climb_m: 2.5,
+            fire_drop_m: 2.5,
+            reach_scale: off.reach_scale * 1.33,
+            ..off
+        };
+        let t = |p: &FieldParams| Field::new(2, &[edge(0.6)], &[], p).inbound;
+        for (a, b) in t(&p).iter().zip(&t(&hand)) {
+            assert!((a.1 - b.1).abs() < 1e-5 && (a.2 - b.2).abs() < 1e-5);
+        }
     }
 
     #[test]

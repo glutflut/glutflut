@@ -43,6 +43,14 @@ impl Clock {
             .unwrap_or(12.0)
     }
 
+    /// The local half hour of the week of `unix` seconds, Monday 0:00 = 0
+    /// (`elements_shared::hours`).
+    pub fn week_slot(&self, unix: f64) -> u32 {
+        // 1970-01-01 was a Thursday.
+        let day = (self.day(unix) + 3).rem_euclid(7) as u32;
+        day * 48 + (self.hour(unix) * 2.0) as u32
+    }
+
     /// The local date of `unix` seconds, `YYYY-MM-DD`.
     pub fn date(&self, unix: f64) -> String {
         Timestamp::from_second(unix.floor() as i64)
@@ -79,6 +87,24 @@ mod tests {
 
     fn unix(dt: jiff::civil::DateTime, zone: &str) -> f64 {
         dt.in_tz(zone).unwrap().timestamp().as_second() as f64
+    }
+
+    #[test]
+    fn week_slots_are_local() {
+        let c = Clock::new(Some("Europe/Berlin"));
+        // 2026-12-28 is a Monday.
+        assert_eq!(
+            c.week_slot(unix(at(2026, 12, 28, 0, 0), "Europe/Berlin")),
+            0
+        );
+        assert_eq!(
+            c.week_slot(unix(at(2026, 12, 29, 12, 40), "Europe/Berlin")),
+            73
+        );
+        assert_eq!(
+            c.week_slot(unix(at(2027, 1, 3, 23, 59), "Europe/Berlin")),
+            335
+        );
     }
 
     #[test]

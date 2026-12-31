@@ -258,6 +258,9 @@ The import makes a point wherever a way ends, so about four in ten are no juncti
 | `slope_max` | 3.0 | – | Upper clamp. |
 | `water_climb_m` | 0.0 | 5.0 | Water climbing `h` m keeps `exp(−h / water_climb_m)` of its transmission (0 = off). |
 | `fire_drop_m` | 0.0 | 5.0 | Fire going down `h` m keeps `exp(−h / fire_drop_m)` (0 = off). |
+| `relief_pct` | 0.0 (off) | – | Relief per region: where the median grade of the streets (%) is below this, slopes count more (factor = this / median). 1.6 is Konstanz. Hilly regions stay as they are. |
+| `relief_max` | 2.0 | – | At most this many times. |
+| `relief_reach` | 0.33 | – | Share of the extra factor added to `reach_scale`, since stronger slopes cost reach (factor 2: a third more). |
 
 #### `[score]` (points, `scoring.rs`)
 
@@ -423,6 +426,15 @@ A permanent source shares the aether with every lasting source (natural, built, 
 | `enabled` | false | true | Switch. |
 | `radius_m` | 150 | – | How far sources share (m). |
 | `floor` | 0.3 | – | Least share. |
+
+### `[hours]`
+
+Opening hours at natural sources (`hours.rs`): while all known places behind one are closed, it is weaker. From `geo.node_hours` (filled by an import, format in migration V50); a junction without a row, or a database without the table, counts as open. The junction card says when it opens.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | On. |
+| `closed` | 0.5 | Strength while closed, as a share of the usual. |
 
 #### `[weather]` (`weather.rs`)
 

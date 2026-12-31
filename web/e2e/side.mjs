@@ -41,6 +41,7 @@ let claimed = false;
 for (const n of nodes.filter((_, i) => i % 37 === 5).slice(0, 25)) {
   const [lon, lat] = n.geometry.coordinates;
   const p = await player();
+  await new Promise((r) => setTimeout(r, 300)); // the server adds the player a tick after the welcome
   p.send({ t: "pos", lat, lon, acc: 5 });
   await new Promise((r) => setTimeout(r, 400));
   if ((await p.ask({ t: "claim", node: n.id }, "claim")).ok) {
@@ -63,7 +64,7 @@ for (const lang of (process.env.E2E_LANGS ?? "de").split(",")) {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, geolocation: { latitude: lat, longitude: lon }, permissions: ["geolocation"] });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => check(false, `page error: ${e.message}`));
-  await page.addInitScript(() => localStorage.setItem("elements.intro", "1"));
+  await page.addInitScript(() => { localStorage.setItem("elements.intro", "1"); localStorage.setItem("elements.news.seen", "9999"); });
   await page.goto(`${BASE}/?play&lang=${lang}&region=${REGION}#i=${a.w.invite}`);
   await page.waitForSelector("#story .side-pick", { timeout: 20_000 });
   const pressed = () => page.getAttribute(`#story .side-pick-row .${mine}`, "aria-pressed");
@@ -77,6 +78,21 @@ for (const lang of (process.env.E2E_LANGS ?? "de").split(",")) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/side-${lang}-2.png` });
   check(!(await page.$eval("#side-switch", (e) => e.hidden)), `${lang}: the settings offer the switch`);
   await ctx.close();
+}
+// A real first visit, no invite: the welcome card.
+{
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, geolocation: { latitude: lat, longitude: lon }, permissions: ["geolocation"] });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => check(false, `page error: ${e.message}`));
+  await page.goto(`${BASE}/?play&lang=de&region=${REGION}`);
+  await page.waitForSelector(".side-pick:visible", { timeout: 20_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/side-first.png` });
+  const side = () => page.evaluate(() => document.body.dataset.side);
+  const to = other(await side());
+  await page.click(`.side-pick:visible .${to}`, { timeout: 5000 });
+  await page.waitForFunction((f) => document.body.dataset.side === f, to, { timeout: 5000 });
+  check(true, "first visit: a tap on the welcome card switches");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/side-first-2.png` });
 }
 await browser.close();
 process.exit(ok ? 0 : 1);

@@ -84,6 +84,7 @@ pub struct Game<'w, 's> {
     keep_info: Query<'w, 's, (Entity, &'static mut crate::keep::KeepInfo)>,
     naturals: Query<'w, 's, &'static GeoNode, With<crate::sim::NaturalSource>>,
     parked: ResMut<'w, Parked>,
+    hours: Option<Res<'w, crate::weather::OpenHours>>,
     cheers: ResMut<'w, crate::cheer::Cheers>,
     /// `Rules::rise`: when a junction may rise again (node id -> unix s).
     rise_places: Local<'s, HashMap<i64, f64>>,

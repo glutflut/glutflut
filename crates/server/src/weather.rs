@@ -15,11 +15,16 @@ use crate::sim::{ElementSim, ElementSource, GameRules, NaturalSource, Spring};
 #[derive(Resource)]
 pub struct BaseRules(pub Rules);
 
+/// Opening hours by junction (`geo.node_hours`), for `[hours]`.
+#[derive(Resource, Default)]
+pub struct OpenHours(pub std::collections::HashMap<i64, elements_shared::hours::Week>);
+
 /// Weather as a rule (`[weather] enabled`): when the day's weather is known or
 /// changes, today's rules replace `GameRules`, natural sources take their new
 /// strength and the field is built again if frost changed it. With live rain
 /// (`live_rain.rs`) the day loses its rain part and natural fire sources
-/// weaken where it rains now.
+/// weaken where it rains now. Opening hours (`[hours]`) go into the same
+/// strength, checked every half hour.
 #[allow(clippy::type_complexity)]
 pub fn apply(
     campaign: Res<crate::campaign::Campaign>,
@@ -35,16 +40,29 @@ pub fn apply(
             Option<&mut ElementSource>,
             Has<Spring>,
             Option<&crate::sim::ElemIdx>,
+            &elements_shared::geo::GeoNode,
         ),
         Without<crate::carry::Building>,
     >,
     clock: Option<Res<crate::clock::Clock>>,
-    mut seen: Local<Option<(Option<WeatherDay>, u32, bool, u32, bool, u32, bool)>>,
+    open: Option<Res<OpenHours>>,
+    mut seen: Local<Option<(Option<WeatherDay>, u32, bool, u32, bool, u32, bool, u32)>>,
 ) {
     // Tide alone (`tide.rs`) and fool's days also need this.
     let fool = !base.0.fool.days.is_empty()
-        && clock.is_some_and(|c| base.0.fool.on(&c.date(crate::analytics::now_s())));
-    if !base.0.weather.enabled && !base.0.tide.enabled() && base.0.fool.days.is_empty() {
+        && clock
+            .as_ref()
+            .is_some_and(|c| base.0.fool.on(&c.date(crate::analytics::now_s())));
+    let hours = open.filter(|o| base.0.hours.enabled && !o.0.is_empty());
+    let slot = match (&hours, &clock) {
+        (Some(_), Some(c)) => c.week_slot(crate::analytics::now_s()),
+        _ => 0,
+    };
+    if !base.0.weather.enabled
+        && !base.0.tide.enabled()
+        && base.0.fool.days.is_empty()
+        && hours.is_none()
+    {
         return;
     }
     let live_on = live.as_ref().is_some_and(|l| l.on);
@@ -57,6 +75,7 @@ pub fn apply(
         sun_on,
         tide.as_ref().map_or(0, |t| t.version),
         fool,
+        slot,
     );
     if *seen == Some(now) {
         return;
@@ -73,7 +92,7 @@ pub fn apply(
         None => base.0.clone(),
     };
     new.field.upside_down = fool;
-    for (mut n, src, spring, idx) in &mut naturals {
+    for (mut n, src, spring, idx, geo) in &mut naturals {
         let at = |l: Option<&crate::live_rain::LiveField>| match (l, idx) {
             (Some(l), Some(i)) => l.at(i.0),
             _ => 0.0,
@@ -89,7 +108,11 @@ pub fn apply(
         n.0.strength = new.natural_strength_at(n.0.faction, spring)
             * w.live_natural(n.0.faction, k)
             * w.sun_natural(n.0.faction, s)
-            * base.0.tide.natural(n.0.faction, t);
+            * base.0.tide.natural(n.0.faction, t)
+            * base
+                .0
+                .hours
+                .factor(hours.as_ref().and_then(|h| h.0.get(&geo.id)), slot);
         // Not claimed right now: the natural source itself.
         if let Some(mut s) = src.filter(|s| s.life.is_none()) {
             s.strength = n.0.strength;
