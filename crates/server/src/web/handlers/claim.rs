@@ -170,6 +170,7 @@ pub(super) fn power_of(
         Some(s) => actions::Power {
             mult: rules.progression.strength_factor(scores.xp(s).1),
             newcomer: scores.newcomer(s),
+            plain: false,
             reach_m: reach_of(abilities, rules, e),
         },
         None => actions::Power::plain(rules),

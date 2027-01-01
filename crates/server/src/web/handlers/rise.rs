@@ -1,7 +1,8 @@
 //! A source rises where a player waits (`Rules::rise`, lab round 28): a
 //! minute within `radius_m` of a sink (water) or a peak (fire) raises a source
 //! of the player's element there. It is a claim the server makes: `strength`,
-//! `life_s`, an anchor on own ground, no cooldown used. Once per player per
+//! `life_s`, no cooldown used; on own ground the spot is an anchor, the
+//! junctions around it aren't. Once per player per
 //! `player_gap_s`, once per junction per `place_gap_s`.
 
 use bevy::prelude::*;
@@ -37,6 +38,7 @@ pub(super) fn on_fix(game: &mut Game, c: &Ctx, conn: u64, e: Entity) {
     let power = actions::Power {
         mult: r.strength / rules.claim_strength.max(0.01),
         newcomer: false,
+        plain: false,
         reach_m: r.radius_m + 5.0,
     };
     // The nearest fitting junction in reach: free to rise again, no natural
@@ -119,6 +121,8 @@ pub(super) fn on_fix(game: &mut Game, c: &Ctx, conn: u64, e: Entity) {
                         } else {
                             r.fill_m + 1.0
                         },
+                        // One anchor at the spot; around it ordinary sources.
+                        plain: node != s.0,
                         ..power
                     },
                     f32::INFINITY, // the anchor gap doesn't apply

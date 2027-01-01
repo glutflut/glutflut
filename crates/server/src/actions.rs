@@ -83,6 +83,8 @@ pub fn no_steering(r: &mut Rules) {
 pub struct Power {
     pub mult: f32,
     pub newcomer: bool,
+    /// Never an anchor, on own ground an ordinary source (`web/handlers/rise.rs`).
+    pub plain: bool,
     pub reach_m: f32,
 }
 
@@ -91,6 +93,7 @@ impl Power {
         Self {
             mult: 1.0,
             newcomer: false,
+            plain: false,
             reach_m: rules.claim_radius_m,
         }
     }
@@ -195,7 +198,8 @@ pub fn claim(
         return Err(Reject::OutOfRange);
     }
     let doused = existing.is_some_and(|ex| ex.kind == SourceKind::Spark);
-    let mut anchor = rules.supply.enabled && !doused && state.owner() == Some(faction);
+    let mut anchor =
+        rules.supply.enabled && !power.plain && !doused && state.owner() == Some(faction);
     if anchor && supply_m <= rules.supply.anchor_gap_m {
         let r = &rules.reinforce;
         if !(r.enabled && (front || !r.front_only)) {
@@ -492,6 +496,20 @@ mod tests {
             (s.kind, s.life),
             (SourceKind::Anchor, Some(r.supply.anchor_ttl_s))
         );
+        // a plain one (the junctions around a risen source) is never an anchor
+        let mut w = setup(&r);
+        *w.get_mut::<ElementState>(ent(&w, 3)).unwrap() = ElementState {
+            fire: 0.6,
+            water: 0.0,
+        };
+        let mut t = at_node(3, Faction::Fire);
+        t.power = Some(Power {
+            plain: true,
+            ..Power::plain(&r)
+        });
+        assert!(!go(&mut w, &r, t).0.unwrap().anchor);
+        let s = src(&w, 3).unwrap();
+        assert_eq!((s.kind, s.life), (SourceKind::Claim, Some(r.claim_ttl_s)));
         // without supply rules a claim there is a plain one
         let mut w = setup(&rules());
         *w.get_mut::<ElementState>(ent(&w, 3)).unwrap() = ElementState {

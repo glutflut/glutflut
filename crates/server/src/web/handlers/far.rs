@@ -331,6 +331,7 @@ pub(super) fn ask(game: &mut Game, c: &Ctx, a: Ask) {
     let power = actions::Power {
         mult: a.mult * a.factor.min(rules.keep.link_factor),
         newcomer: a.newcomer,
+        plain: false,
         reach_m: a.reach_m.clamp(
             rules.claim_radius_m,
             rules.claim_radius_m.max(rules.progression.reach_m),
