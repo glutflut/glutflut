@@ -17,6 +17,8 @@ use crate::hinterland::Streets;
 #[serde(default)]
 pub struct Thread {
     pub enabled: bool,
+    /// Nothing before this moment (unix s, 0 = at once).
+    pub from: f64,
     /// Farthest street distance between two sources of a thread (m).
     pub gap_m: f32,
     /// Fewer sources are no thread.
@@ -41,6 +43,7 @@ impl Default for Thread {
     fn default() -> Self {
         Self {
             enabled: false,
+            from: 0.0,
             gap_m: 150.0,
             min_sources: 4,
             age_factor: 0.6,

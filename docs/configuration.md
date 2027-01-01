@@ -548,18 +548,19 @@ A claimed or permanent source whose junction has at least `min_neighbours` neigh
 
 #### `[thread]` (chains along the streets, `thread.rs`)
 
-A side's sources that follow each other along the streets, at most `gap_m` apart with own ground between, make a thread: the longest way through them that is nowhere a detour, so a chain across town counts and a heap in one square doesn't. No source is in two. While it holds, its sources (permanent ones too) age slower, evenly from 1 at 0 m to `age_factor` at `full_m`; a link taken by the other side leaves two shorter ones. Looked at every 10 s. When a side's longest thread beats its longest of the day (region time), the players of its sources share the points for the extra metres (permanent sources belong to nobody the server knows, so none for those). What stands at the first look after a start pays nothing. The map draws them as a twisted cord. On for one region: `geo.regions.rules = 'threads'` and reload it.
+A side's sources that follow each other along the streets, at most `gap_m` apart with own ground between, make a thread: the longest way through them that is nowhere a detour, so a chain across town counts and a heap in one square doesn't. No source is in two. While it holds, its sources (permanent ones too) age slower, evenly from 1 at 0 m to `age_factor` at `full_m`; a link taken by the other side leaves two shorter ones. Looked at every 10 s. When a side's longest thread beats its longest of the day (region time), the players of its sources share the points for the extra metres (permanent sources belong to nobody the server knows, so none for those). What stands at the first look after a start pays nothing. The map draws them as a twisted cord. At once for one region: `geo.regions.rules = 'threads'` and reload it.
 
 | Key | Default | default.toml | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | false | – | Switch. |
+| `enabled` | false | true | Switch. |
+| `from` | 0 | 1800093600 | Nothing before this moment (unix s; 16 Jan 2027, 10:00 UTC). |
 | `gap_m` | 150 | – | Farthest street distance between two sources (m). |
 | `min_sources` | 4 | – | Fewer are no thread. |
 | `age_factor` | 0.6 | – | Ageing factor in a thread of `full_m` or more (1 = normal). |
 | `full_m` | 1000 | – | Length for the full effect (m). |
 | `points` | 200 | – | Points of a day in which a side's longest thread gets as long as its usual one (longer: in proportion), shared by the players of its sources; each new metre pays once (0 = none). |
 | `usual_m` | [1000, 600] | m | Usual longest thread of a day, fire and water, until the region has 3 days of its own (then their mean over 14 days, `game.thread_day`). |
-| `cap_m` | 0 | – | Metres of a thread that count from one player, for ageing and points (0 = all): half the way to the next source on either side of each of theirs. The cord is drawn in full and says what counts. Stretches at permanent sources always count. |
+| `cap_m` | 0 | 300 | Metres of a thread that count from one player, for ageing and points (0 = all): half the way to the next source on either side of each of theirs. The cord is drawn in full and says what counts. Stretches at permanent sources always count. |
 
 #### `[reinforce]` (claims at the front)
 

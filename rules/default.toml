@@ -198,3 +198,11 @@ enabled = false
 # hard gap shrinks to 20 m: crowding weakens instead of refusing.
 [aether]
 enabled = true
+
+# Threads: a side's sources that follow each other along the streets hold
+# longer and earn points, at most 300 m per player (lab round 42).
+[thread]
+enabled = true
+# Sat 16 Jan 2027, 10:00 UTC, with the chapter in Konstanz.
+from = 1800093600
+cap_m = 300

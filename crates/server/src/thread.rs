@@ -136,7 +136,7 @@ pub fn tick(
 ) {
     let r = &rules.0.thread;
     let now = crate::analytics::now_s();
-    if !r.enabled || now < th.next || !sim.settled() {
+    if !r.enabled || now < r.from || now < th.next || !sim.settled() {
         return;
     }
     let Some(streets) = sim.streets() else { return };
@@ -330,6 +330,12 @@ mod tests {
         steps(&mut w, 40);
         let (m, points) = look(&mut w);
         assert_eq!((m, points), (vec![300.0, 300.0], 30));
+        // Not before its start.
+        w.resource_mut::<Threads>().found = Default::default();
+        w.resource_mut::<GameRules>().0.thread.from = f64::MAX;
+        assert!(look(&mut w).0.is_empty());
+        w.resource_mut::<GameRules>().0.thread.from = 0.0;
+        assert_eq!(look(&mut w).0, [300.0, 300.0]);
         // Off: nothing at all.
         w.resource_mut::<GameRules>().0.thread.enabled = false;
         w.resource_mut::<Threads>().found = Default::default();

@@ -983,16 +983,16 @@ mod shipped {
         assert_eq!(format!("{off:?}"), format!("{on:?}"));
     }
 
-    /// The set for a region with threads changes only them.
+    /// The set with threads at once changes only their start.
     #[test]
-    fn threads_only_turns_on_threads() {
+    fn threads_only_start_at_once() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules");
         let off = super::Rules::from_file(root.join("default.toml")).unwrap();
         let mut on = super::Rules::from_file(root.join("threads.toml")).unwrap();
-        assert!(!off.thread.enabled && on.thread.enabled);
+        assert!(off.thread.enabled && off.thread.from > 0.0 && on.thread.from == 0.0);
         on.name = off.name.clone();
         assert_eq!(on.thread.cap_m, 300.0);
-        on.thread = off.thread.clone();
+        on.thread.from = off.thread.from;
         assert_eq!(format!("{on:?}"), format!("{off:?}"));
     }
 }

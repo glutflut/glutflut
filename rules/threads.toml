@@ -1,9 +1,7 @@
-# The default with threads (chains of a side's sources along the streets), for
-# a single region: geo.regions.rules = 'threads', then reload it.
+# The default with threads at once, not only from their start date (to try
+# them): geo.regions.rules = 'threads' for a region, then reload it.
 name = "threads"
 base = "default.toml"
 
 [thread]
-enabled = true
-# Longer than this takes more than one player (lab round 42).
-cap_m = 300
+from = 0
