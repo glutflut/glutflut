@@ -10,6 +10,8 @@
 // this server's `peers` (ELEMENTS_ADMIN_PEERS, server admin.rs): the page asks
 // them itself with the same login (cookie) or token.
 import { authHeaders, getAccess, type Access } from "./opsauth";
+import { initNetwork, loadNetwork, renderNetwork } from "./admin-network";
+import type { Ctx } from "./admin-target";
 import { initBroadcasts, loadBroadcasts, renderBroadcasts } from "./admin-broadcasts";
 import { renderIndoor, type IndoorReply } from "./indoor-render";
 
@@ -731,7 +733,7 @@ $("maint").addEventListener("click", async (e) => {
 // --- notices for many regions (admin-broadcasts.ts) -----------------------
 
 const shardOf = (name: string) => shards.find((s) => s.shard === name);
-initBroadcasts({
+const tabCtx: Ctx = {
   shards: () => shards.map((s) => ({ shard: s.shard, ok: s.state === "ok" })),
   regions: () => regions.map((r) => ({ slug: r.slug, name: r.name, active: r.active, shard: r.shard, tags: tagsOf(r) })),
   get: async (name, path) => {
@@ -749,7 +751,10 @@ initBroadcasts({
   tag,
   when,
   msg,
-});
+};
+initBroadcasts(tabCtx);
+// Campaigns of many regions (admin-network.ts).
+initNetwork(tabCtx);
 
 // --- tabs and start -------------------------------------------------------
 
@@ -802,8 +807,9 @@ async function start() {
   renderFeedback();
   renderPending();
   renderCodes();
-  await Promise.all([loadMaint(), loadUpdates(), loadBroadcasts()]);
+  await Promise.all([loadMaint(), loadUpdates(), loadBroadcasts(), loadNetwork()]);
   renderBroadcasts();
+  renderNetwork();
   renderMaint();
   renderUpdates();
   wishes = null;

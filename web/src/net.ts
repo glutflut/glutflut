@@ -14,6 +14,8 @@ export type { ClientMsg, ServerMsg };
 
 /** Campaign chapter and race (server: campaign.rs). */
 export type ChapterMsg = Extract<ServerMsg, { t: "chapter" }>;
+/** Campaign of many regions, this one's race (server: network.rs). */
+export type NetworkMsg = Extract<ServerMsg, { t: "network" }>;
 
 function loadToken(): string | null {
   return load(KEYS.token);

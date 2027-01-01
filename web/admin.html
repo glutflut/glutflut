@@ -34,6 +34,7 @@
         <button type="button" role="tab" data-tab="codes">QR-Codes</button>
         <button type="button" role="tab" data-tab="updates">Updates <span class="badge" id="badge-upd"></span></button>
         <button type="button" role="tab" data-tab="meldungen">Meldungen <span class="badge" id="badge-bc"></span></button>
+        <button type="button" role="tab" data-tab="kampagnen">Kampagnen <span class="badge" id="nc-badge"></span></button>
         <button type="button" role="tab" data-tab="wartung">Wartung <span class="badge" id="badge-maint"></span></button>
       </nav>
 
@@ -153,6 +154,51 @@
           <p id="bc-error" class="ed-error"></p>
         </form>
         <div class="scroll"><table class="ed-table" id="bc-list"></table></div>
+      </section>
+
+      <section id="tab-kampagnen" class="tab" hidden>
+        <p class="hint">Kampagnen für viele Regionen auf einmal. Sie laufen neben den Kapiteln der Städte: Eine Eroberung zählt für beide, keine beendet die andere, Stufen und Dauerquellen bleiben. Jede Region spielt für sich; ihr Ziel richtet sich nach den letzten zwei Wochen. Je Region läuft höchstens eine gleichzeitig. Die Redaktionen sehen veröffentlichte Kampagnen in ihrer Kapitelliste und können ihre Stadt herausnehmen: am besten zwei Wochen vorher veröffentlichen. Hallen und Regionen mit dem Tag „own-campaigns“ sind nur dabei, wenn du sie einzeln auswählst (Hallen auch über den Tag „indoor“).</p>
+        <div class="bar"><button type="button" id="nc-new">Neue Kampagne</button></div>
+        <form id="nc-form" class="ed-form place-form" hidden>
+          <h3 id="nc-title"></h3>
+          <p id="nc-fixed-note" class="hint" hidden>Läuft schon oder ist vorbei: Nur die Texte lassen sich noch ändern.</p>
+          <fieldset id="nc-fixed" class="plain">
+          <label>Für
+            <select id="nc-scope">
+              <option value="all">alle Regionen</option>
+              <option value="shard">alle Regionen eines Shards</option>
+              <option value="regions">ausgewählte Regionen</option>
+              <option value="tags">Regionen mit Tag</option>
+            </select>
+          </label>
+          <label id="nc-shard-field" hidden>Shard <select id="nc-shard"></select></label>
+          <div id="nc-regions-field" hidden>
+            <div class="bar"><input id="nc-region-q" type="search" placeholder="Suchen (Name, Slug, Shard, Tag)" /><small id="nc-region-sum"></small></div>
+            <div id="nc-region-list" class="bc-pick"></div>
+          </div>
+          <div id="nc-tags-field" hidden><div id="nc-tag-list" class="bc-pick"></div></div>
+          <small id="nc-hits"></small>
+          <div class="ed-row">
+            <label>Beginn (Zeitzone dieses Browsers)<input id="nc-starts" type="datetime-local" required /></label>
+            <label>Ende (höchstens 31 Tage)<input id="nc-ends" type="datetime-local" required /></label>
+          </div>
+          <div class="ed-row">
+            <label>Ziel
+              <select id="nc-goal"><option value="claims">Eroberungen</option><option value="points">Punkte</option></select></label>
+            <label>Mindestens je Seite<input id="nc-target" type="number" min="1" max="1000000" required /></label>
+          </div>
+          <small>Belebte Regionen bekommen mehr: ein Fünftel über dem, was eine Seite dort sonst in der Zeit schafft.</small>
+          </fieldset>
+          <div id="nc-main" class="bc-texts"></div>
+          <details id="nc-more"><summary>Weitere Sprachen (ohne eigenen Text: Englisch)</summary><div id="nc-other" class="bc-texts"></div></details>
+          <div class="ed-row">
+            <button type="button" id="nc-draft">Als Entwurf speichern</button>
+            <button type="submit" id="nc-publish" class="primary">Veröffentlichen</button>
+            <button type="button" id="nc-cancel">Abbrechen</button>
+          </div>
+          <p id="nc-error" class="ed-error"></p>
+        </form>
+        <div class="scroll"><table class="ed-table" id="nc-list"></table></div>
       </section>
 
       <section id="tab-wartung" class="tab" hidden>

@@ -680,6 +680,8 @@ export const it: Dict = {
   "campaign.weather": "Meteo di oggi",
   "campaign.reset": "Nuova campagna: i livelli ripartono; chi era arrivato lontano parte con un piccolo vantaggio. Punti e distintivi restano.",
   "story.ok": "Continua",
+  "network.kicker": "Campagna in molte città",
+  "network.both": "Ogni città gioca per sé. Le tue conquiste contano qui e nel capitolo della tua città.",
   "chapter.intro": "Il capitolo comincia",
   "chapter.end": "Il capitolo è finito",
   "chapter.chronicle": "Alla cronaca",

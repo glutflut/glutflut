@@ -21,11 +21,11 @@ use crate::campaign::Notice;
 /// Broadcasts not over yet per shard.
 const OPEN_MAX: i64 = 10;
 /// Random ids: above any id of `game.notices`, exact in JavaScript.
-const IDS: std::ops::Range<i64> = (1 << 40)..(1 << 53);
+pub(super) const IDS: std::ops::Range<i64> = (1 << 40)..(1 << 53);
 
 #[derive(Clone, Copy, Deserialize, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Scope {
+pub(super) enum Scope {
     All,
     Shard,
     Regions,
@@ -33,7 +33,7 @@ enum Scope {
 }
 
 impl Scope {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Scope::All => "all",
             Scope::Shard => "shard",
@@ -65,16 +65,17 @@ enum Change {
     Put(Put),
 }
 
-/// Checked, with lists only for their own scope; texts and link cleaned.
-fn check(mut p: Put) -> Result<(Put, Value, Option<String>), &'static str> {
-    if !IDS.contains(&p.id) {
-        return Err("id: 2^40 to 2^53");
-    }
-    if p.scope != Scope::Regions {
-        p.regions.clear();
-    } else if p.regions.is_empty() || p.regions.len() > 2000 {
+/// The lists, each only for its own scope, checked.
+pub(super) fn check_target(
+    scope: Scope,
+    regions: &mut Vec<String>,
+    tags: &mut Vec<String>,
+) -> Result<(), &'static str> {
+    if scope != Scope::Regions {
+        regions.clear();
+    } else if regions.is_empty() || regions.len() > 2000 {
         return Err("regions: 1 to 2000");
-    } else if p.regions.iter().any(|r| {
+    } else if regions.iter().any(|r| {
         r.is_empty()
             || r.len() > 80
             || !r
@@ -83,13 +84,22 @@ fn check(mut p: Put) -> Result<(Put, Value, Option<String>), &'static str> {
     }) {
         return Err("regions: slugs");
     }
-    if p.scope != Scope::Tags {
-        p.tags.clear();
-    } else if p.tags.is_empty() || p.tags.len() > 20 {
+    if scope != Scope::Tags {
+        tags.clear();
+    } else if tags.is_empty() || tags.len() > 20 {
         return Err("tags: 1 to 20");
-    } else if !p.tags.iter().all(|t| region_tags::valid(t)) {
+    } else if !tags.iter().all(|t| region_tags::valid(t)) {
         return Err("tag: 1-30 of a-z, 0-9, -");
     }
+    Ok(())
+}
+
+/// Checked, with lists only for their own scope; texts and link cleaned.
+fn check(mut p: Put) -> Result<(Put, Value, Option<String>), &'static str> {
+    if !IDS.contains(&p.id) {
+        return Err("id: 2^40 to 2^53");
+    }
+    check_target(p.scope, &mut p.regions, &mut p.tags)?;
     check_period(p.starts, p.ends)?;
     let names = clean_names(&p.names, "de")?;
     if names.get("en").is_none() {
@@ -101,7 +111,7 @@ fn check(mut p: Put) -> Result<(Put, Value, Option<String>), &'static str> {
 
 /// Languages without a text of their own show the English one (the app alone
 /// would fall back to German).
-fn fill(mut names: Value) -> Value {
+pub(super) fn fill(mut names: Value) -> Value {
     if let (Some(en), Some(m)) = (names.get("en").cloned(), names.as_object_mut()) {
         for l in LANGS {
             m.entry(l).or_insert_with(|| en.clone());
@@ -111,7 +121,7 @@ fn fill(mut names: Value) -> Value {
 }
 
 /// Aimed at a region with these tags (`indoor` asked only when needed)?
-fn tagged(want: &[String], have: &[String], indoor: impl FnOnce() -> bool) -> bool {
+pub(super) fn tagged(want: &[String], have: &[String], indoor: impl FnOnce() -> bool) -> bool {
     want.iter().any(|t| have.contains(t)) || (want.iter().any(|t| t == INDOOR) && indoor())
 }
 

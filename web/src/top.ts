@@ -22,7 +22,12 @@ export function layoutTop() {
   // Hidden or gone with the folded header.
   if (!bar.hidden && bar.getClientRects().length) {
     bar.style.setProperty("--card-top", `${left + 6 - inset}px`);
-    bottom = bar.getBoundingClientRect().bottom;
+    bottom = left = bar.getBoundingClientRect().bottom;
+  }
+  const net = $("network");
+  if (!net.hidden && net.getClientRects().length) {
+    net.style.setProperty("--card-top", `${left + 6 - inset}px`);
+    bottom = net.getBoundingClientRect().bottom;
   }
   $("nav").style.setProperty("--card-top", `${bottom + 10 - inset}px`);
 }
@@ -46,5 +51,6 @@ export function setupTop(label: (key: "top.fold" | "top.unfold") => string) {
   const ro = new ResizeObserver(() => layoutTop());
   ro.observe(hud);
   ro.observe($("chapter"));
+  ro.observe($("network"));
   addEventListener("resize", layoutTop);
 }

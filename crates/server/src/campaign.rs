@@ -42,7 +42,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    fn parse(s: &str) -> Option<Self> {
+    pub(crate) fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "claims" => Self::Claims,
             "fronts" => Self::Fronts,
@@ -165,6 +165,37 @@ impl Chapter {
     }
 }
 
+/// The campaign of many regions (`network.rs`) with this region's race.
+#[derive(Clone)]
+pub struct Net {
+    pub id: i64,
+    pub chapter: Chapter,
+    pub progress: [i64; 2],
+    pub reached: [Option<f64>; 2],
+}
+
+impl Net {
+    pub fn winner(&self, now: f64) -> Option<Faction> {
+        let c = &self.chapter;
+        let t = [c.target, c.target_water];
+        decide(self.progress, self.reached, t, now >= c.ends)
+    }
+}
+
+/// What the worker read; our own count is never older.
+fn take_net(net: &mut Option<Net>, changed: &mut bool, mut new: Option<Net>) {
+    if let (Some(a), Some(b)) = (&net, &mut new) {
+        if a.id == b.id {
+            for i in 0..2 {
+                b.progress[i] = b.progress[i].max(a.progress[i]);
+                b.reached[i] = a.reached[i].or(b.reached[i]);
+            }
+        }
+    }
+    *changed |= net.is_some() || new.is_some();
+    *net = new;
+}
+
 /// An approved phrase of a running campaign (`game.campaign_mottos`).
 #[derive(Clone, Debug)]
 pub struct CityMotto {
@@ -178,6 +209,7 @@ pub struct CityMotto {
 /// What the worker read.
 struct Loaded {
     chapter: Option<Chapter>,
+    net: Option<Net>,
     progress: [i64; 2],
     reached: [Option<f64>; 2],
     /// Finished chapters of this region and their winners.
@@ -228,6 +260,7 @@ struct Snapshot {
 /// To the campaign worker.
 enum Out {
     Save(Save),
+    Net(Box<Net>),
     Snapshot(Box<Snapshot>),
 }
 
@@ -261,6 +294,11 @@ pub struct Campaign {
     /// The city's questions running now.
     pub questions: Vec<Question>,
     pub questions_changed: bool,
+    /// The campaign of many regions, beside the chapter.
+    pub net: Option<Net>,
+    pub net_changed: bool,
+    net_dirty: bool,
+    net_finished: Option<i64>,
     /// The chapter whose end was handled (winner badges).
     finished: Option<String>,
     /// The chapter whose end snapshot was sent.
@@ -294,6 +332,10 @@ impl Campaign {
             notices_changed: false,
             questions: Vec::new(),
             questions_changed: false,
+            net: None,
+            net_changed: false,
+            net_dirty: false,
+            net_finished: None,
             finished: None,
             snapped: None,
             dirty: false,
@@ -357,6 +399,37 @@ impl Campaign {
         self.dirty = true;
         self.changed = true;
         key
+    }
+
+    /// The same for the campaign of many regions; both may count a claim.
+    pub fn net_add(&mut self, faction: Faction, goal: Goal, n: i64, now: f64) -> Option<String> {
+        let net = self.net.as_mut().filter(|x| {
+            let c = &x.chapter;
+            c.goal == goal && n > 0 && c.starts <= now && now < c.ends
+        })?;
+        let i = faction.index();
+        net.progress[i] += n;
+        if net.progress[i] >= net.chapter.target_of(i) && net.reached[i].is_none() {
+            net.reached[i] = Some(now);
+        }
+        (self.net_dirty, self.net_changed) = (true, true);
+        Some(net.chapter.key.clone())
+    }
+
+    /// It just ended (once): its key and winner.
+    pub fn net_end(&mut self, now: f64) -> Option<(String, Option<Faction>)> {
+        let net = self.net.as_ref()?;
+        if now < net.chapter.ends || self.net_finished == Some(net.id) {
+            return None;
+        }
+        let (id, key, w) = (net.id, net.chapter.key.clone(), net.winner(now));
+        self.net_finished = Some(id);
+        if let Some(w) = w {
+            self.past.push((key.clone(), w));
+        }
+        self.net_changed = true;
+        self.save(now, true);
+        Some((key, w))
     }
 
     /// Area held now (ha, players' blocks only): the side's best counts.
@@ -435,6 +508,7 @@ impl Campaign {
                 self.reached = l.reached;
             }
             self.chapter = l.chapter;
+            take_net(&mut self.net, &mut self.net_changed, l.net);
             self.past = l.past;
             self.weather = l.weather.or(self.weather);
             self.boundary = l.boundary.or(self.boundary);
@@ -455,11 +529,18 @@ impl Campaign {
     }
 
     pub fn save(&mut self, now: f64, force: bool) {
-        if !self.dirty || (!force && now < self.save_at) {
+        if !(self.dirty || self.net_dirty) || (!force && now < self.save_at) {
             return;
         }
         self.save_at = now + SAVE_EVERY_S;
-        self.dirty = false;
+        if std::mem::take(&mut self.net_dirty) {
+            if let (Some(tx), Some(n)) = (&self.tx, &self.net) {
+                let _ = tx.send(Out::Net(Box::new(n.clone())));
+            }
+        }
+        if !std::mem::take(&mut self.dirty) {
+            return;
+        }
         if let (Some(tx), Some(ch)) = (&self.tx, &self.chapter) {
             let _ = tx.send(Out::Save(Save {
                 key: ch.key.clone(),
@@ -576,6 +657,13 @@ impl crate::writers::Lane for Worker {
                     if let Some(c) = pg.get(db) {
                         if let Err(e) = save(c, &self.region, &s) {
                             pg.failed(db, "campaign save", &crate::db::detail(&e));
+                        }
+                    }
+                }
+                Ok(Out::Net(n)) => {
+                    if let Some(c) = pg.get(db) {
+                        if let Err(e) = crate::gateway::network::save(c, &self.region, &n) {
+                            pg.failed(db, "network campaign save", &crate::db::detail(&e));
                         }
                     }
                 }
@@ -768,10 +856,12 @@ fn load(c: &mut postgres::Client, region: &str, days: bool) -> Result<Loaded, po
         e.1[i] = r.get(3);
         e.2 = [i64::from(r.get::<_, i32>(4)), i64::from(r.get::<_, i32>(5))];
     }
-    let past = ended
+    let mut past: Vec<(String, Faction)> = ended
         .into_iter()
         .filter_map(|(k, (p, r, t))| Some((k, decide(p, r, t, true)?)))
         .collect();
+    let (net, over) = crate::gateway::network::load(c, region)?;
+    past.extend(over);
     // Weather days don't count; the same boundary as keep.rs.
     let boundary = c
         .query_one(
@@ -860,6 +950,7 @@ fn load(c: &mut postgres::Client, region: &str, days: bool) -> Result<Loaded, po
         .collect();
     Ok(Loaded {
         chapter,
+        net,
         progress,
         reached,
         past,
@@ -982,6 +1073,47 @@ mod tests {
         );
         assert_eq!(c.take_end(210.0), Some(("k".into(), Some(Faction::Water))));
         assert_eq!(c.take_end(220.0), None, "once");
+    }
+
+    /// The campaign of many regions beside the chapter: a claim counts for
+    /// both, each ends by itself.
+    #[test]
+    fn two_slots_count_side_by_side() {
+        let mut c = with_chapter(Goal::Claims, 3);
+        let net = |progress| Net {
+            id: 7,
+            chapter: Chapter {
+                key: "net-7".into(),
+                starts: 150.0,
+                ends: 300.0,
+                target: 2,
+                target_water: 2,
+                ..with_chapter(Goal::Claims, 2).chapter.unwrap()
+            },
+            progress,
+            reached: [None; 2],
+        };
+        take_net(&mut c.net, &mut c.net_changed, Some(net([0, 0])));
+        let f = Faction::Fire;
+        assert_eq!(c.net_add(f, Goal::Claims, 1, 140.0), None, "not started");
+        assert_eq!(c.net_add(f, Goal::Points, 1, 160.0), None, "other goal");
+        for now in [160.0, 170.0] {
+            assert_eq!(c.add(f, Goal::Claims, 1, now).as_deref(), Some("k"));
+            assert_eq!(c.net_add(f, Goal::Claims, 1, now).as_deref(), Some("net-7"));
+        }
+        assert_eq!(c.net.as_ref().unwrap().winner(180.0), Some(f));
+        assert_eq!(c.winner(180.0), None);
+        // A load with older numbers changes nothing; the chapter's end neither.
+        take_net(&mut c.net, &mut c.net_changed, Some(net([1, 1])));
+        assert_eq!(c.take_end(210.0), Some(("k".into(), Some(f))));
+        assert_eq!(c.net.as_ref().unwrap().progress, [2, 1]);
+        assert_eq!(c.net_end(210.0), None);
+        assert_eq!(c.net_end(300.0), Some(("net-7".into(), Some(f))));
+        assert_eq!(c.net_end(301.0), None, "once");
+        // Left out by the editors: gone.
+        c.net_changed = false;
+        take_net(&mut c.net, &mut c.net_changed, None);
+        assert!(c.net.is_none() && c.net_changed);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use elements_shared::prelude::Faction;
 
-use super::{AppState, RegionQ};
+use super::{network, AppState, RegionQ};
 
 /// Chapters of a region's campaigns (published, not weather days), grouped
 /// by campaign, newest campaign first, chapters in order.
@@ -124,6 +124,10 @@ fn load(db: &mut postgres::Client, slug: &str) -> Result<Value, postgres::Error>
             c["letters"] = Value::Array(list);
         }
     }
+    // Campaigns of many regions this one took part in, or will.
+    campaigns.extend(network::chronicle(db, slug, now)?);
+    let first = |c: &Value| c["chapters"][0]["starts"].as_f64().unwrap_or(0.0);
+    campaigns.sort_by(|a, b| first(b).total_cmp(&first(a)));
     Ok(json!({
         "city": city.as_ref().map(|c| c.0.clone()),
         "language": city.as_ref().map(|c| c.1.clone()),

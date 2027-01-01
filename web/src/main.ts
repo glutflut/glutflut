@@ -30,7 +30,8 @@ import { isCounted } from "./consent";
 import { presenceAnswer, takePresenceCode } from "./presence";
 import { setupHall } from "./hall";
 import { indoorReach, introIndoor, scanPending, setupIndoor, takeScanCode } from "./indoor";
-import { freshPlayer, setupCampaign } from "./campaign";
+import { freshPlayer, isFresh, setupCampaign } from "./campaign";
+import { setupNetwork } from "./network";
 import { setupTunnel } from "./tunnel";
 import { setupTop } from "./top";
 import { setupPages } from "./pages";
@@ -332,6 +333,7 @@ async function main() {
   setupTop((k) => t(k));
   setupPages();
   const campaign = setupCampaign(map, finds.notice);
+  const network = setupNetwork(finds.notice, isFresh);
   const weather = setupWeather(finds.notice);
   // The tunnel shows its far end, then always back to the player (as a claim
   // through a link does, `look` below).
@@ -689,6 +691,8 @@ async function main() {
       sound.rumble();
     },
     chapter: (m) => campaign.onChapter(m),
+    network: (m) => network.onNetwork(m),
+    networkgone: () => network.gone(),
     notices: (m) => onNotices(m.items),
     questions: (m) => rate.onQuestions(m.items),
     weather: (m) => weather.onWeather(m),

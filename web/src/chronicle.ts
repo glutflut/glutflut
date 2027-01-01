@@ -23,7 +23,7 @@ type Chapter = {
   winner: "fire" | "water" | null;
 };
 type Letter = { id: number; name: string; text: Record<string, string> | null };
-type Data = { city: string | null; campaigns: { campaign: string; chapters: Chapter[]; letters?: Letter[] }[] };
+type Data = { city: string | null; campaigns: { campaign: string; network?: boolean; chapters: Chapter[]; letters?: Letter[] }[] };
 
 const $ = (id: string) => document.getElementById(id)!;
 const num = (n: number) => n.toLocaleString(lang);
@@ -123,7 +123,7 @@ function render(data: Data) {
     const sec = document.createElement("section");
     sec.className = "chron-campaign";
     const h = document.createElement("h2");
-    h.textContent = campaignName(c.campaign);
+    h.textContent = c.network ? t("network.kicker") : campaignName(c.campaign);
     const done = c.chapters.filter((ch) => ch.state !== "soon");
     const soon = c.chapters.filter((ch) => ch.state === "soon");
     sec.append(h, ...[...done].reverse().map(chapter));

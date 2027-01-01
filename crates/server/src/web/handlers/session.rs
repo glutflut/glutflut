@@ -13,8 +13,8 @@ use crate::motion::{Fix, Motion};
 use crate::score::{Global, ScoreSlot};
 use crate::tiles::TileKey;
 use crate::web::{
-    chapter_msg, q, send, send_finds, source_item, source_list, totals, uncover_near, ServerMsg,
-    WebConn,
+    chapter_msg, network_msg, q, send, send_finds, source_item, source_list, totals, uncover_near,
+    ServerMsg, WebConn,
 };
 use crate::NextPlayerId;
 
@@ -249,6 +249,9 @@ pub(super) fn hello(
         game.scores.catch_up(s, &game.campaign.past);
     }
     if let Some(m) = chapter_msg(&game.campaign, now, rules.progression.enabled) {
+        send(&out, &m);
+    }
+    if let Some(m) = network_msg(&game.campaign, now) {
         send(&out, &m);
     }
     if !game.campaign.notices.is_empty() {

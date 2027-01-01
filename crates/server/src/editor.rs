@@ -23,7 +23,7 @@ const TITLE_MAX: usize = 60;
 const TEXT_MAX: usize = 240;
 /// A story text (intro, an ending): paragraphs allowed.
 pub(super) const STORY_MAX: usize = 1500;
-const DAYS_MAX: f64 = 31.0;
+pub(super) const DAYS_MAX: f64 = 31.0;
 /// Parts of a chapter's story.
 const STORY_PARTS: [&str; 4] = ["intro", "fire", "water", "tie"];
 
@@ -95,7 +95,7 @@ pub(super) fn primary(db: &mut postgres::Client, slug: &str) -> Result<String, p
 }
 
 /// Titles and texts: the city's language required, other known languages optional, nothing else.
-fn clean_names(v: &Value, primary: &str) -> Result<Value, &'static str> {
+pub(super) fn clean_names(v: &Value, primary: &str) -> Result<Value, &'static str> {
     let mut out = serde_json::Map::new();
     for lang in LANGS {
         let Some(e) = v.get(lang) else { continue };
@@ -139,7 +139,7 @@ pub(super) fn clean_text(v: Option<&Value>, max: usize) -> Result<Option<String>
 
 /// The story: per known language the parts given (any may be missing);
 /// `Null` when nothing is.
-fn clean_story(v: &Value) -> Result<Value, &'static str> {
+pub(super) fn clean_story(v: &Value) -> Result<Value, &'static str> {
     let mut out = serde_json::Map::new();
     for lang in LANGS {
         let Some(e) = v.get(lang) else { continue };
@@ -498,6 +498,23 @@ pub(super) async fn delete(
     }
 }
 
+/// What a side does on a day, mean of the last two weeks (claims or points).
+pub(super) fn per_day(
+    db: &mut postgres::Client,
+    region: &str,
+    goal: &str,
+) -> Result<f64, postgres::Error> {
+    let col = if goal == "points" { "points" } else { "claims" };
+    db.query_one(
+        &format!(
+            "SELECT coalesce(sum({col}), 0)::float8 / 14 / 2 FROM game.faction_day \
+             WHERE region = $1 AND day >= current_date - 14 AND day < current_date"
+        ),
+        &[&region],
+    )
+    .map(|r| r.get(0))
+}
+
 #[derive(Deserialize)]
 pub(super) struct SuggestQ {
     region: Option<String>,
@@ -522,28 +539,15 @@ pub(super) async fn suggest(
     if !who(&s, c, &headers).await.may(&slug, Role::Editor) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let col = match q.goal.as_str() {
-        "claims" => "claims",
-        "points" => "points",
-        _ => return Json(json!({ "target": null })).into_response(),
-    };
+    if !["claims", "points"].contains(&q.goal.as_str()) {
+        return Json(json!({ "target": null })).into_response();
+    }
     let hours = ((q.ends - q.starts) / 3600.0).clamp(1.0, DAYS_MAX * 24.0);
     let st = s.clone();
-    let per_day = tokio::task::spawn_blocking(move || {
-        st.with_db(|db| {
-            db.query_one(
-                &format!(
-                    "SELECT coalesce(sum({col}), 0)::float8 / 14 / 2 FROM game.faction_day \
-                     WHERE region = $1 AND day >= current_date - 14 AND day < current_date"
-                ),
-                &[&slug],
-            )
-            .map(|r| r.get::<_, f64>(0))
-        })
-    })
-    .await
-    .ok()
-    .flatten();
+    let per_day = tokio::task::spawn_blocking(move || st.with_db(|db| per_day(db, &slug, &q.goal)))
+        .await
+        .ok()
+        .flatten();
     // A side's daily mean over the chapter's length, a fifth more than it
     // would reach anyway.
     let target = per_day

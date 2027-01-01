@@ -32,6 +32,8 @@ export type ServerMsg = { "t": "presence", ok: boolean, reason?: string, n?: num
   | { "t": "areas", player: Array<number>, mine: Array<number>, }
   | { "t": "encircled", points: number, side: Faction, }
   | { "t": "chapter", starts_in: number, ends_in: number, fire: number, water: number, winner?: Faction, resets?: boolean, key: string, campaign: string, names: Record<string, { title: string; text: string }>, goal: ChapterGoal, target: number, target_water: number, kind?: string, nodes?: number[], at?: Array<[number, number]>, story?: Record<string, { intro?: string; fire?: string; water?: string; tie?: string }>, }
+  | { "t": "network", starts_in: number, ends_in: number, fire: number, water: number, winner?: Faction, key: string, campaign: string, names: Record<string, { title: string; text: string }>, goal: ChapterGoal, target: number, target_water: number, kind?: string, nodes?: number[], at?: Array<[number, number]>, story?: Record<string, { intro?: string; fire?: string; water?: string; tie?: string }>, }
+  | { "t": "networkgone" }
   | { "t": "forgotten" }
   | { "t": "weather" } & WeatherShown
   | { "t": "tide" } & TideShown

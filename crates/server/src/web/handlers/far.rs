@@ -554,6 +554,8 @@ fn take(
                 c.now,
             );
             game.campaign.hold_claim(node, c.now);
+            game.campaign
+                .net_add(a.faction, crate::campaign::Goal::Claims, 1, c.now);
         }
         (Err(actions::Reject::Strong), Some(ex))
             if ex.kind == SourceKind::Keep && rules.keep.hit > 0.0 =>

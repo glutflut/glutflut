@@ -384,6 +384,19 @@ fn chapter_msg(c: &crate::campaign::Campaign, now: f64, levels: bool) -> Option<
     })
 }
 
+/// The campaign of many regions and this region's race.
+fn network_msg(c: &crate::campaign::Campaign, now: f64) -> Option<ServerMsg<'_>> {
+    let n = c.net.as_ref()?;
+    Some(ServerMsg::Network {
+        chapter: &n.chapter,
+        starts_in: (n.chapter.starts - now).max(0.0),
+        ends_in: (n.chapter.ends - now).max(0.0),
+        fire: n.progress[0],
+        water: n.progress[1],
+        winner: n.winner(now).map(Faction::as_str),
+    })
+}
+
 /// Campaign: new chapters from the database, points into the race, the end of
 /// a chapter (winner badges), and the state to every app when it changed.
 pub fn campaign_tick(
@@ -424,9 +437,14 @@ pub fn campaign_tick(
     let earned = std::mem::take(&mut scores.earned);
     for (i, f) in [Faction::Fire, Faction::Water].into_iter().enumerate() {
         campaign.add(f, crate::campaign::Goal::Points, earned[i], now);
+        campaign.net_add(f, crate::campaign::Goal::Points, earned[i], now);
     }
     if let Some((key, Some(w))) = campaign.take_end(now) {
         info!(key, winner = ?w, "chapter ended");
+        scores.grant_winners(&key, w);
+    }
+    if let Some((key, Some(w))) = campaign.net_end(now) {
+        info!(key, winner = ?w, "network campaign ended");
         scores.grant_winners(&key, w);
     }
     // The map of the end is drawn from this, not from what came after; a
@@ -443,12 +461,18 @@ pub fn campaign_tick(
             to_all(&clients, &ServerMsg::Weather(w));
         }
     }
-    if now >= *next || (campaign.changed && now >= *next - 8.0) {
+    let news = campaign.changed || campaign.net_changed;
+    if now >= *next || (news && now >= *next - 8.0) {
         *next = now + 10.0;
         if std::mem::take(&mut campaign.changed) {
             if let Some(m) = chapter_msg(&campaign, now, rules.0.progression.enabled) {
                 to_all(&clients, &m);
             }
+        }
+        // After the chapter, so its card comes first.
+        if std::mem::take(&mut campaign.net_changed) {
+            let m = network_msg(&campaign, now).unwrap_or(ServerMsg::NetworkGone);
+            to_all(&clients, &m);
         }
     }
     if std::mem::take(&mut campaign.questions_changed) {

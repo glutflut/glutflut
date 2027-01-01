@@ -652,6 +652,11 @@ pub fn spawn(bind: SocketAddr, cfg: GatewayConfig, host: Arc<Host>) {
                         "/api/ops/broadcasts",
                         get(broadcasts::list).post(broadcasts::change),
                     )
+                    .route("/api/ops/network", get(network::list).post(network::change))
+                    .route(
+                        "/api/ops/network/region",
+                        get(network::of_region).post(network::take),
+                    )
                     .route("/api/ops/region-tags", post(region_tags::change))
                     .route("/api/ops/updates", get(updates::list).post(updates::change))
                     .route("/api/ops/updates/{id}", get(updates::report))
@@ -3064,6 +3069,8 @@ mod maintenance;
 /// The mood map (public).
 #[path = "mood.rs"]
 mod mood;
+#[path = "network.rs"]
+pub(crate) mod network;
 /// Posts from the game: planned posts, drafts, the card (editor).
 #[path = "opens.rs"]
 mod opens;

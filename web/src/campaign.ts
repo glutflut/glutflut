@@ -4,7 +4,7 @@
 // rings its junctions on the map from the week before until it ends.
 import * as maplibregl from "maplibre-gl";
 import { lang, t, type Key } from "./i18n";
-import type { ChapterMsg } from "./net";
+import type { ChapterMsg, NetworkMsg } from "./net";
 import { layoutTop } from "./top";
 import { $ } from "./page";
 import type { Media } from "./media";
@@ -28,10 +28,15 @@ const WEATHER_ICON: Record<string, string> = {
 };
 
 /** Title and text: a weather day's from the locales, a campaign's from the server. */
-function texts(m: ChapterMsg): { title: string; text: string } {
+export function chapterName(m: ChapterMsg | NetworkMsg): { title: string; text: string } {
   const w = m.kind?.startsWith("weather:") ? m.kind.slice(8) : null;
   if (w) return { title: `${WEATHER_ICON[w] ?? ""} ${t(`wx.${w}.title` as Key)}`.trim(), text: t((w === "grey" && m.goal === "claims" ? "wx.grey.claims" : `wx.${w}.text`) as Key) };
   return m.names[lang] ?? m.names.de ?? m.names.en ?? Object.values(m.names)[0] ?? { title: m.key, text: "" };
+}
+
+/** Titles for the badges (`chapterTitle`). */
+export function keepNames(m: ChapterMsg | NetworkMsg) {
+  saveJson(KEYS.chapters, { ...stored(), [m.key]: m.names });
 }
 
 /** The first chapter of a campaign starts the levels again: say so wherever the chapter is announced. */
@@ -54,6 +59,7 @@ let fresh = false;
 export function freshPlayer() {
   fresh = true;
 }
+export const isFresh = () => fresh;
 
 /** The intro once when the chapter runs; the ending for the outcome once it is over. */
 /** Why a weather day asks more of one side (server: weather.rs `targets`): its
@@ -66,7 +72,7 @@ function whyGoals(m: { kind?: string | null; target: number; target_water: numbe
 }
 
 type Counts = { fire: number; water: number; target: number };
-function tell(key: string, title: string, story: Record<string, StoryParts> | undefined, phase: "intro" | "end", winner: string | null | undefined, extra = "", n?: Counts) {
+export function tell(key: string, title: string, story: Record<string, StoryParts> | undefined, phase: "intro" | "end", winner: string | null | undefined, extra = "", n?: Counts) {
   const s = storyOf(story);
   let text = phase === "intro" ? s.intro : winner === "fire" ? s.fire : winner === "water" ? s.water : s.tie;
   if (text && n && phase === "end") text = fillEnding(text, n);
@@ -90,7 +96,7 @@ function tell(key: string, title: string, story: Record<string, StoryParts> | un
 /** A finished chapter of the chronicle (`/api/chronicle`). */
 type Chron = { key: string; names: ChapterMsg["names"]; story?: Record<string, StoryParts>; ends: number; state: string; winner: string | null; fire: number; water: number; target: number };
 
-function duration(s: number): string {
+export function duration(s: number): string {
   const m = Math.round(s / 60);
   if (m < 60) return t("time.min", { m });
   const h = Math.floor(m / 60);
@@ -131,7 +137,7 @@ export function setupCampaign(
     const m = last;
     const gone = (Date.now() - at) / 1000;
     const startsIn = m.starts_in - gone, endsIn = m.ends_in - gone;
-    const name = texts(m);
+    const name = chapterName(m);
     // Coming up: only in the last week before; over: hidden.
     const shown = endsIn > 0 && startsIn <= 7 * 86400;
     ring(shown ? m : null);
@@ -187,7 +193,7 @@ export function setupCampaign(
     if (!last) return;
     // Folded: a tap unfolds it; unfolded: the chapter's text as a card.
     if ($("chapter").classList.contains("folded")) return fold(null);
-    const name = texts(last);
+    const name = chapterName(last);
     // Read now: one line again.
     fold(last.key);
     notice("badge", t(last.kind ? "campaign.weather" : "campaign.chapter"), name.title, [name.text, whyGoals(last), hint(last)].filter(Boolean).join(" "), last.kind ? undefined : ["challenge", last.key]);
@@ -202,9 +208,7 @@ export function setupCampaign(
 
   return {
     onChapter(m: ChapterMsg) {
-      if (!m.kind) {
-        saveJson(KEYS.chapters, { ...stored(), [m.key]: m.names });
-      }
+      if (!m.kind) keepNames(m);
       const before = last?.key === m.key ? last.winner : undefined;
       last = m;
       at = Date.now();
@@ -212,12 +216,12 @@ export function setupCampaign(
       // A side reached the target: once per chapter and device session.
       if (m.winner && !before && announced !== m.key && m.starts_in <= 0 && !(fresh && m.ends_in <= 0)) {
         announced = m.key;
-        notice(m.winner, t(m.kind ? "campaign.weather" : "campaign.chapter"), t(`campaign.won.${m.winner}` as Key), texts(m).title);
+        notice(m.winner, t(m.kind ? "campaign.weather" : "campaign.chapter"), t(`campaign.won.${m.winner}` as Key), chapterName(m).title);
       }
       // The story: its intro while it runs, its ending once it is over.
       if (!m.kind && m.story) {
-        if (m.starts_in <= 0 && m.ends_in > 0) tell(m.key, texts(m).title, m.story, "intro", null, hint(m));
-        if (m.ends_in <= 0) tell(m.key, texts(m).title, m.story, "end", m.winner ?? null, "", { fire: m.fire, water: m.water, target: m.target });
+        if (m.starts_in <= 0 && m.ends_in > 0) tell(m.key, chapterName(m).title, m.story, "intro", null, hint(m));
+        if (m.ends_in <= 0) tell(m.key, chapterName(m).title, m.story, "end", m.winner ?? null, "", { fire: m.fire, water: m.water, target: m.target });
       }
     },
     /** Who wasn't there at the end: the newest ending of the last two weeks, once. */
@@ -225,15 +229,19 @@ export function setupCampaign(
       try {
         const res = await fetch(withRegion("/api/chronicle"));
         if (!res.ok) return;
-        const data = (await res.json()) as { campaigns: { chapters: Chron[] }[] };
+        const data = (await res.json()) as { campaigns: { network?: boolean; chapters: Chron[] }[] };
         const now = Date.now() / 1000;
-        const over = data.campaigns
-          .flatMap((c) => c.chapters)
-          .filter((c) => c.state === "over" && c.story && now - c.ends < 14 * 86400)
-          .sort((a, b) => b.ends - a.ends)[0];
-        if (!over) return;
-        const name = pickLang(over.names, lang)?.title ?? over.key;
-        tell(over.key, name, over.story, "end", over.winner, "", over);
+        // The city's own first, then the campaign of many regions.
+        for (const many of [false, true]) {
+          const over = data.campaigns
+            .filter((c) => !!c.network === many)
+            .flatMap((c) => c.chapters)
+            .filter((c) => c.state === "over" && c.story && now - c.ends < 14 * 86400)
+            .sort((a, b) => b.ends - a.ends)[0];
+          if (!over) continue;
+          const name = pickLang(over.names, lang)?.title ?? over.key;
+          tell(over.key, name, over.story, "end", over.winner, "", over);
+        }
       } catch {
         // offline: next time
       }

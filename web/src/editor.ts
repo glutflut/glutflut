@@ -6,6 +6,7 @@ import { langSwitch } from "./lang";
 import { listRegions } from "./region";
 import { initPlaces, loadPlaces } from "./editor-places";
 import { initMottos, loadMottos } from "./editor-mottos";
+import { loadNetwork } from "./editor-network";
 import { initNotices, loadNotices } from "./editor-notices";
 import { initPosts, loadPosts } from "./editor-posts";
 import { initQuestions, loadQuestions } from "./editor-questions";
@@ -151,6 +152,7 @@ async function load() {
   }
   chapters = await res.json();
   drawList();
+  await loadNetwork(api, region, primary);
   await loadMottos(region, admin, primary);
   await loadNotices(region, primary);
   await loadPosts(region, primary, chapters);

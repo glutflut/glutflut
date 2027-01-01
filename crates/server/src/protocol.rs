@@ -320,6 +320,20 @@ pub enum ServerMsg<'a> {
         #[ts(as = "Option<bool>", optional)]
         resets: bool,
     },
+    /// The current or next campaign of many regions and this region's race.
+    Network {
+        #[serde(flatten)]
+        chapter: &'a campaign::Chapter,
+        starts_in: f64,
+        ends_in: f64,
+        fire: i64,
+        water: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(as = "Option<Faction>", optional)]
+        winner: Option<&'static str>,
+    },
+    /// No such campaign here any more.
+    NetworkGone,
     Forgotten,
     /// Today's weather as a rule (`[weather] enabled`).
     Weather(weather::Shown),

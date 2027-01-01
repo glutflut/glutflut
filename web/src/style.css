@@ -469,6 +469,7 @@ body.watching #nav-me { display: none; }
 #nav,
 #score,
 #chapter,
+#network,
 #ar .ar-bar,
 #ar .ar-radar,
 .maplibregl-ctrl-top-right {
@@ -1495,6 +1496,33 @@ body.outside #actions { display: none; }
 .news-maint { margin: 0 0 10px; padding: 8px 10px; font-size: 14px; border: 1px solid var(--gold); border-radius: 10px; }
 .news-chron a { color: var(--gold); text-decoration: none; font-weight: 600; }
 #chapter.soon .chapter-race { display: none; }
+
+/* Campaign of many regions (network.ts): one slim line below the chapter. */
+#network {
+  position: absolute;
+  --card-top: 66px;
+  left: 10px;
+  max-width: calc(100% - 82px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  background: var(--bg);
+  border: 1px solid #ffffff2e;
+  border-radius: 10px;
+  color: var(--soft);
+  font: inherit;
+  font-size: 12px;
+  z-index: 3;
+  cursor: pointer;
+}
+#network[hidden], #hud.folded ~ #network, #network.soon .chapter-bars { display: none; }
+#network b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+#network .chapter-bars { flex: 0 0 48px; }
+#network .chapter-bars span { height: 4px; }
+#network-time { white-space: nowrap; }
+#network-fire { background: var(--fire); }
+#network-water { background: var(--water); }
 
 /* Tunnel (tunnel.ts): a far enemy hilltop or sink, claimable for a minute. */
 #tunnel {

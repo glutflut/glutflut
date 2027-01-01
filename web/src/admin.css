@@ -54,3 +54,5 @@ pre.report { white-space: pre-wrap; font-size: 13px; line-height: 1.45; max-heig
 #tag-form button, #tab-meldungen .bar button { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer; }
 .ed-table .tag button { all: unset; cursor: pointer; margin-left: 4px; padding: 0 2px; }
 .ed-table .tag button:focus-visible { outline: 2px solid currentColor; }
+fieldset.plain { display: contents; }
+.ed-form [hidden] { display: none; }

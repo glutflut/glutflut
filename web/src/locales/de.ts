@@ -679,6 +679,8 @@ export const de = {
   "campaign.weather": "Wetter heute",
   "campaign.reset": "Neue Kampagne: Die Stufen beginnen neu; wer weit gekommen war, startet mit einem kleinen Vorsprung. Punkte und Abzeichen bleiben.",
   "story.ok": "Weiter",
+  "network.kicker": "Kampagne in vielen Städten",
+  "network.both": "Jede Stadt spielt für sich. Deine Eroberungen zählen hier und im Kapitel deiner Stadt.",
   "chapter.intro": "Das Kapitel beginnt",
   "chapter.end": "Das Kapitel ist zu Ende",
   "chapter.chronicle": "Zur Chronik",

@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::AppState;
+use super::{network, AppState};
 
 #[derive(Deserialize)]
 pub(super) struct Q {
@@ -31,6 +31,17 @@ pub(super) async fn ics(State(s): State<AppState>, Query(q): Query<Q>) -> Respon
     let (st, region, key) = (s.clone(), slug.clone(), q.key.clone());
     let row = tokio::task::spawn_blocking(move || {
         st.with_db(|db| {
+            // A campaign of many regions (`network.rs`).
+            if let Some(id) = network::id_of(&key) {
+                if !network::ready(db)? {
+                    return Ok(None);
+                }
+                return db.query_opt(
+                    "SELECT extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, names::text \
+                     FROM game.network_campaigns WHERE id = $1 AND status = 'published' AND ends > now()",
+                    &[&id],
+                );
+            }
             db.query_opt(
                 "SELECT extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, names::text \
                  FROM game.chapters WHERE region = $1 AND key = $2 AND kind IS NULL \

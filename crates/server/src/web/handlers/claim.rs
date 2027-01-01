@@ -586,6 +586,12 @@ pub(super) fn claim(game: &mut Game, c: &Ctx, conn: u64, node: i64, via: Option<
                 now,
             );
             let c = game.campaign.hold_claim(node, now);
+            let net = game
+                .campaign
+                .net_add(faction, crate::campaign::Goal::Claims, 1, now);
+            if let Some(key) = net {
+                game.scores.grant(s, &format!("chapter:{key}"));
+            }
             if let Some(key) = a.or(b).or(c) {
                 game.scores.grant(s, &format!("chapter:{key}"));
             }
