@@ -68,13 +68,17 @@
                 <option value="points" data-i18n="goal.points">Punkte</option>
                 <option value="area" data-i18n="goal.area">Gehaltene Fläche (ha)</option>
                 <option value="moods" data-i18n="goal.moods">Stimmungen sammeln („Wie ist es hier?“)</option>
+                <option value="thread" data-i18n="goal.thread">Längster Faden (m)</option>
+                <option value="threadtime" data-i18n="goal.threadtime">Faden halten (Minuten)</option>
                 <!-- Junctions only by SQL (game.chapters.nodes): shown for such a chapter. -->
                 <option value="hold" data-i18n="goal.hold" hidden>Orte halten</option>
               </select></label>
             <label><span data-i18n="ch.f.target">Zielwert je Seite</span> <input id="target" type="number" min="1" max="1000000" required /></label>
+            <label id="thread-m-field" hidden><span data-i18n="ch.f.threadm">Faden ab (m)</span> <input id="thread-m" type="number" min="50" max="20000" value="500" /></label>
             <button type="button" id="suggest" data-i18n="ch.suggest">Vorschlag</button>
           </div>
           <p class="caption" id="suggest-note"></p>
+          <p class="caption" id="thread-note" data-i18n="ch.f.threadm.hint" hidden></p>
           <p class="notice" id="reset-note" hidden data-i18n-html="ch.reset.note"></p>
           <p class="caption" data-i18n="ch.tz.note"></p>
           <div class="ed-row">

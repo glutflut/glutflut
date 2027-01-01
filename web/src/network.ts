@@ -1,7 +1,8 @@
 // The campaign of many regions (server: network.rs): a slim line below the
 // chapter's bar, as both run side by side. A tap opens the card with its text
 // and this city's race; the story as with chapters (campaign.ts).
-import { chapterName, duration, keepNames, tell } from "./campaign";
+import { chapterName, keepNames, tell } from "./campaign";
+import { duration, goalCount, goalText } from "./goal";
 import { lang, t, type Key } from "./i18n";
 import type { Media } from "./media";
 import type { NetworkMsg } from "./net";
@@ -45,10 +46,9 @@ export function setupNetwork(notice: (cls: string, kicker: string, name: string,
     const m = last;
     if (!m) return;
     const name = chapterName(m);
-    const n = (v: number) => v.toLocaleString(lang);
     const soon = left(m).starts > 0;
-    const goal = t("campaign.goal", { target: n(m.target), goal: t(`campaign.goal.${m.goal}` as Key) });
-    const race = soon ? time(m) : `🔥 ${n(m.fire)} : ${n(m.water)} 💧 · ${time(m)}`;
+    const goal = goalText(m, "");
+    const race = soon ? time(m) : `🔥 ${goalCount(m, m.fire)} : ${goalCount(m, m.water)} 💧 · ${time(m)}`;
     showStory({
       cls: "badge",
       kicker: t("network.kicker"),

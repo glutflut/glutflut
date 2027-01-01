@@ -16,8 +16,16 @@ use super::{who, AppState, Client, RegionQ, Role};
 /// Languages a chapter may have; the city's own (`geo.regions.language`) is required.
 pub(super) const LANGS: [&str; 7] = ["de", "en", "fr", "es", "pl", "it", "pt"];
 // "hold" only keeps an existing one: its junctions are set by SQL.
-const GOALS: [&str; 7] = [
-    "claims", "fronts", "finds", "points", "area", "hold", "moods",
+const GOALS: [&str; 9] = [
+    "claims",
+    "fronts",
+    "finds",
+    "points",
+    "area",
+    "hold",
+    "moods",
+    "thread",
+    "threadtime",
 ];
 const TITLE_MAX: usize = 60;
 const TEXT_MAX: usize = 240;
@@ -39,6 +47,9 @@ pub struct ChapterIn {
     pub ends: f64,
     pub goal: String,
     pub target: i32,
+    /// Threadtime: a thread of at least this (m).
+    #[serde(default)]
+    pub thread_m: Option<i32>,
     #[serde(default)]
     pub publish: bool,
     /// `{lang: {intro?, fire?, water?, tie?}}`
@@ -55,6 +66,7 @@ pub struct Stored {
     pub ends: f64,
     pub goal: String,
     pub target: i32,
+    pub thread_m: Option<i32>,
     pub published: bool,
     /// The better side's progress (written every few seconds).
     pub best: i64,
@@ -72,6 +84,7 @@ pub struct Clean {
     pub ends: f64,
     pub goal: String,
     pub target: i32,
+    pub thread_m: Option<i32>,
     pub published: bool,
     pub story: Value,
 }
@@ -160,6 +173,28 @@ pub(super) fn clean_story(v: &Value) -> Result<Value, &'static str> {
     })
 }
 
+/// Threadtime needs the thread's length, other goals have none.
+pub(super) fn check_thread(goal: &str, m: Option<i32>) -> Result<Option<i32>, &'static str> {
+    match m.filter(|_| goal == "threadtime") {
+        None if goal == "threadtime" => Err("the thread's length is required"),
+        Some(m) if !(50..=20_000).contains(&m) => Err("the thread's length: 50 to 20,000 m"),
+        m => Ok(m),
+    }
+}
+
+/// A thread goal only where threads are on by `starts` (`set`: the region's rules).
+pub(super) fn threads_on(goal: &str, set: Option<&str>, starts: f64) -> Result<(), &'static str> {
+    if !goal.starts_with("thread") {
+        return Ok(());
+    }
+    let r = crate::actions::load_rules(set).thread;
+    if r.enabled && r.from <= starts {
+        Ok(())
+    } else {
+        Err("threads aren't on here by then")
+    }
+}
+
 /// Check a chapter against the region's others at `now`.
 pub fn check(
     c: &ChapterIn,
@@ -178,6 +213,7 @@ pub fn check(
     if !(1..=1_000_000).contains(&c.target) {
         return Err("target: 1 to 1,000,000");
     }
+    let thread_m = check_thread(&c.goal, c.thread_m)?;
     if c.ends <= c.starts {
         return Err("ends before it starts");
     }
@@ -201,6 +237,7 @@ pub fn check(
             || o.starts != c.starts
             || o.ends != c.ends
             || o.goal != c.goal
+            || o.thread_m != thread_m
             || (o.target != c.target && o.ends <= now)
         {
             return Err("started: only titles, texts and the target can change");
@@ -247,6 +284,7 @@ pub fn check(
         ends: c.ends,
         goal: c.goal.clone(),
         target: c.target,
+        thread_m,
         published,
         story,
     })
@@ -266,7 +304,8 @@ fn stored(c: &mut postgres::Client, region: &str) -> Result<Vec<Stored>, postgre
         "SELECT key, campaign, extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, \
          goal, target, status = 'published', \
          coalesce((SELECT max(value) FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key), 0), \
-         EXISTS (SELECT 1 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.reached_at IS NOT NULL) \
+         EXISTS (SELECT 1 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.reached_at IS NOT NULL), \
+         CASE goal WHEN 'threadtime' THEN (to_jsonb(ch)->>'thread_m')::int END \
          FROM game.chapters ch WHERE region = $1 AND kind IS NULL",
         &[&region],
     )?
@@ -281,6 +320,7 @@ fn stored(c: &mut postgres::Client, region: &str) -> Result<Vec<Stored>, postgre
         published: r.get(6),
         best: r.get(7),
         reached: r.get(8),
+        thread_m: r.get(9),
     })
     .collect())
 }
@@ -335,7 +375,7 @@ pub(super) async fn list(
                  extract(epoch FROM ch.ends)::float8, ch.goal, ch.target, ch.status, ch.created_by, \
                  coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'fire'), 0), \
                  coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), 0), \
-                 ch.story::text \
+                 ch.story::text, (to_jsonb(ch)->>'thread_m')::int \
                  FROM game.chapters ch WHERE ch.region = $1 AND ch.kind IS NULL ORDER BY ch.starts DESC",
                 &[&slug],
             )
@@ -358,6 +398,7 @@ pub(super) async fn list(
                 "ends": r.get::<_, f64>(4),
                 "goal": r.get::<_, String>(5),
                 "target": r.get::<_, i32>(6),
+                "thread_m": r.get::<_, Option<i32>>(12),
                 "status": r.get::<_, String>(7),
                 "by": r.get::<_, Option<String>>(8),
                 "progress": [r.get::<_, i64>(9), r.get::<_, i64>(10)],
@@ -397,27 +438,46 @@ pub(super) async fn save(
                 Ok(v) => v,
                 Err(e) => return Ok(Err(e)),
             };
+            let set: Option<String> = db
+                .query_opt("SELECT rules FROM geo.regions WHERE slug = $1", &[&slug])?
+                .and_then(|r| r.get(0));
+            if let Err(e) = threads_on(&clean.goal, set.as_deref(), clean.starts) {
+                return Ok(Err(e));
+            }
             let mut t = db.transaction()?;
             let story: Option<String> = (!clean.story.is_null()).then(|| clean.story.to_string());
+            // Without a thread the column stays out: a database before V52 lacks it.
+            let (col, val, set) = match clean.thread_m {
+                Some(_) => (", thread_m", ", $12::int", ", thread_m = EXCLUDED.thread_m"),
+                None => ("", "", ""),
+            };
+            let status = if clean.published { "published" } else { "draft" };
+            let names = clean.names.to_string();
+            let mut args: Vec<&(dyn postgres::types::ToSql + Sync)> = vec![
+                &slug,
+                &clean.key,
+                &clean.campaign,
+                &names,
+                &clean.starts,
+                &clean.ends,
+                &clean.goal,
+                &clean.target,
+                &status,
+                &by,
+                &story,
+            ];
+            if clean.thread_m.is_some() {
+                args.push(&clean.thread_m);
+            }
             t.execute(
-                "INSERT INTO game.chapters (region, key, campaign, names, starts, ends, goal, target, status, created_by, story) \
-                 VALUES ($1, $2, $3, $4::text::jsonb, to_timestamp($5), to_timestamp($6), $7, $8, $9, $10, $11::text::jsonb) \
-                 ON CONFLICT (region, key) DO UPDATE SET campaign = EXCLUDED.campaign, names = EXCLUDED.names, \
-                 starts = EXCLUDED.starts, ends = EXCLUDED.ends, goal = EXCLUDED.goal, target = EXCLUDED.target, \
-                 status = EXCLUDED.status, story = EXCLUDED.story",
-                &[
-                    &slug,
-                    &clean.key,
-                    &clean.campaign,
-                    &clean.names.to_string(),
-                    &clean.starts,
-                    &clean.ends,
-                    &clean.goal,
-                    &clean.target,
-                    &if clean.published { "published" } else { "draft" },
-                    &by,
-                    &story,
-                ],
+                &format!(
+                    "INSERT INTO game.chapters (region, key, campaign, names, starts, ends, goal, target, status, created_by, story{col}) \
+                     VALUES ($1, $2, $3, $4::text::jsonb, to_timestamp($5), to_timestamp($6), $7, $8, $9, $10, $11::text::jsonb{val}) \
+                     ON CONFLICT (region, key) DO UPDATE SET campaign = EXCLUDED.campaign, names = EXCLUDED.names, \
+                     starts = EXCLUDED.starts, ends = EXCLUDED.ends, goal = EXCLUDED.goal, target = EXCLUDED.target, \
+                     status = EXCLUDED.status, story = EXCLUDED.story{set}"
+                ),
+                &args,
             )?;
             if clean.published {
                 t.execute(
@@ -433,7 +493,7 @@ pub(super) async fn save(
                 &clean.key,
                 event,
                 &by,
-                json!({ "goal": clean.goal, "target": clean.target, "starts": clean.starts, "ends": clean.ends }),
+                json!({ "goal": clean.goal, "target": clean.target, "thread_m": clean.thread_m, "starts": clean.starts, "ends": clean.ends }),
             )?;
             t.commit()?;
             Ok(Ok(clean.key))
@@ -498,6 +558,19 @@ pub(super) async fn delete(
     }
 }
 
+/// A side's longest thread of a day (m), mean of the last two weeks.
+pub(super) fn usual_thread(
+    db: &mut postgres::Client,
+    region: &str,
+) -> Result<f64, postgres::Error> {
+    db.query_one(
+        "SELECT coalesce(avg((fire_m + water_m) / 2), 0)::float8 FROM game.thread_day \
+         WHERE region = $1 AND day >= current_date - date '1970-01-01' - 14",
+        &[&region],
+    )
+    .map(|r| r.get(0))
+}
+
 /// What a side does on a day, mean of the last two weeks (claims or points).
 pub(super) fn per_day(
     db: &mut postgres::Client,
@@ -539,6 +612,13 @@ pub(super) async fn suggest(
     if !who(&s, c, &headers).await.may(&slug, Role::Editor) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if q.goal == "thread" {
+        let st = s.clone();
+        let m = tokio::task::spawn_blocking(move || st.with_db(|db| usual_thread(db, &slug)));
+        let m = m.await.ok().flatten().filter(|&m| m > 0.0);
+        let target = m.map(|m| (m * 1.2).ceil() as i64);
+        return Json(json!({ "target": target })).into_response();
+    }
     if !["claims", "points"].contains(&q.goal.as_str()) {
         return Json(json!({ "target": null })).into_response();
     }
@@ -569,6 +649,7 @@ mod tests {
             ends,
             goal: "claims".into(),
             target: 300,
+            thread_m: None,
             publish: true,
             story: json!({ "de": { "intro": " Es beginnt.\r\n\r\nZweiter Absatz. ", "fire": "" }, "xx": { "intro": "no" } }),
         }
@@ -582,6 +663,7 @@ mod tests {
             ends,
             goal: "claims".into(),
             target: 300,
+            thread_m: None,
             published,
             best: 0,
             reached: false,

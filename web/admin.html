@@ -184,10 +184,11 @@
           </div>
           <div class="ed-row">
             <label>Ziel
-              <select id="nc-goal"><option value="claims">Eroberungen</option><option value="points">Punkte</option></select></label>
+              <select id="nc-goal"><option value="claims">Eroberungen</option><option value="points">Punkte</option><option value="thread">Längster Faden (m)</option><option value="threadtime">Faden halten (Minuten)</option></select></label>
             <label>Mindestens je Seite<input id="nc-target" type="number" min="1" max="1000000" required /></label>
+            <label id="nc-thread-field" hidden>Faden ab (m)<input id="nc-thread-m" type="number" min="50" max="20000" /></label>
           </div>
-          <small>Belebte Regionen bekommen mehr: ein Fünftel über dem, was eine Seite dort sonst in der Zeit schafft.</small>
+          <small id="nc-goal-note"></small>
           </fieldset>
           <div id="nc-main" class="bc-texts"></div>
           <details id="nc-more"><summary>Weitere Sprachen (ohne eigenen Text: Englisch)</summary><div id="nc-other" class="bc-texts"></div></details>

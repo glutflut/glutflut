@@ -8,7 +8,7 @@ type Names = Record<string, { title: string; text: string }>;
 type Part = "intro" | "fire" | "water" | "tie";
 type Story = Record<string, Partial<Record<Part, string>>>;
 type Item = Aim & {
-  id: number; names: Names; story: Story | null; goal: "claims" | "points"; target: number; starts: number; ends: number;
+  id: number; names: Names; story: Story | null; goal: keyof typeof GOAL; target: number; thread_m: number | null; starts: number; ends: number;
   status: "draft" | "published"; by: string; played: number; fire: number; water: number; out: string[];
 };
 type Merged = Item & { on: string[] };
@@ -16,11 +16,11 @@ type Merged = Item & { on: string[] };
 const PATH = "/api/ops/network";
 /** Regions with this tag stay out unless listed (server: OWN). */
 const OWN = "own-campaigns";
-const LEAST = { claims: 50, points: 500 };
+const LEAST = { claims: 50, points: 500, thread: 300, threadtime: 120 };
 const REQUIRED = ["de", "en"];
 const OTHER = Object.keys(NAMES).filter((l) => !REQUIRED.includes(l));
 const PARTS: [Part, string][] = [["intro", "Einleitung"], ["fire", "Ende, wenn Feuer gewinnt"], ["water", "Ende, wenn Wasser gewinnt"], ["tie", "Ende bei Gleichstand"]];
-const GOAL = { claims: "Eroberungen", points: "Punkte" };
+const GOAL = { claims: "Eroberungen", points: "Punkte", thread: "längster Faden (m)", threadtime: "Faden halten (Minuten)" };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`nc-${id}`) as T;
 const val = (id: string) => $<HTMLInputElement>(id).value.trim();
 const num = (n: number) => n.toLocaleString("de");
@@ -68,7 +68,7 @@ export function renderNetwork() {
           const race = x.starts <= now && x.status === "published" ? `<div class="slug">${num(x.played)} Region${x.played === 1 ? "" : "en"} dabei, Feuer ${num(x.fire)} : Wasser ${num(x.water)}</div>` : "";
           const names = new Map(ctx.regions().map((r) => [r.slug, r.name]));
           const out = x.out.length ? `<div class="slug">ohne ${ctx.esc(x.out.map((r) => names.get(r) ?? r).join(", "))}</div>` : "";
-          return `<tr${over ? ' class="done"' : ""}><td class="text"><b>${ctx.esc(n?.title ?? "")}</b><div class="slug">${ctx.esc(n?.text ?? "")}</div></td><td>${target.label(x, x.on)}${out}</td><td>${ctx.when(x.starts)}<div class="slug">bis ${ctx.when(x.ends)}</div></td><td>${GOAL[x.goal]}<div class="slug">mindestens ${num(x.target)}</div></td><td>${state}${race}${warn}</td><td>${ctx.esc(x.by)}</td><td><button data-nc-edit="${x.id}">Bearbeiten</button> <button data-nc-del="${x.id}">Löschen</button></td></tr>`;
+          return `<tr${over ? ' class="done"' : ""}><td class="text"><b>${ctx.esc(n?.title ?? "")}</b><div class="slug">${ctx.esc(n?.text ?? "")}</div></td><td>${target.label(x, x.on)}${out}</td><td>${ctx.when(x.starts)}<div class="slug">bis ${ctx.when(x.ends)}</div></td><td>${GOAL[x.goal]}<div class="slug">${x.goal === "threadtime" ? `${num(x.target)} ab ${num(x.thread_m ?? 0)} m` : `mindestens ${num(x.target)}`}</div></td><td>${state}${race}${warn}</td><td>${ctx.esc(x.by)}</td><td><button data-nc-edit="${x.id}">Bearbeiten</button> <button data-nc-del="${x.id}">Löschen</button></td></tr>`;
         })
         .join("")
     : `<tr><td class="empty">Keine Kampagnen für mehrere Regionen.</td></tr>`;
@@ -93,6 +93,8 @@ function open(x: Merged | null) {
   const goal = $<HTMLSelectElement>("goal");
   goal.value = x?.goal ?? "claims";
   $<HTMLInputElement>("target").value = String(x?.target ?? LEAST.claims);
+  $<HTMLInputElement>("thread-m").value = String(x?.thread_m ?? 300);
+  drawGoal();
   // Two weeks ahead, so the cities' editors see it in time.
   const day = new Date();
   day.setDate(day.getDate() + 14);
@@ -109,6 +111,16 @@ function open(x: Merged | null) {
   $("error").textContent = "";
   $("form").hidden = false;
   $("de-title").focus();
+}
+
+/** Threadtime also asks for the length. */
+function drawGoal() {
+  const g = $<HTMLSelectElement>("goal").value;
+  $("thread-field").hidden = g !== "threadtime";
+  $("goal-note").textContent = {
+    thread: "Meter, die zählen: von jeder Person höchstens 300, mehr geht nur gemeinsam. Städte mit längeren Fäden bekommen mehr.",
+    threadtime: "Minuten insgesamt, in denen der längste Faden der Seite mindestens so lang ist. Überall gleich; ab 300 m braucht es mehrere Personen.",
+  }[g] ?? "Belebte Regionen bekommen mehr: ein Fünftel über dem, was eine Seite dort sonst in der Zeit schafft.";
 }
 
 async function save(publish: boolean) {
@@ -139,7 +151,7 @@ async function save(publish: boolean) {
   const what = publish ? "veröffentlichen" : "als Entwurf speichern";
   if (!confirm(`„${names.de.title}“ für ${n} aktive Region${n === 1 ? "" : "en"} (${to.join(", ")}) ${what}?`)) return;
   const id = editing?.id ?? newId;
-  const body = { id, ...t, names, story: Object.keys(story).length ? story : null, goal: $<HTMLSelectElement>("goal").value, target: Number(val("target")), starts, ends, publish };
+  const body = { id, ...t, names, story: Object.keys(story).length ? story : null, goal: $<HTMLSelectElement>("goal").value, target: Number(val("target")), thread_m: $<HTMLSelectElement>("goal").value === "threadtime" ? Number(val("thread-m")) : null, starts, ends, publish };
   const buttons = [$<HTMLButtonElement>("draft"), $<HTMLButtonElement>("publish")];
   for (const b of buttons) b.disabled = true;
   // Shards it no longer concerns lose it.
@@ -187,6 +199,7 @@ export function initNetwork(c: Ctx) {
   $("goal").onchange = () => {
     const g = $<HTMLSelectElement>("goal").value as keyof typeof LEAST;
     if (Object.values(LEAST).map(String).includes(val("target"))) $<HTMLInputElement>("target").value = String(LEAST[g]);
+    drawGoal();
   };
   $("list").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");

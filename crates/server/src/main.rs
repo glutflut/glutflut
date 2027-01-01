@@ -687,7 +687,8 @@ pub fn build(p: Prepared) -> App {
                 web::nodes_tick.run_if(resource_exists::<sim::ElementSim>),
                 analytics::flush_system,
                 score::tick.run_if(resource_exists::<sim::ElementSim>),
-                (siege::tick, thread::tick).run_if(resource_exists::<sim::ElementSim>),
+                (siege::tick, (thread::tick, thread::goals).chain())
+                    .run_if(resource_exists::<sim::ElementSim>),
                 web::challenge_tick.run_if(resource_exists::<challenge::Challenges>),
                 web::campaign_tick,
                 web::tide_tick,

@@ -16,7 +16,10 @@ use serde_json::{json, Value};
 use elements_shared::prelude::Faction;
 
 use super::broadcasts::{check_target, fill, tagged, Scope, IDS};
-use super::editor::{audit_entity, bad, clean_names, clean_story, per_day, DAYS_MAX};
+use super::editor::{
+    audit_entity, bad, check_thread, clean_names, clean_story, per_day, threads_on, usual_thread,
+    DAYS_MAX,
+};
 use super::maintenance::admin;
 use super::{who, AppState, Client, RegionQ, Role};
 use crate::campaign::{decide, Chapter, Goal, Net};
@@ -25,7 +28,7 @@ use crate::campaign::{decide, Chapter, Goal, Net};
 const OWN: &str = "own-campaigns";
 /// Keys of chapters, badges and calendar entries: `net-<id>`.
 const KEY: &str = "net-";
-const GOALS: [&str; 2] = ["claims", "points"];
+const GOALS: [&str; 4] = ["claims", "points", "thread", "threadtime"];
 
 pub(crate) fn key(id: i64) -> String {
     format!("{KEY}{id}")
@@ -96,7 +99,13 @@ fn target(
     least: i32,
     days: f64,
 ) -> Result<i32, postgres::Error> {
-    let usual = (per_day(c, region, goal)? * days * 1.2).ceil();
+    let usual = match goal {
+        "thread" => usual_thread(c, region)?,
+        // Minutes: the same everywhere.
+        "threadtime" => 0.0,
+        _ => per_day(c, region, goal)? * days,
+    };
+    let usual = (usual * 1.2).ceil();
     Ok(least.max(usual.min(1e6) as i32))
 }
 
@@ -128,7 +137,8 @@ pub(crate) fn load(
         .collect();
     let rows = c.query(
         "SELECT id, scope, regions, tags, names::text, story::text, goal, target, \
-           extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, starts <= now() \
+           extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, starts <= now(), \
+           (to_jsonb(n)->>'thread_m')::int \
          FROM game.network_campaigns n WHERE status = 'published' AND mode = 'each' AND ends > now() \
            AND NOT EXISTS (SELECT 1 FROM game.network_out o WHERE o.id = n.id AND o.region = $1) \
          ORDER BY starts, id",
@@ -196,6 +206,7 @@ pub(crate) fn load(
         goal: kind,
         target: i64::from(goal_at),
         target_water: i64::from(goal_at),
+        thread_m: r.get(11),
         kind: None,
         nodes: Vec::new(),
         at: Vec::new(),
@@ -249,7 +260,8 @@ pub(super) fn chronicle(
     let rows = c.query(
         "SELECT n.id, n.names::text, n.story::text, n.goal, p.target, p.fire, p.water, \
            extract(epoch FROM n.starts)::float8, extract(epoch FROM n.ends)::float8, \
-           extract(epoch FROM p.fire_at)::float8, extract(epoch FROM p.water_at)::float8 \
+           extract(epoch FROM p.fire_at)::float8, extract(epoch FROM p.water_at)::float8, \
+           (to_jsonb(n)->>'thread_m')::int \
          FROM game.network_campaigns n JOIN game.network_progress p USING (id) \
          WHERE p.region = $1 AND n.status = 'published' \
            AND NOT EXISTS (SELECT 1 FROM game.network_out o WHERE o.id = n.id AND o.region = $1) \
@@ -279,7 +291,7 @@ pub(super) fn chronicle(
                 "starts": starts, "ends": ends, "target": t, "target_water": t,
                 "fire": progress[0], "water": progress[1],
                 "state": if now >= ends { "over" } else { "live" },
-                "winner": winner.map(Faction::as_str),
+                "winner": winner.map(Faction::as_str), "thread_m": r.get::<_, Option<i32>>(11),
             });
             let goal = json!(r.get::<_, &str>(3));
             entry(key(r.get(0)), text(r.get(1)), text(r.get(2)), goal, race)
@@ -289,7 +301,7 @@ pub(super) fn chronicle(
         let c = n.chapter;
         let race = json!({
             "starts": c.starts, "ends": c.ends, "target": c.target, "target_water": c.target,
-            "fire": 0, "water": 0, "state": "soon", "winner": null,
+            "fire": 0, "water": 0, "state": "soon", "winner": null, "thread_m": c.thread_m,
         });
         out.push(entry(c.key, c.names, c.story, json!(c.goal), race));
     }
@@ -311,6 +323,8 @@ struct Put {
     story: Value,
     goal: String,
     target: i32,
+    #[serde(default)]
+    thread_m: Option<i32>,
     starts: f64,
     ends: f64,
     #[serde(default)]
@@ -332,6 +346,7 @@ struct Old {
     tags: Vec<String>,
     goal: String,
     target: i32,
+    thread_m: Option<i32>,
     starts: f64,
     ends: f64,
 }
@@ -351,8 +366,9 @@ fn check(mut p: Put, old: Option<&Old>, now: f64) -> Result<Put, &'static str> {
         return Err("a story needs its English text");
     }
     if !GOALS.contains(&p.goal.as_str()) {
-        return Err("goal: claims or points");
+        return Err("unknown goal");
     }
+    p.thread_m = check_thread(&p.goal, p.thread_m)?;
     if !(1..=1_000_000).contains(&p.target) {
         return Err("target: 1 to 1,000,000");
     }
@@ -370,6 +386,7 @@ fn check(mut p: Put, old: Option<&Old>, now: f64) -> Result<Put, &'static str> {
                 && o.tags == p.tags
                 && o.goal == p.goal
                 && o.target == p.target
+                && o.thread_m == p.thread_m
                 && (o.starts - p.starts).abs() < 1.0
                 && (o.ends - p.ends).abs() < 1.0;
             if !same {
@@ -408,7 +425,8 @@ pub(super) async fn list(
                        (SELECT count(*) FROM game.network_progress p WHERE p.id = n.id AND p.fire + p.water > 0), \
                        (SELECT coalesce(sum(fire), 0)::int8 FROM game.network_progress p WHERE p.id = n.id), \
                        (SELECT coalesce(sum(water), 0)::int8 FROM game.network_progress p WHERE p.id = n.id), \
-                       ARRAY(SELECT region FROM game.network_out o WHERE o.id = n.id ORDER BY 1) \
+                       ARRAY(SELECT region FROM game.network_out o WHERE o.id = n.id ORDER BY 1), \
+                       (to_jsonb(n)->>'thread_m')::int \
                      FROM game.network_campaigns n ORDER BY starts DESC, id DESC LIMIT 100",
                     &[],
                 )?
@@ -435,6 +453,7 @@ pub(super) async fn list(
                         "fire": r.get::<_, i64>(13),
                         "water": r.get::<_, i64>(14),
                         "out": r.get::<_, Vec<String>>(15),
+                        "thread_m": r.get::<_, Option<i32>>(16),
                     })
                 })
                 .collect::<Vec<_>>())
@@ -486,8 +505,9 @@ pub(super) async fn change(
             let old = db
                 .query_opt(
                     "SELECT status = 'published', scope, regions, tags, goal, target, \
-                       extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8 \
-                     FROM game.network_campaigns WHERE id = $1",
+                       extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, \
+                       (to_jsonb(n)->>'thread_m')::int \
+                     FROM game.network_campaigns n WHERE id = $1",
                     &[&p.id],
                 )?
                 .map(|r| Old {
@@ -499,11 +519,15 @@ pub(super) async fn change(
                     target: r.get(5),
                     starts: r.get(6),
                     ends: r.get(7),
+                    thread_m: r.get(8),
                 });
             let p = match check(p, old.as_ref(), crate::analytics::now_s()) {
                 Ok(p) => p,
                 Err(e) => return Ok(Err(e)),
             };
+            if let Err(e) = threads_on(&p.goal, None, p.starts) {
+                return Ok(Err(e));
+            }
             // One at a time per region.
             if p.publish {
                 let others = db.query(
@@ -532,11 +556,11 @@ pub(super) async fn change(
             let mut t = db.transaction()?;
             t.execute(
                 "INSERT INTO game.network_campaigns \
-                   (id, scope, regions, tags, names, story, goal, target, starts, ends, status, created_by) \
-                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7, $8, to_timestamp($9), to_timestamp($10), $11, $12) \
+                   (id, scope, regions, tags, names, story, goal, target, starts, ends, status, created_by, thread_m) \
+                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6::text::jsonb, $7, $8, to_timestamp($9), to_timestamp($10), $11, $12, $13) \
                  ON CONFLICT (id) DO UPDATE SET scope = EXCLUDED.scope, regions = EXCLUDED.regions, \
                    tags = EXCLUDED.tags, names = EXCLUDED.names, story = EXCLUDED.story, goal = EXCLUDED.goal, \
-                   target = EXCLUDED.target, starts = EXCLUDED.starts, ends = EXCLUDED.ends, status = EXCLUDED.status",
+                   target = EXCLUDED.target, starts = EXCLUDED.starts, ends = EXCLUDED.ends, status = EXCLUDED.status, thread_m = EXCLUDED.thread_m",
                 &[
                     &p.id,
                     &p.scope.as_str(),
@@ -550,11 +574,12 @@ pub(super) async fn change(
                     &p.ends,
                     &status,
                     &by,
+                    &p.thread_m,
                 ],
             )?;
             let event = if p.publish { "publish" } else { "draft" };
             let what = json!({ "scope": p.scope, "regions": p.regions, "tags": p.tags, "names": p.names,
-                "goal": p.goal, "target": p.target, "starts": p.starts, "ends": p.ends });
+                "goal": p.goal, "target": p.target, "thread_m": p.thread_m, "starts": p.starts, "ends": p.ends });
             audit_entity(&mut t, &format!("network {}", p.id), event, &by, what)?;
             t.commit()?;
             Ok(Ok(p.id))
@@ -599,7 +624,8 @@ pub(super) async fn of_region(
             let rows = db.query(
                 "SELECT n.id, scope, regions, tags, names::text, goal, coalesce(p.target, n.target), \
                    extract(epoch FROM starts)::float8, extract(epoch FROM ends)::float8, p.id IS NOT NULL, \
-                   EXISTS (SELECT 1 FROM game.network_out o WHERE o.id = n.id AND o.region = $1) \
+                   EXISTS (SELECT 1 FROM game.network_out o WHERE o.id = n.id AND o.region = $1), \
+                   (to_jsonb(n)->>'thread_m')::int \
                  FROM game.network_campaigns n \
                  LEFT JOIN game.network_progress p ON p.id = n.id AND p.region = $1 \
                  WHERE status = 'published' AND ends > now() ORDER BY starts",
@@ -622,6 +648,7 @@ pub(super) async fn of_region(
                     "starts": starts,
                     "ends": ends,
                     "out": r.get::<_, bool>(10),
+                    "thread_m": r.get::<_, Option<i32>>(11),
                 }));
             }
             Ok(out)
@@ -756,6 +783,8 @@ mod tests {
         assert!(!put(json!({}), None).unwrap().publish);
         for bad in [
             json!({ "goal": "hold" }),
+            json!({ "goal": "threadtime" }),
+            json!({ "goal": "threadtime", "thread_m": 10 }),
             json!({ "target": 0 }),
             json!({ "ends": 9_000.0 }),
             json!({ "starts": 1_000.0 }),
@@ -774,6 +803,7 @@ mod tests {
             tags: vec![],
             goal: "claims".into(),
             target: 50,
+            thread_m: None,
             starts: 1_000.0,
             ends: 90_000.0,
         };

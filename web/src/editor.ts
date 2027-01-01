@@ -18,7 +18,7 @@ import type { Lang } from "./lang";
 import { authHeaders, getAccess, regionsWith, roleIn, type Access } from "./opsauth";
 
 const TOKEN_KEY = "elements.ops"; // shared with the dashboard
-const GOALS = ["claims", "fronts", "finds", "points", "area", "hold", "moods"] as const;
+const GOALS = ["claims", "fronts", "finds", "points", "area", "hold", "moods", "thread", "threadtime"] as const;
 const goalName = (g: string) => ((GOALS as readonly string[]).includes(g) ? t(`goal.n.${g as (typeof GOALS)[number]}`) : g);
 const num = (n: number) => n.toLocaleString(document.documentElement.lang || "de");
 
@@ -36,6 +36,7 @@ type Chapter = {
   ends: number;
   goal: string;
   target: number;
+  thread_m: number | null;
   status: "draft" | "published";
   by: string | null;
   progress: [number, number];
@@ -204,7 +205,7 @@ function drawList() {
     };
     cell(c.names[primary]?.title ?? c.names.de?.title ?? c.key, c.campaign);
     cell(fmt(c.starts), t("ch.until", { date: fmt(c.ends) }));
-    cell(`${num(c.target)} ${goalName(c.goal)}`);
+    cell(`${num(c.target)} ${goalName(c.goal)}`, c.goal === "threadtime" ? `≥ ${num(c.thread_m ?? 0)} m` : "");
     cell(`${num(c.progress[0])} : ${num(c.progress[1])}`);
     cell(st, c.by ?? "", cls || "pill");
     const td = tr.insertCell();
@@ -346,11 +347,14 @@ function drawLangs() {
 }
 
 function preview() {
+  const goal = input("goal").value;
+  $("thread-m-field").hidden = goal !== "threadtime";
+  $("thread-note").hidden = !goal.startsWith("thread");
   const n = names[primary] ?? { title: "", text: "" };
   $("pv-title").textContent = n.title || t("ch.pv.title");
   $("pv-text").textContent = n.text || t("ch.pv.text");
   const target = Number(input("target").value) || 0;
-  $("pv-goal").textContent = t("ch.pv.goal", { n: num(target), goal: goalName(input("goal").value) });
+  $("pv-goal").textContent = t("ch.pv.goal", { n: num(target), goal: goalName(goal) }) + (goal === "threadtime" ? ` (≥ ${num(Number(input("thread-m").value))} m)` : "");
   // A new campaign, or the first/last chapter of one: its start or end resets.
   const camp = input("campaign").value;
   const same = chapters.filter((c) => c.campaign === camp && c.key !== editing?.key && c.status === "published");
@@ -370,6 +374,7 @@ function open(c: Chapter | null) {
   input("ends").value = toLocal(c?.ends ?? now + 6 * 3600);
   input("goal").value = c?.goal ?? "claims";
   input("target").value = String(c?.target ?? 300);
+  input("thread-m").value = String(c?.thread_m ?? 500);
   $("publish").textContent = t(c?.status === "published" ? "ui.save" : "ch.publish");
   $("save-draft").hidden = c?.status === "published";
   $("form-error").textContent = "";
@@ -389,6 +394,7 @@ async function save(publish: boolean) {
     ends: fromLocal(input("ends").value),
     goal: input("goal").value,
     target: Number(input("target").value),
+    thread_m: input("goal").value === "threadtime" ? Number(input("thread-m").value) : null,
     publish,
     story,
   };
@@ -464,5 +470,5 @@ $("cancel").onclick = async () => {
 $("save-draft").onclick = () => void save(false);
 $("publish").onclick = () => void save(true);
 $("suggest").onclick = () => void suggest();
-for (const id of ["target", "goal", "campaign", "starts", "ends"]) input(id).addEventListener("input", preview);
+for (const id of ["target", "thread-m", "goal", "campaign", "starts", "ends"]) input(id).addEventListener("input", preview);
 void regions();

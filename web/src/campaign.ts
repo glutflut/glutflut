@@ -3,6 +3,7 @@
 // wins. Chapter names are kept per device for badge labels. A "hold" chapter
 // rings its junctions on the map from the week before until it ends.
 import * as maplibregl from "maplibre-gl";
+import { duration, goalCount, goalText } from "./goal";
 import { lang, t, type Key } from "./i18n";
 import type { ChapterMsg, NetworkMsg } from "./net";
 import { layoutTop } from "./top";
@@ -96,13 +97,6 @@ export function tell(key: string, title: string, story: Record<string, StoryPart
 /** A finished chapter of the chronicle (`/api/chronicle`). */
 type Chron = { key: string; names: ChapterMsg["names"]; story?: Record<string, StoryParts>; ends: number; state: string; winner: string | null; fire: number; water: number; target: number };
 
-export function duration(s: number): string {
-  const m = Math.round(s / 60);
-  if (m < 60) return t("time.min", { m });
-  const h = Math.floor(m / 60);
-  return h < 48 ? t("time.hmin", { h, m: m % 60 }) : t("time.days", { d: Math.round(h / 24) });
-}
-
 export function setupCampaign(
   map: maplibregl.Map,
   notice: (cls: string, kicker: string, name: string, line: string, media?: [Media["kind"], string]) => void,
@@ -163,20 +157,14 @@ export function setupCampaign(
     }
     bar.classList.remove("soon");
     $("chapter-time").textContent = m.winner ? t(`campaign.won.${m.winner}` as Key) : t("campaign.ends", { time: duration(endsIn) });
-    const goal = t(`campaign.goal.${m.goal}` as Key);
     const end = new Date(minute(Date.now() + endsIn * 1000)).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
-    const race =
-      m.goal === "hold"
-        ? t("campaign.hold", { n: m.target, time: end })
-        : m.target === m.target_water
-        ? t("campaign.goal", { target: m.target.toLocaleString(lang), goal })
-        : t("campaign.goal.sides", { fire: m.target.toLocaleString(lang), water: m.target_water.toLocaleString(lang), goal });
+    const race = goalText(m, end);
     $("chapter-goal").textContent = [whyGoals(m) ? `${race}. ${whyGoals(m)}` : race, hint(m)].filter(Boolean).join(" ");
     const fill = (id: string, v: number, target: number) => (($(id) as HTMLElement).style.width = `${Math.min(100, (100 * v) / target)}%`);
     fill("chapter-fire", m.fire, m.target);
     fill("chapter-water", m.water, m.target_water);
-    $("chapter-fire-n").textContent = m.fire.toLocaleString(lang);
-    $("chapter-water-n").textContent = m.water.toLocaleString(lang);
+    $("chapter-fire-n").textContent = goalCount(m, m.fire);
+    $("chapter-water-n").textContent = goalCount(m, m.water);
   }
 
   // One line unless opened by hand (until the next chapter).

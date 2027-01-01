@@ -4,7 +4,7 @@
 import { t } from "./editor-i18n";
 import { ask, errorOf, fmtDate, toast } from "./editor-ui";
 
-type Item = { id: number; names: Record<string, { title: string; text: string }>; goal: "claims" | "points"; target: number; starts: number; ends: number; out: boolean };
+type Item = { id: number; names: Record<string, { title: string; text: string }>; goal: "claims" | "points" | "thread" | "threadtime"; target: number; thread_m: number | null; starts: number; ends: number; out: boolean };
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -26,7 +26,7 @@ export async function loadNetwork(api: Api, region: string, primary: string) {
     const n = x.names[document.documentElement.lang] ?? x.names[primary] ?? x.names.en;
     cell(n.title, n.text);
     cell(fmtDate(x.starts), t("ch.until", { date: fmtDate(x.ends) }));
-    cell(`${x.target.toLocaleString(document.documentElement.lang || "de")} ${t(`goal.n.${x.goal}`)}`);
+    cell(`${x.target.toLocaleString(document.documentElement.lang || "de")} ${t(`goal.n.${x.goal}`)}`, x.goal === "threadtime" ? `≥ ${x.thread_m} m` : "");
     const live = x.starts <= Date.now() / 1000;
     tr.insertCell().append(Object.assign(document.createElement("span"), { className: `st ${x.out ? "warn" : live ? "live" : ""}`, textContent: t(x.out ? "nw.out" : live ? "st.live" : "st.planned") }));
     const b = Object.assign(document.createElement("button"), { type: "button", textContent: t(x.out ? "nw.join" : "nw.leave") });

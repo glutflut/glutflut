@@ -155,7 +155,7 @@ check(hc && hn && hn.y >= hc.y + hc.height && nav.y >= hn.y + hn.height, `below 
 await app.screenshot({ path: `${out}app.png` });
 await app.click("#network");
 await app.waitForSelector("#story:not([hidden])");
-check(/zählen hier und im Kapitel/.test(await app.textContent("#story")), "a tap opens the card");
+check(/jede Stadt spielt für sich/.test(await app.textContent("#story")), "a tap opens the card");
 await app.screenshot({ path: `${out}card.png` });
 const chron = (await get(eu, "/api/chronicle?region=region-eu-a")).campaigns;
 check(chron.filter((x) => x.network).length === 1 && chron.length === 2, "chronicle has both");

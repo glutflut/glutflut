@@ -2,6 +2,7 @@
 // from `/api/chronicle` (server: chronicle.rs). Finished chapters with their
 // winner and the story's ending, the running one with its progress and
 // intro, the next ones with their dates only (no spoilers).
+import { goalCount, goalText } from "./goal";
 import { lang, loadCity, t, type Key } from "./i18n";
 import { figure, mediaFor } from "./media";
 import { withRegion } from "./region";
@@ -17,6 +18,7 @@ type Chapter = {
   goal: string;
   target: number;
   target_water: number;
+  thread_m?: number | null;
   fire: number;
   water: number;
   state: "over" | "live" | "soon";
@@ -72,16 +74,10 @@ function chapter(c: Chapter): HTMLElement {
   w.className = "w";
   w.style.width = `${Math.min(50, (50 * c.water) / Math.max(1, c.target_water))}%`;
   bars.append(f, w);
-  race.append(`🔥 ${num(c.fire)}`, bars, `${num(c.water)} 💧`);
+  race.append(`🔥 ${goalCount(c, c.fire)}`, bars, `${goalCount(c, c.water)} 💧`);
   const goal = document.createElement("p");
   goal.className = "when";
-  const goalName = t(`campaign.goal.${c.goal}` as Key);
-  goal.textContent =
-    c.goal === "hold"
-      ? t("campaign.hold", { n: c.target, time: time(c.ends) })
-      : c.target === c.target_water
-        ? t("campaign.goal", { target: num(c.target), goal: goalName })
-        : t("campaign.goal.sides", { fire: num(c.target), water: num(c.target_water), goal: goalName });
+  goal.textContent = goalText(c, time(c.ends));
   art.append(race, goal);
   const slot = document.createElement("div");
   art.append(slot);

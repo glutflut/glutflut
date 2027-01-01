@@ -7,6 +7,7 @@
 .ed-table button { margin-right: 4px; }
 .ed-form { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
 .ed-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+.ed-form [hidden] { display: none; }
 .ed-form input, .ed-form select, .ed-form textarea {
   font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--page); color: var(--text-primary);

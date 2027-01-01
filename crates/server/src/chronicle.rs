@@ -50,7 +50,8 @@ fn load(db: &mut postgres::Client, slug: &str) -> Result<Value, postgres::Error>
            coalesce((SELECT value FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), 0), \
            (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'fire'), \
            (SELECT extract(epoch FROM reached_at)::float8 FROM game.chapter_progress p WHERE p.region = ch.region AND p.key = ch.key AND p.faction = 'water'), \
-           (SELECT min(starts) FROM game.chapters c2 WHERE c2.region = ch.region AND c2.campaign = ch.campaign AND c2.kind IS NULL AND c2.status = 'published') \
+           (SELECT min(starts) FROM game.chapters c2 WHERE c2.region = ch.region AND c2.campaign = ch.campaign AND c2.kind IS NULL AND c2.status = 'published'), \
+           (to_jsonb(ch)->>'thread_m')::int \
          FROM game.chapters ch WHERE ch.region = $1 AND ch.kind IS NULL AND ch.status = 'published' \
          ORDER BY 14 DESC, ch.campaign, ch.starts",
         &[&slug],
@@ -89,6 +90,7 @@ fn load(db: &mut postgres::Client, slug: &str) -> Result<Value, postgres::Error>
             "fire": progress[0],
             "water": progress[1],
             "state": state,
+            "thread_m": r.get::<_, Option<i32>>(14),
             "winner": winner.map(Faction::as_str),
         });
         match campaigns

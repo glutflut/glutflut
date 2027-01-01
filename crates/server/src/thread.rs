@@ -262,6 +262,40 @@ pub fn tick(
     th.version = th.version.wrapping_add(1);
 }
 
+/// Chapters with a thread as their goal (`campaign.rs`): each side's longest
+/// one now; who has a source in it takes part.
+pub fn goals(
+    rules: Res<GameRules>,
+    th: Res<Threads>,
+    sources: Query<(&ElemIdx, &ElementSource)>,
+    mut campaign: ResMut<crate::campaign::Campaign>,
+    mut scores: ResMut<crate::score::Scores>,
+    mut last: Local<f64>,
+) {
+    let now = crate::analytics::now_s();
+    if !rules.0.thread.enabled || now - *last < EVERY_S {
+        return;
+    }
+    // After a start or a hitch no more than a few looks.
+    let dt = (now - *last).min(3.0 * EVERY_S);
+    *last = now;
+    for f in Faction::ALL {
+        let all = th.found[f.index()].iter();
+        let Some(x) = all.max_by(|a, b| a.counts.total_cmp(&b.counts)) else {
+            continue;
+        };
+        for key in campaign.threads(f, x.counts, dt, now) {
+            let by: HashSet<u32> = (sources.iter())
+                .filter(|(i, s)| s.faction == f && x.nodes.contains(&i.0))
+                .filter_map(|(_, s)| s.by)
+                .collect();
+            for slot in by {
+                scores.grant(slot, &format!("chapter:{key}"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

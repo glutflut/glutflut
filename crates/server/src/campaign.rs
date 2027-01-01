@@ -39,6 +39,10 @@ pub enum Goal {
     Hold,
     /// "Wie ist es hier?" cards answered by the side.
     Moods,
+    /// The longest thread a side had (m, what counts of it; `[thread]`).
+    Thread,
+    /// Minutes in which the side's longest thread had `thread_m` or more.
+    Threadtime,
 }
 
 impl Goal {
@@ -51,6 +55,8 @@ impl Goal {
             "area" => Self::Area,
             "hold" => Self::Hold,
             "moods" => Self::Moods,
+            "thread" => Self::Thread,
+            "threadtime" => Self::Threadtime,
             _ => return None,
         })
     }
@@ -71,6 +77,10 @@ pub struct Chapter {
     /// Targets of fire and water (the same in a campaign).
     pub target: i64,
     pub target_water: i64,
+    /// Threadtime: a thread of at least this (m).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread_m: Option<i32>,
     /// `weather:<kind>` for a weather day (the app names it), else a campaign.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -138,10 +148,11 @@ pub(crate) fn decide(
         }
     };
     match reached {
-        [Some(a), Some(b)] => Some(side(usize::from(b < a))),
+        // Both at the same moment (threads are looked at together): as if neither had.
+        [Some(a), Some(b)] if a != b => Some(side(usize::from(b < a))),
         [Some(_), None] => Some(Faction::Fire),
         [None, Some(_)] => Some(Faction::Water),
-        [None, None] if ended => {
+        [None, None] | [Some(_), Some(_)] if ended => {
             let f = progress[0] * targets[1].max(1);
             let w = progress[1] * targets[0].max(1);
             (f != w).then(|| side(usize::from(w > f)))
@@ -194,6 +205,37 @@ fn take_net(net: &mut Option<Net>, changed: &mut bool, mut new: Option<Net>) {
     }
     *changed |= net.is_some() || new.is_some();
     *net = new;
+}
+
+/// A side's longest thread (`m` of it count) goes into a thread goal's race;
+/// `secs`: time not yet a full minute. Did the race change, did it count?
+fn spin(
+    (ch, progress, reached): (&Chapter, &mut [i64; 2], &mut [Option<f64>; 2]),
+    secs: &mut f64,
+    i: usize,
+    m: f32,
+    dt: f64,
+    now: f64,
+) -> (bool, bool) {
+    if now < ch.starts || now >= ch.ends || m <= 0.0 {
+        return (false, false);
+    }
+    let value = match ch.goal {
+        Goal::Thread => progress[i].max(m as i64),
+        Goal::Threadtime if ch.thread_m.is_some_and(|x| m >= x as f32) => {
+            *secs += dt;
+            let min = (*secs / 60.0).floor();
+            *secs -= min * 60.0;
+            progress[i] + min as i64
+        }
+        _ => return (false, false),
+    };
+    let changed = value > progress[i];
+    progress[i] = value;
+    if value >= ch.target_of(i) && reached[i].is_none() {
+        reached[i] = Some(now);
+    }
+    (changed, true)
 }
 
 /// An approved phrase of a running campaign (`game.campaign_mottos`).
@@ -299,6 +341,8 @@ pub struct Campaign {
     pub net_changed: bool,
     net_dirty: bool,
     net_finished: Option<i64>,
+    /// Seconds of a thread goal not yet a minute: the chapter's, the other's.
+    thread_s: [[f64; 2]; 2],
     /// The chapter whose end was handled (winner badges).
     finished: Option<String>,
     /// The chapter whose end snapshot was sent.
@@ -336,6 +380,7 @@ impl Campaign {
             net_changed: false,
             net_dirty: false,
             net_finished: None,
+            thread_s: [[0.0; 2]; 2],
             finished: None,
             snapped: None,
             dirty: false,
@@ -430,6 +475,28 @@ impl Campaign {
         self.net_changed = true;
         self.save(now, true);
         Some((key, w))
+    }
+
+    /// A side's longest thread now, `dt` s after the last look: into both
+    /// slots. Returns the keys where it counted (participation badges).
+    pub fn threads(&mut self, faction: Faction, m: f32, dt: f64, now: f64) -> Vec<String> {
+        let i = faction.index();
+        let mut keys = Vec::new();
+        if let Some(ch) = &self.chapter {
+            let race = (ch, &mut self.progress, &mut self.reached);
+            let (changed, counts) = spin(race, &mut self.thread_s[0][i], i, m, dt, now);
+            self.dirty |= changed;
+            self.changed |= changed;
+            keys.extend((counts && ch.badges()).then(|| ch.key.clone()));
+        }
+        if let Some(n) = &mut self.net {
+            let race = (&n.chapter, &mut n.progress, &mut n.reached);
+            let (changed, counts) = spin(race, &mut self.thread_s[1][i], i, m, dt, now);
+            self.net_dirty |= changed;
+            self.net_changed |= changed;
+            keys.extend(counts.then(|| n.chapter.key.clone()));
+        }
+        keys
     }
 
     /// Area held now (ha, players' blocks only): the side's best counts.
@@ -786,8 +853,8 @@ fn load(c: &mut postgres::Client, region: &str, days: bool) -> Result<Loaded, po
         .query_opt(
             "SELECT key, campaign, names::text, extract(epoch FROM starts)::float8, \
              extract(epoch FROM ends)::float8, goal, target, coalesce(target_water, target), kind, \
-             coalesce(nodes, '{}'), story::text \
-             FROM game.chapters WHERE region = $1 AND status = 'published' AND ends > now() \
+             coalesce(nodes, '{}'), story::text, (to_jsonb(ch)->>'thread_m')::int \
+             FROM game.chapters ch WHERE region = $1 AND status = 'published' AND ends > now() \
              AND ($2 OR kind IS NULL) ORDER BY starts LIMIT 1",
             &[&region, &days],
         )?
@@ -801,6 +868,7 @@ fn load(c: &mut postgres::Client, region: &str, days: bool) -> Result<Loaded, po
                 goal: Goal::parse(r.get(5))?,
                 target: i64::from(r.get::<_, i32>(6)),
                 target_water: i64::from(r.get::<_, i32>(7)),
+                thread_m: r.get(11),
                 kind: r.get(8),
                 nodes: r.get(9),
                 at: Vec::new(),
@@ -1045,6 +1113,7 @@ mod tests {
             goal,
             target,
             target_water: target,
+            thread_m: None,
             kind: None,
             nodes: Vec::new(),
             at: Vec::new(),
@@ -1073,6 +1142,35 @@ mod tests {
         );
         assert_eq!(c.take_end(210.0), Some(("k".into(), Some(Faction::Water))));
         assert_eq!(c.take_end(220.0), None, "once");
+    }
+
+    #[test]
+    fn threads_as_goals() {
+        let f = Faction::Water;
+        let mut c = with_chapter(Goal::Thread, 500);
+        assert!(c.threads(f, 300.0, 10.0, 50.0).is_empty(), "not started");
+        assert_eq!(c.threads(f, 420.7, 10.0, 110.0), ["k"]);
+        c.threads(f, 200.0, 10.0, 120.0);
+        assert_eq!((c.progress[1], c.reached[1]), (420, None), "the longest");
+        c.threads(f, 500.0, 10.0, 130.0);
+        assert_eq!(c.winner(131.0), Some(f));
+        // Minutes with a long enough one; a gap only pauses.
+        let mut c = with_chapter(Goal::Threadtime, 2);
+        c.chapter.as_mut().unwrap().thread_m = Some(400);
+        c.chapter.as_mut().unwrap().ends = 1000.0;
+        for k in 0..9 {
+            assert_eq!(c.threads(f, 400.0, 10.0, 110.0 + 10.0 * k as f64), ["k"]);
+        }
+        assert!(c.threads(f, 399.0, 10.0, 200.0).is_empty(), "too short");
+        assert_eq!((c.progress[1], c.reached[1]), (1, None));
+        for k in 0..3 {
+            c.threads(f, 900.0, 10.0, 210.0 + 10.0 * k as f64);
+        }
+        assert_eq!((c.progress[1], c.reached[1]), (2, Some(230.0)));
+        // Both at the same look: open until the end, then who has more.
+        assert_eq!(decide([2, 2], [Some(9.0); 2], [2, 2], false), None);
+        assert_eq!(decide([2, 2], [Some(9.0); 2], [2, 2], true), None);
+        assert_eq!(decide([2, 5], [Some(9.0); 2], [2, 2], true), Some(f));
     }
 
     /// The campaign of many regions beside the chapter: a claim counts for
