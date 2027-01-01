@@ -59,7 +59,8 @@ await ed.fill("#target", "1");
 await ed.fill("#thread-m", "300");
 check(/300 m/.test(await ed.textContent("#pv-goal")), `preview: ${await ed.textContent("#pv-goal")}`);
 await ed.screenshot({ path: `${out}editor.png`, fullPage: true });
-await ed.click("#publish");
+// By key: the form may still scroll into view.
+await ed.press("#publish", "Enter");
 await ed.waitForSelector("#form-card", { state: "hidden" }).catch(async () => check(false, `not saved: ${await ed.textContent("#form-error")}`));
 const ch = (await get(`/api/ops/chapters?region=${R}`)).find((c) => c.campaign === "fadenprobe");
 check(ch?.thread_m === 300 && ch.goal === "threadtime", "saved with its length");
