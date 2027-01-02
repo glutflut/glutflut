@@ -71,7 +71,6 @@ pub fn load_rules(set: Option<&str>) -> Rules {
 pub fn no_steering(r: &mut Rules) {
     r.finds.hint_m = 0.0;
     r.finds.first_hint_m = 0.0;
-    r.progression.discover = false;
     // "Safe for 3 h" calls an owner back to one spot.
     r.keep.outlook = false;
 }

@@ -8,6 +8,7 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- `ELEMENTS_STEER_OFF` leaves the "Entdecken" challenge on.
 - Less head start for long-time players, on in `default.toml`: more than two
   permanent sources share the income of two (`[keep] paid`, `welcome` has
   `keep_paid`), the daily cap is the same for every level

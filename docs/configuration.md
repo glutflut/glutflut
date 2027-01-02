@@ -64,7 +64,7 @@ The experiment measures both halves per slot. Pull (`analytics.site_visits`): of
 | `ELEMENTS_HOTSPOT_SLOT` | server | `600` | Slot length (s). |
 | `ELEMENTS_HOTSPOT_ACTIVE` | server | `2` | Hotspots active per slot. |
 | `ELEMENTS_HOTSPOT_OFF` | server | none | Regions without automatic hotspots, comma-separated slugs (they steer players; only during an experiment). Planned and manual hotspots still work. |
-| `ELEMENTS_STEER_OFF` | server | none | Regions where nothing points to fixed places (while movement is measured), comma-separated slugs: no hints to finds (they are still found), no "Entdecken" challenge, claims instead of finds in the race of a grey day, owners of permanent sources see their strength but not when they can be taken (`[keep] outlook`). Hotspots: `ELEMENTS_HOTSPOT_OFF`. |
+| `ELEMENTS_STEER_OFF` | server | none | Regions where nothing points to fixed places (while movement is measured), comma-separated slugs: no hints to finds (they are still found), claims instead of finds in the race of a grey day, owners of permanent sources see their strength but not when they can be taken (`[keep] outlook`). Hotspots: `ELEMENTS_HOTSPOT_OFF`. |
 
 ### Database and shards
 

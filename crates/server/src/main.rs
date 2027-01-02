@@ -512,7 +512,7 @@ pub fn prepare(start: regions::RegionStart) -> Prepared {
     let mut rules = actions::load_rules(start.rules.as_deref());
     if hotspot::steer_off(&start.slug) {
         actions::no_steering(&mut rules);
-        info!("steering off: no find hints, no Entdecken, no finds race");
+        info!("steering off: no find hints, no finds race");
     }
     let analytics = analytics::spawn_writer(start.db.clone(), start.slug.clone());
     let weeks = analytics::take_weeks(start.db.as_deref(), &start.slug);
