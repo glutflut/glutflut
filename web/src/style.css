@@ -1298,6 +1298,7 @@ body.outside #actions { display: none; }
 #find-card.fire .find-kicker { color: var(--fire-pale); }
 #find-name { display: block; font-size: 20px; margin: 4px 0 2px; }
 #find-progress { font-size: 14px; color: var(--soft); }
+#find-emblem { font-size: 13px; color: var(--gold); margin-top: 4px; }
 .find-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
 #find-ask p { font-size: 14px; margin: 10px 0; text-align: left; }
 #find-ask .row { display: flex; gap: 8px; justify-content: flex-end; }

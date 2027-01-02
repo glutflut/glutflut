@@ -55,6 +55,8 @@ pub struct KeepInfo {
     pub points: f32,
     /// The find whose emblem it carries (`Source::emblem`), for who takes it.
     pub emblem: i64,
+    /// Since which day (`None`: none, or from before this was kept).
+    pub emblem_day: Option<i64>,
     /// Linked partner's ticket hash (`[keep] link`).
     pub link: Option<Hash>,
     /// Last boost by a teammate (unix s; memory only).
@@ -193,6 +195,7 @@ struct Row {
     /// `looks::pack` (0 the usual look).
     look: u16,
     emblem: i64,
+    emblem_day: Option<i64>,
     link: Option<Hash>,
 }
 
@@ -370,6 +373,11 @@ impl Keeps {
     /// The player's slots in use.
     pub fn slots(&self, player: &Hash) -> &[Hash] {
         self.slots.get(player).map_or(&[], Vec::as_slice)
+    }
+
+    /// The city's day at `now` (days since 1970).
+    pub fn today(&self, now: f64) -> i64 {
+        self.clock.day(now)
     }
 
     /// Slots in use, for `Keep::paid_share`: the day's most, so that sources
@@ -721,6 +729,7 @@ pub fn restore(
                 wear: r.wear,
                 points: r.points,
                 emblem: r.emblem,
+                emblem_day: r.emblem_day,
                 link: r.link,
                 boosted: 0.0,
             },
@@ -876,6 +885,7 @@ pub fn tick(
                     motto: s.motto,
                     look: s.look,
                     emblem: s.emblem,
+                    emblem_day: k.emblem_day,
                     link: k.link,
                 })
             })
@@ -911,7 +921,8 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
     let moved = |n: i64| moves.get(&n).copied().unwrap_or(n);
     let rows = c
         .query(
-            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem \
+            "SELECT node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem, \
+                    (emblem_day - DATE '1970-01-01')::int \
              FROM game.keeps WHERE region = $1",
             &[&region],
         )?
@@ -934,6 +945,7 @@ fn load(db: &str, region: &str) -> Result<Loaded, Box<dyn std::error::Error>> {
                 link: r.get::<_, Option<Vec<u8>>>(10).and_then(h),
                 look: r.get::<_, i16>(11).max(0) as u16,
                 emblem: r.get(12),
+                emblem_day: r.get::<_, Option<i32>>(13).map(i64::from),
             })
         })
         .collect();
@@ -1031,12 +1043,13 @@ fn write(
         .map(|r| elements_shared::mottos::key_of(r.motto).map(String::from))
         .collect();
     let emblems: Vec<i64> = k.iter().map(|r| r.emblem).collect();
+    let emblem_days: Vec<Option<i32>> = k.iter().map(|r| r.emblem_day.map(|d| d as i32)).collect();
     let looks: Vec<i16> = k.iter().map(|r| r.look as i16).collect();
     let links: Vec<Option<&[u8]>> = k.iter().map(|r| r.link.as_ref().map(|l| &l[..])).collect();
     t.execute(
-        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem) \
-         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo, em FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
-           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[], $14::int8[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo, em)",
+        "INSERT INTO game.keeps (region, node_id, faction, age_s, built_s, ramp_s, wear, mult, points, ticket, motto, link, look, emblem, emblem_day) \
+         SELECT $1, n, f, a, b, r, w, m, p, tk, mo, li, lo, em, DATE '1970-01-01' + ed FROM unnest($2::int8[], $3::text[], $4::real[], $5::real[], \
+           $6::real[], $7::real[], $8::real[], $9::real[], $10::bytea[], $11::text[], $12::bytea[], $13::int2[], $14::int8[], $15::int4[]) AS x(n, f, a, b, r, w, m, p, tk, mo, li, lo, em, ed)",
         &[
             &region,
             &nodes,
@@ -1052,6 +1065,7 @@ fn write(
             &links,
             &looks,
             &emblems,
+            &emblem_days,
         ],
     )?;
     if purge {
@@ -1342,6 +1356,7 @@ mod tests {
             motto: 0,
             look: 0,
             emblem: 0,
+            emblem_day: None,
             link: None,
         }
     }

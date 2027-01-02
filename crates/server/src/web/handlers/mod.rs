@@ -252,6 +252,7 @@ pub fn inbox(
             FromWeb::Rekey { old, new } => account::rekey(g, &old, new),
             FromWeb::Evict { id } => account::evict(g, &id),
             FromWeb::Flush { ack } => g.scores.flush_then(ack),
+            FromWeb::Emblem { conn, find } => keep::emblem(g, &c, conn, find),
             FromWeb::Info { conn, node } => info::info(g, &c, conn, node),
             FromWeb::OpsHotspot { node, minutes } => info::ops_hotspot(g, &c, node, minutes),
             FromWeb::Finds(rows) => {

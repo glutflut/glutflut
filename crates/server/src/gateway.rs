@@ -262,6 +262,11 @@ pub enum FromWeb {
         conn: u64,
         ticket: String,
     },
+    /// Who carries the emblem of a find (`keep.rs`).
+    Emblem {
+        conn: u64,
+        find: i64,
+    },
     /// What the card of a tapped junction shows (`info.rs`).
     Info {
         conn: u64,
@@ -1641,6 +1646,7 @@ async fn handle_socket(
                 tickets.truncate(32);
                 FromWeb::Release { conn, tickets }
             }
+            ClientMsg::Emblem { find } => FromWeb::Emblem { conn, find },
             ClientMsg::Info { node } => FromWeb::Info { conn, node },
             ClientMsg::Rename => FromWeb::Rename { conn },
             ClientMsg::Hide { on } => FromWeb::Hide { conn, on },

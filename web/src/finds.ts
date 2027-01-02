@@ -125,7 +125,7 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
               b.onclick = () => {
                 ($("board-close") as HTMLButtonElement).click();
                 if (f.text) return letter(f, null);
-                show({ cls: ELEMENT[f.c] ?? "other", kicker: t("finds.found"), name: findName(f), line: collName(f.c), ask: false, note: false, media: ["find", String(f.id)] });
+                show({ cls: ELEMENT[f.c] ?? "other", kicker: t("finds.found"), name: findName(f), line: collName(f.c), ask: false, note: false, media: ["find", String(f.id)], find: f.id });
               };
               names.append(b);
             });
@@ -133,6 +133,18 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
           return li;
         }),
     );
+  }
+
+  /** Cards waiting to hear who carries a find's emblem. */
+  const asking = new Map<number, ((line: string | null) => void)[]>();
+  /** The line about a find's emblem; null without an answer (an older server,
+   * emblems off). */
+  function emblemLine(id: number): Promise<string | null> {
+    return new Promise((done) => {
+      asking.set(id, [...(asking.get(id) ?? []), done]);
+      net.send({ t: "emblem", find: id });
+      setTimeout(() => done(null), 5000);
+    });
   }
 
   /** Rings (and sparks for fire) at the place, gone after a moment. */
@@ -156,6 +168,8 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
     note: boolean;
     /** Its image, if the city gave it one. */
     media?: [Media["kind"], string];
+    /** A find: who carries its emblem is asked when shown. */
+    find?: number;
   }
   const queue: Card[] = [];
   let cardTimer = 0;
@@ -179,7 +193,7 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
     const text = pickLang(f.text, lang);
     if (!text) return;
     showStory(
-      { cls: ELEMENT[f.c] ?? "badge", kicker: t("finds.found"), title: findName(f), line: line ?? undefined, text, media: ["find", String(f.id)] },
+      { cls: ELEMENT[f.c] ?? "badge", kicker: t("finds.found"), title: findName(f), line: line ?? undefined, text, media: ["find", String(f.id)], more: () => emblemLine(f.id) },
       () => {
         const next = queue.shift();
         if (next) setTimeout(() => show(next), 300);
@@ -211,6 +225,7 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
       ask,
       note: !ask && !stored && !collect,
       media: ["find", String(f.id)],
+      find: f.id,
     });
   }
   function show(c: Card) {
@@ -240,6 +255,14 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
     if (c.media)
       void mediaFor(...c.media).then((m) => {
         if (m && shown === cardNo) slot.append(figure(m));
+      });
+    const em = $("find-emblem");
+    em.hidden = true;
+    if (c.find !== undefined)
+      void emblemLine(c.find).then((line) => {
+        if (!line || shown !== cardNo) return;
+        em.textContent = line;
+        em.hidden = false;
       });
     box.hidden = false;
     // Restart the pop-in animation.
@@ -312,6 +335,12 @@ export function setupFinds(map: maplibregl.Map, net: Net, toast: (text: string, 
       burst(m);
       card(m, m.n, m.of, m.stored, m.together);
       navigator.vibrate?.([80, 60, 80, 60, 160]);
+    },
+    onEmblem(m: { find: number; faction?: "fire" | "water"; days?: number }) {
+      const since = m.days === undefined ? "" : ` · ${m.days ? t("finds.emblem.days", { n: m.days }) : t("finds.emblem.today")}`;
+      const line = m.faction ? t(`finds.emblem.${m.faction}`) + since : t("finds.emblem.free");
+      for (const done of asking.get(m.find) ?? []) done(line);
+      asking.delete(m.find);
     },
     /** A shared find was revealed by others: now anyone can find it. */
     onRevealed(m: { name: string; c: string; n: number }) {

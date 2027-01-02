@@ -577,6 +577,17 @@ pub enum ServerMsg<'a> {
         #[ts(optional)]
         reason: Option<&'static str>,
     },
+    /// Answer to `emblem`: the side whose permanent source carries it (none:
+    /// free) and for how many days (0 today; missing: unknown).
+    Emblem {
+        find: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(type = "Faction", optional)]
+        faction: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        days: Option<u32>,
+    },
     /// Card of a tapped junction (`info.rs`). `take`: ok, own (your side's
     /// source), mine (your ground), anchor (your ground, places one), strong
     /// (`wait` s until weak enough, if within two days), range (`dist` m),
@@ -934,6 +945,10 @@ pub enum ClientMsg {
     /// Points of a permanent source (standing or fallen) for its ticket.
     Redeem {
         ticket: String,
+    },
+    /// Who carries the emblem of this find (one the player has uncovered)?
+    Emblem {
+        find: i64,
     },
     /// Free the slots of permanent sources this app has no ticket for
     /// (`tickets`: the ones it has).

@@ -644,6 +644,7 @@ async function main() {
     cheers: (m) => cheer.onMsg(m),
     hotspots: (m) => hotspots.show(m.items),
     finds: (m) => finds.onFinds(m),
+    emblem: (m) => finds.onEmblem(m),
     find(m) {
       finds.onFind(m);
       sound.chime();

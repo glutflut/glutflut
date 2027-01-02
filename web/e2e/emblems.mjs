@@ -70,11 +70,18 @@ if (what === "kept") {
   check(a.crest(first.n) === 0, "find not uncovered yet: no emblem");
   for (let i = 0; i < 8 && !a.finds.length; i++) { a.at(find); await sleep(2500); }
   check(a.finds.length > 0, `uncovered "${a.finds[0]?.name}"`);
+  const id = a.finds[0].id;
+  const status = async (p) => { p.send({ t: "emblem", find: id }); return p.next("emblem", 3000).catch(() => null); };
+  let st = await status(a);
+  check(st && !st.faction, "its card says: free");
   a.at(first.n); await sleep(1500);
   check((await a.keep(first.n, first.ticket)).topup, "topped up");
   await sleep(1500);
   const crest = a.crest(first.n);
   check(crest > 0, `topping up takes the free emblem (${crest})`);
+  st = await status(a);
+  check(st?.faction === "water" && st.days === 0, `its card says: water, since today (${JSON.stringify(st)})`);
+  check((await status(b)) === null, "no answer to who hasn't uncovered it");
   // Someone else who knows the find too (the other side: near an own source all is supplied).
   const c = await player("fire");
   for (let i = 0; i < 8 && !c.finds.length; i++) { c.at(find); await sleep(2500); }
@@ -93,6 +100,8 @@ if (what === "kept") {
   await sleep(1500);
   check(k.ok && b.crest(first.n) === crest, `the emblem went with it (${b.crest(first.n)}, ${k.reason ?? "kept"}, kind "${b.seen.get(first.n.id)?.[9] ?? ""}")`);
   check(!JSON.stringify([...b.seen.values()]).includes(a.finds[0].name), "the map names no find");
+  st = await status(a);
+  check(st?.faction === "fire" && st.days === 0, `its card says: fire, since today (${JSON.stringify(st)})`);
   await sleep(20_000);
   a.send({ t: "redeem", ticket: first.ticket });
   r = await a.next("kept");
@@ -120,6 +129,20 @@ if (what === "kept") {
   await page.locator("#my-keeps button.keep-card").first().click();
   check((await page.locator("#my-keeps").innerText()).includes(a.finds[0].name), "the new holder reads its name");
   await page.screenshot({ path: `${out}page.png` });
+  // The album's card, for who knows the find.
+  const p2 = await browser.newPage({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 2 });
+  p2.on("pageerror", (e) => check(false, `page error: ${e.message}`));
+  await p2.addInitScript((tok) => localStorage.setItem("elements.token", tok), a.token);
+  await p2.goto(`http://127.0.0.1:5173/?sim&lang=de&region=${R}&at=${first.n.lat + 0.003},${first.n.lon}`);
+  await p2.waitForTimeout(9000);
+  await p2.getByText("Los geht's").click({ timeout: 1500 }).catch(() => {});
+  await p2.locator("#me").click();
+  await p2.locator("#finds-list button").first().evaluate((b) => b.click());
+  await p2.locator("#find-emblem:visible, #story-line:visible").first().waitFor({ timeout: 8000 }).catch(() => {});
+  await p2.waitForTimeout(800);
+  const line = await p2.locator("#find-emblem:visible, #story-line:visible").first().innerText().catch(() => "");
+  check(line.includes("Zeichen: bei Feuer") && line.includes("seit heute"), `the album's card: "${line}"`);
+  await p2.screenshot({ path: `${out}album.png` });
   await browser.close();
 }
 console.log(ok ? "ok" : "FAILED");

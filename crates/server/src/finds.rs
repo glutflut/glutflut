@@ -58,7 +58,7 @@ pub struct Find {
 impl Find {
     /// Does it play at `now`: its campaign (if any) among `running`, and
     /// `now` within its period (if any)?
-    fn on(&self, running: &[String], now: f64) -> bool {
+    pub fn on(&self, running: &[String], now: f64) -> bool {
         self.open() && self.plays(running, now)
     }
 

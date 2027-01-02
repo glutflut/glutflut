@@ -14,6 +14,8 @@ export interface Story {
   title: string;
   /** A small line under the title (a collection's progress, a date). */
   line?: string;
+  /** Asked when shown: more for that line (null: nothing). */
+  more?: () => Promise<string | null>;
   /** Paragraphs separated by blank lines. */
   text: string;
   /** Own content under the text (the side picker). */
@@ -85,6 +87,11 @@ function render(s: Story & { done?: () => void }) {
   const slot = $("story-media");
   slot.replaceChildren();
   const n = ++shown;
+  void s.more?.().then((x) => {
+    if (!x || n !== shown) return;
+    $("story-line").textContent = [s.line, x].filter(Boolean).join(" · ");
+    $("story-line").hidden = false;
+  });
   if (s.media)
     void mediaFor(...s.media).then((m) => {
       if (m && n === shown) slot.append(figure(m));

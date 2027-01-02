@@ -111,6 +111,9 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         };
         if let Ok((_, mut k)) = game.keep_info.get_mut(ent) {
             k.emblem = emblem;
+            if had == 0 && emblem != 0 {
+                k.emblem_day = Some(game.keeps.today(now));
+            }
         }
         if let Ok((_, mut s)) = game.sources.get_mut(ent) {
             s.top_up(mult);
@@ -229,6 +232,7 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         wear: 0.0,
         points: 0.0,
         emblem,
+        emblem_day: (emblem != 0).then(|| game.keeps.today(now)),
         link: None,
         boosted: 0.0,
     });
@@ -500,6 +504,52 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
             emblem,
             image,
             by,
+        },
+    );
+}
+
+/// Who carries the emblem of a find this player has uncovered: the side and
+/// for how many days, not where. No answer where there are no emblems.
+pub(super) fn emblem(game: &Game, c: &Ctx, conn: u64, find: i64) {
+    let Some((e, out)) = game.clients.0.get(&conn) else {
+        return;
+    };
+    if c.rules.keep.emblem_m <= 0.0 || !game.keeps.enabled() {
+        return;
+    }
+    let known = game
+        .players
+        .get(*e)
+        .ok()
+        .and_then(|(.., s, _)| s.and_then(|s| game.scores.finds(s.0)))
+        .is_some_and(|(_, f)| f.contains(&find));
+    let Some(f) = game
+        .finds
+        .as_ref()
+        .and_then(|f| f.get(find))
+        .filter(|_| known)
+    else {
+        return;
+    };
+    let held = game
+        .sources
+        .iter()
+        .find(|(_, s)| s.kind == SourceKind::Keep && s.emblem == find);
+    // Not playing now: nobody can get it, so it isn't "free".
+    if held.is_none() && !f.on(&game.campaign.running(c.now), c.now) {
+        return;
+    }
+    let days = held
+        .and_then(|(g, _)| game.node_by_id.get(&g.id))
+        .and_then(|e| game.keep_info.get(*e).ok())
+        .and_then(|(_, k)| k.emblem_day)
+        .map(|d| (game.keeps.today(c.now) - d).max(0) as u32);
+    send(
+        out,
+        &ServerMsg::Emblem {
+            find,
+            faction: held.map(|(_, s)| s.faction.as_str()),
+            days,
         },
     );
 }

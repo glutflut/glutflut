@@ -8,6 +8,9 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- A find's card says whether its emblem is free, or which side has it and for how
+  many days (messages `emblem`; migration V54, `game.keeps.emblem_day`: run it
+  before the deploy).
 - `ELEMENTS_STEER_OFF` leaves the "Entdecken" challenge on.
 - Less head start for long-time players, on in `default.toml`: more than two
   permanent sources share the income of two (`[keep] paid`, `welcome` has
