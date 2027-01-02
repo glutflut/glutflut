@@ -23,6 +23,7 @@ import { setupRadar } from "./radar";
 import { setupFinds } from "./finds";
 import { setupPerm, type PermMsg } from "./perm";
 import { setupUpdate } from "./update";
+import { setupChannel } from "./channel";
 import { setupNodeCard } from "./nodecard";
 import { setupFeedback } from "./feedback";
 import { Sound } from "./sound";
@@ -296,7 +297,8 @@ async function main() {
   setupFeedback(toast);
   const news = setupNews((k) => t(k));
   const carry = setupCarry(map, net, sound, () => player.me(), () => faction, (cls, kicker, name, line) => finds.notice(cls, kicker, name, line), () => newcomer);
-  const card = setupNodeCard(map, net, (node) => claim.send(node), () => faction, () => perm.nodes(), owner, () => claim.wait(), () => player.me(), perm.linkControl, carry);
+  const mini = setupChannel(tiles, () => faction, () => player.me(), sound);
+  const card = setupNodeCard(map, net, (node) => claim.send(node), () => faction, () => perm.nodes(), owner, () => claim.wait(), () => player.me(), perm.linkControl, carry, mini.button);
   // The junction nearest a tap, within 28 px (the dots are small).
   const pickNode = (p: maplibregl.Point): number | null => {
     let best: [number, number] | null = null;

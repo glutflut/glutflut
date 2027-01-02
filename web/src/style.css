@@ -1658,6 +1658,7 @@ body.outside #actions { display: none; }
 #node-claim.fire { background: var(--fire); }
 #node-claim.water { background: var(--water); }
 #node-link button { margin-top: 10px; width: 100%; padding: 9px; font-size: 15px; font-weight: 600; border: 1px solid var(--soft); border-radius: 10px; background: transparent; color: inherit; }
+#node-mini button { margin-top: 10px; width: 100%; padding: 9px; font-size: 15px; font-weight: 600; border: 1px dashed var(--gold); border-radius: 10px; background: transparent; color: var(--gold); }
 #node-link button.partner { font-weight: 400; border-style: dashed; }
 .node-pick { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4); pointer-events: none; }
 /* The junctions of a "hold" chapter (campaign.ts). */
@@ -2229,3 +2230,33 @@ button.linkish { background: none; border: none; padding: 0; color: var(--water-
 #intro .intro-loc { font-size: 14px; color: var(--muted); }
 #out-gps-help { display: block; margin: 8px 0; }
 #out-gps-help[hidden] { display: none; }
+
+/* Mini-game on trial (channel.ts). */
+#channel { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 10px; background: rgba(0, 0, 0, 0.6); --run: var(--water); }
+#channel[hidden] { display: none; }
+#channel.fire { --run: var(--fire); }
+.channel-box { position: relative; box-sizing: border-box; width: min(100%, 460px); max-height: 100%; overflow: auto; padding: 14px; background: var(--panel-solid, #1a1c22); border: 2px solid var(--run); border-radius: 14px; color: #f1f3f5; }
+#channel-title { font-size: 18px; }
+#channel-close { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 24px; line-height: 1; padding: 6px 10px; }
+#channel-say { min-height: 3.9em; margin: 6px 0; font-size: 14px; line-height: 1.3; color: #dee2e6; }
+#channel-say.won { color: var(--ok); font-weight: 700; }
+#channel-pic { display: block; width: 100%; max-height: 62vh; aspect-ratio: 1; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+#channel .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#channel-taps { flex: 1; font-size: 13px; color: var(--muted); }
+#channel .row button { padding: 10px 16px; font-size: 15px; font-weight: 600; border: none; border-radius: 10px; color: #fff; background: #343a40; }
+#channel #channel-again { background: var(--run); }
+#channel .street { fill: none; stroke: #3b4048; stroke-linecap: round; stroke-linejoin: round; }
+#channel .run { fill: none; stroke: var(--run); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+#channel .run.new { animation: channel-run 140ms linear backwards; }
+@keyframes channel-run { from { stroke-dasharray: 0 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dasharray: 1 0; } }
+#channel .gate { fill: none; stroke: #ced4da; stroke-linecap: round; stroke-linejoin: round; }
+#channel .gate.wet { stroke: #fff; }
+#channel .gate.stuck { stroke: var(--gold); }
+#channel .spot { fill: #23262d; stroke: #ced4da; }
+#channel .spot.wet { fill: var(--run); stroke: #fff; }
+#channel .spot.start { fill: var(--run); stroke: #fff; }
+#channel .spot.drop, #channel .spot.goal { stroke: var(--gold); }
+#channel text { text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+#channel .icon { fill: var(--gold); }
+#channel .height { fill: #f1f3f5; font-weight: 600; paint-order: stroke; stroke: #1a1c22; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { #channel .run.new { animation: none; } }

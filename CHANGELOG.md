@@ -8,6 +8,10 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Mini-game on trial, only on devices that opened the app with `?mini` (`?mini=0`
+  ends it): from a junction's card, turn the gates of the real streets around it
+  until water runs downhill (fire uphill) to the goal. Made on the device, no
+  points, nothing sent or stored.
 - A find's card says whether its emblem is free, or which side has it and for how
   many days (messages `emblem`; migration V54, `game.keeps.emblem_day`: run it
   before the deploy).

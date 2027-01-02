@@ -36,6 +36,8 @@ export function setupNodeCard(
   linkControl: (node: number, leave: () => void) => HTMLElement | null,
   /** Carrying (carry.ts): take a load at an own source. */
   carry: { on(): boolean; carrying(): boolean; take(): void },
+  /** The mini-game's button (channel.ts), if there is one here. */
+  mini: (node: number, leave: () => void) => HTMLElement | null,
 ) {
   const card = $("node-card");
   /** The player's position (`me` below is the side). */
@@ -47,6 +49,8 @@ export function setupNodeCard(
   let got = 0;
   /** The link button shown, as node and label (rebuilt only when that changes). */
   let linkShown = "";
+  /** The mini-game's button for this junction, once asked. */
+  let game: HTMLElement | null | undefined;
 
   // Ask again, at most once a second.
   let asked = 0;
@@ -78,6 +82,7 @@ export function setupNodeCard(
     node = id;
     $("node-thread").textContent = thread;
     $("node-thread").hidden = !thread;
+    game = undefined;
     last = null;
     marker?.remove();
     marker = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "node-pick" }) })
@@ -167,6 +172,15 @@ export function setupNodeCard(
       slot.replaceChildren(...(lb ? [lb] : []));
       slot.hidden = !lb;
     }
+
+    // Within reach: the mini-game.
+    const play = $("node-mini");
+    play.hidden = m.dist > m.reach;
+    if (!play.hidden && game === undefined) {
+      game = mini(m.node, close);
+      play.replaceChildren(...(game ? [game] : []));
+    }
+    play.hidden ||= !game;
 
     // Can I take it?
     const take =
