@@ -165,6 +165,7 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
         reply(false, Some("slot"), None, false, 0.0, Vec::new());
         return;
     }
+    let share = rules.keep.paid_share(game.keeps.used(&player));
     // Moving takes the tag line and the look along.
     let (mut motto, mut look) = (0u16, 0u16);
     if let Some((h1, h2)) = moving {
@@ -186,9 +187,12 @@ pub(super) fn keep(game: &mut Game, c: &Ctx, conn: u64, node: i64, ticket: Optio
                     .entity(oe)
                     .remove::<crate::keep::KeepInfo>()
                     .remove::<ElementSource>();
-                crate::keep::payable(k.points)
+                crate::keep::pays(k.points, share).0
             }
-            None => game.keeps.pot_take(&h1).map_or(0, |f| f.points),
+            None => game
+                .keeps
+                .pot_take(&h1)
+                .map_or(0, |f| crate::keep::pays(f.points as f32, share).0),
         };
         if pts > 0 {
             if let Some(s) = slot {
@@ -459,14 +463,16 @@ pub(super) fn redeem(game: &mut Game, c: &Ctx, conn: u64, ticket: &str) {
         return;
     }
     let (mut look, mut by, mut emblem) = (None, None, None);
+    // Many sources share the income of a few (`[keep] paid`).
+    let share = c.rules.keep.paid_share(game.keeps.used(&player));
     let image = game.keeps.image_state(&h1).filter(|_| c.rules.keep.images);
     let (state, node, pts) = if let Some(p) = game.keeps.pot_take(&h1) {
         game.keeps.clear_slot_if(&player, &h2);
         by = p.by;
-        ("fallen", None, p.points)
+        ("fallen", None, crate::keep::pays(p.points as f32, share).0)
     } else if let Some((ke, mut k)) = game.keep_info.iter_mut().find(|(_, k)| k.ticket == h1) {
-        let p = crate::keep::payable(k.points);
-        k.points -= p as f32;
+        let (p, spent) = crate::keep::pays(k.points, share);
+        k.points -= spent;
         let src = game.sources.get(ke).ok();
         look = src
             .filter(|(_, s)| s.kind == SourceKind::Keep)

@@ -18,8 +18,10 @@ pub struct Progression {
     pub challenges: bool,
     /// "Entdecken" among them (it names a zone to go to).
     pub discover: bool,
-    /// "Rückenwind" on a player's first day: longer lifetime, and enemies may
-    /// only take over below this fraction (instead of `takeover_below`).
+    /// "Rückenwind" on a player's first `newcomer_days` play days (days with
+    /// XP) of a campaign: longer lifetime, and enemies may only take over
+    /// below this fraction (instead of `takeover_below`).
+    pub newcomer_days: u32,
     pub newcomer_ttl_factor: f32,
     pub newcomer_takeover_below: f32,
     /// Weitblick: one claim with this reach.
@@ -78,6 +80,7 @@ impl Default for Progression {
             abilities: true,
             challenges: true,
             discover: true,
+            newcomer_days: 1,
             newcomer_ttl_factor: 1.5,
             newcomer_takeover_below: 1.0 / 3.0,
             reach_m: 110.0,

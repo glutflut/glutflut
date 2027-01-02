@@ -159,6 +159,9 @@ pub struct Passport {
     pub xp_prev: f32,
     pub xp: (f32, f32, u8),
     pub xp_day: i64,
+    /// Older shards don't send it: then no Rückenwind beyond what `xp_prev` says.
+    #[serde(default)]
+    pub xp_days: Option<u8>,
     pub claims: i32,
     pub collect: bool,
     pub badges: Vec<String>,
@@ -311,7 +314,7 @@ pub fn passport_of(
          (day - DATE '1970-01-01')::int, claims, collect, home, home_id, \
          ARRAY(SELECT badge FROM game.player_badges b WHERE b.id = p.id), \
          streak_weeks, (streak_week - DATE '1970-01-01')::int, streak_days, \
-         (streak_day - DATE '1970-01-01')::int, streak_acts, streak_spared \
+         (streak_day - DATE '1970-01-01')::int, streak_acts, streak_spared, xp_days \
          FROM game.players p WHERE id = $1",
         &[&&id[..]],
     )?;
@@ -327,6 +330,7 @@ pub fn passport_of(
             xp_prev: r.get(3),
             xp: (r.get(4), r.get(5), r.get::<_, i16>(6) as u8),
             xp_day: r.get::<_, i32>(7) as i64,
+            xp_days: Some(r.get::<_, i16>(19).max(0) as u8),
             claims: r.get(8),
             collect: r.get(9),
             badges: r.get(12),
@@ -385,16 +389,18 @@ pub fn arrive(
     };
     let (base, claims_xp, kinds) = p.xp;
     let st = p.streak;
+    let xp_days = i16::from(p.xp_days.unwrap_or(if p.xp_prev > 0.0 { 100 } else { 0 }));
     // Side, name and hidden follow the passport; XP and claims never go down.
     t.execute(
         "INSERT INTO game.players (region, id, faction, name, day, hidden, last_seen, \
           xp_prev, xp_day_base, xp_day_claims, xp_day_kinds, collect, claims, home, home_id, \
-          streak_weeks, streak_week, streak_days, streak_day, streak_acts, streak_spared) \
+          streak_weeks, streak_week, streak_days, streak_day, streak_acts, streak_spared, xp_days) \
          VALUES ($1, $2, $3, $4, DATE '1970-01-01' + $5::int, $6, current_date, $7, $8, $9, $10, $11, $12, $13, $14, \
-          $15, NULLIF($16::int, 0) + DATE '1970-01-01', $17, NULLIF($18::int, 0) + DATE '1970-01-01', $19, $20) \
+          $15, NULLIF($16::int, 0) + DATE '1970-01-01', $17, NULLIF($18::int, 0) + DATE '1970-01-01', $19, $20, $21) \
          ON CONFLICT (id) DO UPDATE SET faction = EXCLUDED.faction, name = EXCLUDED.name, \
           hidden = EXCLUDED.hidden, collect = EXCLUDED.collect, \
           xp_prev = GREATEST(game.players.xp_prev, EXCLUDED.xp_prev), \
+          xp_days = GREATEST(game.players.xp_days, EXCLUDED.xp_days), \
           claims = GREATEST(game.players.claims, EXCLUDED.claims), \
           last_seen = current_date",
         &[
@@ -418,6 +424,7 @@ pub fn arrive(
             &(st.day as i32),
             &(st.acts as i16),
             &(st.spared as i16),
+            &xp_days,
         ],
     )?;
     t.execute(
@@ -691,6 +698,7 @@ mod tests {
             xp_prev: 12.0,
             xp: (1.0, 2.0, 1),
             xp_day: 20_000,
+            xp_days: Some(1),
             claims: 3,
             collect: true,
             badges: vec!["claims-1".into()],

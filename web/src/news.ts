@@ -16,6 +16,19 @@ type Entry = { id: string; rules?: boolean; regions?: string[]; text: Record<str
 
 export const NEWS: Entry[] = [
   {
+    id: "2027-01-02",
+    rules: true,
+    text: {
+      de: { title: "Neu: Fairer für alle, die neu dabei sind", items: ["Rückenwind hält jetzt an deinen ersten drei Spieltagen in einer Kampagne: Deine Quellen halten länger und sind schwerer zu übernehmen.", "Wer mehr als zwei Glut oder Eis hat, bekommt für alle zusammen so viele Punkte wie für zwei. Weitere geben dir Reichweite, keine zusätzlichen Punkte.", "Die Obergrenze von 6000 Punkten am Tag gilt jetzt für alle Stufen."] },
+      en: { title: "New: fairer for everyone who is new", items: ["The tailwind now lasts for your first three days of play in a campaign: your sources hold longer and are harder to take over.", "If you have more than two embers or ice sources, all of them together bring as many points as two. More of them give you reach, not extra points.", "The limit of 6000 points a day now applies to every level."] },
+      fr: { title: "Nouveau : plus juste pour les nouveaux", items: ["Le coup de pouce dure maintenant pendant tes trois premiers jours de jeu dans une campagne : tes sources tiennent plus longtemps et sont plus difficiles à prendre.", "Si tu as plus de deux sources permanentes, elles rapportent ensemble autant de points que deux. Les autres te donnent de la portée, pas de points en plus.", "La limite de 6000 points par jour vaut maintenant pour tous les niveaux."] },
+      es: { title: "Nuevo: más justo para quien empieza", items: ["La ventaja inicial dura ahora tus tres primeros días de juego en una campaña: tus fuentes aguantan más y cuesta más quitártelas.", "Si tienes más de dos fuentes permanentes, todas juntas dan tantos puntos como dos. Las demás te dan alcance, no puntos extra.", "El límite de 6000 puntos al día vale ahora para todos los niveles."] },
+      it: { title: "Novità: più equo per chi è nuovo", items: ["Il vantaggio iniziale dura ora per i tuoi primi tre giorni di gioco in una campagna: le tue sorgenti resistono di più e sono più difficili da conquistare.", "Se hai più di due sorgenti permanenti, tutte insieme portano tanti punti quanto due. Le altre ti danno portata, non punti in più.", "Il limite di 6000 punti al giorno vale ora per tutti i livelli."] },
+      pl: { title: "Nowość: sprawiedliwiej dla nowych osób", items: ["Ułatwienie na start trwa teraz przez pierwsze trzy dni gry w kampanii: twoje źródła trzymają się dłużej i trudniej je przejąć.", "Jeśli masz więcej niż dwa stałe źródła, wszystkie razem dają tyle punktów co dwa. Kolejne dają zasięg, a nie dodatkowe punkty.", "Limit 6000 punktów dziennie obowiązuje teraz na każdym poziomie."] },
+      pt: { title: "Novo: mais justo para quem está começando", items: ["A vantagem inicial agora vale nos seus três primeiros dias de jogo em uma campanha: suas fontes duram mais e são mais difíceis de tomar.", "Se você tem mais de duas fontes permanentes, todas juntas rendem tantos pontos quanto duas. As outras dão alcance, não pontos a mais.", "O limite de 6000 pontos por dia agora vale para todos os níveis."] },
+    },
+  },
+  {
     id: "2026-12-31",
     rules: true,
     text: {

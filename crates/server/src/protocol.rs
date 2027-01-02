@@ -116,8 +116,10 @@ pub enum ServerMsg<'a> {
         keep_base: u32,
         keep_per_level: u32,
         keep_gap_m: f32,
-        /// Points a standing one collects per hour.
+        /// Points a standing one collects per hour; more than `keep_paid` of them
+        /// share the income of that many (0: each in full).
         keep_points_h: f32,
+        keep_paid: u32,
         /// Permanent sources can be linked (`[keep] link`).
         keep_link: bool,
         /// Links take keys: at most this many unused per source (0: no keys).

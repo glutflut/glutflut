@@ -50,6 +50,10 @@ enabled = true
 [supply]
 enabled = true
 
+# The same daily cap for every level.
+[score]
+points_day_per_level = 0
+
 # Permanent sources (Glut / Eis): fade over 24 h to 0.3, no wear from enemy
 # hits, 60 m apart; two per player at level 1, one more per level.
 [keep]
@@ -60,6 +64,8 @@ hit = 0.0
 gap_m = 20.0
 per_player = 2
 per_level = 1
+# More than two share the income of two: levels give reach, not points.
+paid = 2
 # A campaign start or end keeps the strong ones (topped up within ~10 h).
 survive = 0.6
 # Owners choose a source's look; near a find they have uncovered it carries the
@@ -121,6 +127,7 @@ challenges = true
 abilities = true
 bonus_per_level = 0.05
 bonus_max = 0.15
+newcomer_days = 3
 newcomer_ttl_factor = 1.5
 newcomer_takeover_below = 0.333
 challenge_gap_s = 1800.0

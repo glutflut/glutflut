@@ -192,6 +192,7 @@ export function setupPerm(
   let perLevel = 0;
   let gap = 60;
   let perHour = 0;
+  let paid = 0;
   let gone = (loadJson<Gone[]>(GONE_KEY()) ?? []).filter((g) => g?.name);
   /** The source whose page is open in the sheet (its ticket). */
   let opened: string | null = null;
@@ -822,7 +823,7 @@ export function setupPerm(
     const n = Math.max(used, mine.length);
     const free = max() - n;
     const head = el("h3", "", t(`perm.mine.${faction ?? "fire"}` as Key, { n, max: max() }));
-    const rate = mine.length && perHour > 0 ? [el("p", "keep-hint", t("perm.rate", { n: Math.round(perHour * mine.length) }))] : [];
+    const rate = mine.length && perHour > 0 ? [el("p", "keep-hint", t("perm.rate", { n: Math.round(perHour * (paid > 0 ? Math.min(paid, mine.length) : mine.length)) }))] : [];
     box.replaceChildren(head, ...rate, ...gone.map(goneCard), ...ranked().map(cardOf), ...(free > 0 ? [el("p", "keep-slot", t("perm.slot", { n: free }))] : []));
   }
   // Opening the sheet: the list, as of now.
@@ -878,7 +879,7 @@ export function setupPerm(
     },
     drawList,
     onWelcome(
-      m: { keep?: boolean; images?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; looks?: LookKit; levels?: boolean },
+      m: { keep?: boolean; images?: boolean; keep_used?: number; keep_base?: number; keep_per_level?: number; keep_gap_m?: number; keep_points_h?: number; keep_paid?: number; keep_link?: boolean; keep_link_keys?: number; mottos?: MottoItem[]; looks?: LookKit; levels?: boolean },
       f: Faction,
     ) {
       mottos = m.mottos ?? [];
@@ -892,6 +893,7 @@ export function setupPerm(
       perLevel = m.keep_per_level ?? 0;
       gap = m.keep_gap_m ?? 60;
       perHour = m.keep_points_h ?? 0;
+      paid = m.keep_paid ?? 0;
       linkOn = !!m.keep_link;
       linkKeys = m.keep_link_keys ?? 0;
       faction = f;

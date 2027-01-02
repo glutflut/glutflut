@@ -61,6 +61,14 @@ pub struct KeepInfo {
     pub boosted: f64,
 }
 
+/// What collected points pay at `share` (`Keep::paid_share`), and how many of
+/// them that uses up: the rest stays on the source.
+pub fn pays(points: f32, share: f32) -> (i64, f32) {
+    // A hair more: thirds of 30 must make 10.
+    let p = payable(points * share + 1e-3);
+    (p, (p as f32 / share).min(points))
+}
+
 fn hash(prefix: &str, ticket: &str) -> Hash {
     Sha256::digest(format!("{prefix}:{ticket}").as_bytes()).into()
 }
@@ -258,6 +266,8 @@ pub struct Keeps {
     /// without a ticket, per player id.
     redeemed: HashMap<Hash, f64>,
     released: HashMap<Hash, i64>,
+    /// Memory only: most slots in use on a day (`used`).
+    peak: HashMap<Hash, (i64, u32)>,
     last_reset: f64,
     reset_pending: Option<f64>,
     pub dirty: bool,
@@ -288,6 +298,7 @@ impl Keeps {
             keys: HashMap::new(),
             redeemed: HashMap::new(),
             released: HashMap::new(),
+            peak: HashMap::new(),
             last_reset: 0.0,
             reset_pending: None,
             dirty: false,
@@ -359,6 +370,17 @@ impl Keeps {
     /// The player's slots in use.
     pub fn slots(&self, player: &Hash) -> &[Hash] {
         self.slots.get(player).map_or(&[], Vec::as_slice)
+    }
+
+    /// Slots in use, for `Keep::paid_share`: the day's most, so that sources
+    /// cashed in one after the other don't pay more each time.
+    pub fn used(&mut self, player: &Hash) -> u32 {
+        let now = self.slots(player).len() as u32;
+        let day = self.clock.day(now_s());
+        self.peak.retain(|_, p| p.0 == day);
+        let p = self.peak.entry(*player).or_insert((day, 0));
+        p.1 = p.1.max(now);
+        p.1
     }
 
     pub fn add_slot(&mut self, player: Hash, slot: Hash) {
@@ -1372,6 +1394,30 @@ mod tests {
         assert!(s.reset.is_some());
         assert_eq!(s.keeps.iter().map(|r| r.node).collect::<Vec<_>>(), [2]);
         assert_eq!(s.keys.len(), 1);
+    }
+
+    #[test]
+    fn many_sources_share_the_income_of_two() {
+        let k = elements_shared::rules::Rules::default().keep;
+        assert_eq!(k.paid_share(6), 1.0, "off");
+        let k = elements_shared::hinterland::Keep { paid: 2, ..k };
+        assert_eq!((k.paid_share(0), k.paid_share(2)), (1.0, 1.0));
+        assert_eq!(k.paid_share(4), 0.5);
+        // Full, in steps of ten, the rest stays.
+        assert_eq!(pays(34.0, 1.0), (30, 30.0));
+        let (p, spent) = pays(34.0, k.paid_share(6));
+        assert_eq!(p, 10);
+        assert!((spent - 30.0).abs() < 0.01);
+        assert_eq!(pays(15.0, 0.5), (0, 0.0));
+        // Cashing in a fallen one doesn't raise the share of the next.
+        let mut keeps = Keeps::new(None, "r".into(), true);
+        let me = [1; 32];
+        for i in 0..6 {
+            keeps.add_slot(me, [i; 32]);
+        }
+        assert_eq!(keeps.used(&me), 6);
+        keeps.clear_slot_if(&me, &[0; 32]);
+        assert_eq!(keeps.used(&me), 6);
     }
 
     fn strength(w: &World, e: Entity) -> Option<f32> {

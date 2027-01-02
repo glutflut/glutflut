@@ -274,7 +274,7 @@ The import makes a point wherever a way ends, so about four in ten are no juncti
 | `hold_m_per_point` | 500 | – | server | Holding: one point per minute per this many metres of street your sources colour (~9 junctions). |
 | `points_hour_max` | 1500 | – | server | Cap per player and hour. |
 | `points_day_max` | 6000 | – | server | Cap per player and day at level 1 (or without levels). |
-| `points_day_per_level` | 3000 | – | server | The day cap grows by this per level above 1 (level 5: 18000). |
+| `points_day_per_level` | 3000 | 0 | server | The day cap grows by this per level above 1 (level 5: 18000). |
 
 #### `[progression]` (levels, XP, abilities, challenges; `progression.rs`)
 
@@ -289,7 +289,8 @@ Off unless `enabled`.
 | `abilities` | true | – | Abilities (unlocked at levels 2–5: Weitblick, Nähren, Verstärken, Funkenflug/Welle). |
 | `challenges` | true | – | Challenges on/off. |
 | `discover` | true | – | The "Entdecken" challenge (names the nearest zone not claimed in today). |
-| `newcomer_ttl_factor` | 1.5 | – | Rückenwind on a player's first day: longer lifetime. |
+| `newcomer_days` | 1 | 3 | Rückenwind lasts this many play days (days with XP) of a campaign; not for who starts it ahead (`carry_to_level`). Needs V53. |
+| `newcomer_ttl_factor` | 1.5 | – | Rückenwind: longer lifetime. |
 | `newcomer_takeover_below` | 0.333… (1/3) | 0.333 | Rückenwind: enemies take over only below this fraction (instead of `takeover_below`). |
 | `reach_m` | 110 | 160 | Weitblick: one claim with this reach (m). |
 | `reach_cooldown_s` | 600 | – | Weitblick cooldown. |
@@ -394,6 +395,7 @@ Permanent player sources. They fade from `strength` to `floor` over `fade_s`; ea
 | `enabled` | false | true | server | Switch. |
 | `per_player` | 1 | 2 | server | Permanent sources per player at level 1. |
 | `per_level` | 0 | 1 | server | One more per level above 1 (with `[progression]`). |
+| `paid` | 0 (off) | 2 | server | A player's permanent sources pay as much as this many together: with n of them each pays `paid / n` of what it collected (everything on it, gift and boost points too), the rest is used up. n: the day's most slots in use. |
 | `gap_m` | 60 | 20 | server | At least this far from natural and other permanent sources (m). With `[aether]` crowding weakens instead (see there). |
 | `strength` | 0.8 | – | server | Strength when placed or topped up. |
 | `floor` | 0.2 | 0.3 | server | Strength after `fade_s`. |

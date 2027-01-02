@@ -179,6 +179,7 @@ pub(super) fn hello(
             },
             keep_gap_m: rules.keep.gap_m,
             keep_points_h: rules.keep.points_per_h,
+            keep_paid: rules.keep.paid,
             keep_link: rules.keep.link,
             keep_link_keys: if rules.keep.link {
                 rules.keep.link_keys

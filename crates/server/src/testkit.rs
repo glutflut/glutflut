@@ -129,6 +129,7 @@ pub fn player(s: &mut Scores, token: &str, f: Faction) -> u32 {
             xp_prev: 0.0,
             day_xp: Default::default(),
             xp_day: 0,
+            xp_days: 0,
             xp_since: 0.0,
             collect: false,
             finds: Vec::new(),

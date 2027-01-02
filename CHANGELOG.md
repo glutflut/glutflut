@@ -8,6 +8,12 @@ All notable changes to Glut & Flut. Versions follow
 
 ### Added
 
+- Less head start for long-time players, on in `default.toml`: more than two
+  permanent sources share the income of two (`[keep] paid`, `welcome` has
+  `keep_paid`), the daily cap is the same for every level
+  (`[score] points_day_per_level = 0`), and Rückenwind lasts a player's first
+  three play days of a campaign instead of one (`[progression] newcomer_days`,
+  migration V53: run it before the deploy).
 - `default.toml`: natural sources at 0.65 of their former strength, so more ground
   stays neutral until someone claims it.
 - Rules, on in `default.toml`: `[field] relief_pct` makes slopes count more in flat

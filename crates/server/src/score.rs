@@ -124,6 +124,8 @@ pub struct Rec {
     xp_prev: f32,
     day_xp: DayXp,
     xp_day: i64,
+    /// Days with XP in this campaign before `xp_day` (Rückenwind).
+    xp_days: u8,
     /// XP counts from this time (unix s): a campaign start or end after it
     /// starts the levels again (`Scores::campaign_reset`).
     xp_since: f64,
@@ -181,6 +183,7 @@ pub struct Global {
     pub xp_prev: f32,
     pub day_xp: DayXp,
     pub xp_day: i64,
+    pub xp_days: u8,
     pub xp_since: f64,
     pub collect: bool,
     pub finds: Vec<i64>,
@@ -207,10 +210,17 @@ struct Shown {
     streak: u16,
 }
 
+/// `Rec::xp_days` counts no further.
+const MAX_XP_DAYS: u8 = 100;
+
 impl Rec {
     fn roll(&mut self, day: i64, prog: &Progression) {
         if self.xp_day != day {
-            self.xp_prev += self.day_xp.total(prog);
+            let got = self.day_xp.total(prog);
+            self.xp_prev += got;
+            if got > 0.0 {
+                self.xp_days = self.xp_days.saturating_add(1).min(MAX_XP_DAYS);
+            }
             self.day_xp = DayXp::default();
             self.xp_day = day;
             self.dirty = true;
@@ -279,6 +289,7 @@ struct RowOut {
     points_week: i64,
     xp: (f32, f32, f32, u8),
     xp_day: i64,
+    xp_days: i16,
     xp_since: f64,
     recovery: Option<[u8; 32]>,
     faction: &'static str,
@@ -426,6 +437,7 @@ impl Rec {
                 (r.xp_prev, b, c, k)
             },
             xp_day: r.xp_day,
+            xp_days: i16::from(r.xp_days),
             xp_since: r.xp_since,
             collect: r.collect,
             claims: r.claims,
@@ -607,6 +619,7 @@ impl Scores {
             xp_prev: 0.0,
             day_xp: DayXp::default(),
             xp_day: self.today,
+            xp_days: 0,
             xp_since: now_s(),
             collect: false,
             finds: Vec::new(),
@@ -632,6 +645,7 @@ impl Scores {
                 xp_prev: 0.0,
                 day_xp: DayXp::default(),
                 xp_day: g.xp_day,
+                xp_days: 0,
                 xp_since: g.xp_since,
                 recovery: None,
                 faction: g.faction,
@@ -676,6 +690,7 @@ impl Scores {
             r.xp_prev = g.xp_prev;
             r.day_xp = g.day_xp;
             r.xp_day = g.xp_day;
+            r.xp_days = g.xp_days;
             r.xp_since = g.xp_since;
             r.collect = g.collect;
             r.found.extend(g.finds);
@@ -1219,6 +1234,7 @@ impl Scores {
         };
         if let Some(r) = self.get_mut(slot) {
             r.xp_prev = xp;
+            r.xp_days = if xp > 0.0 { MAX_XP_DAYS } else { 0 };
             r.day_xp = DayXp::default();
             r.xp_day = today;
             r.dirty = true;
@@ -1253,6 +1269,8 @@ impl Scores {
                 };
             let keep = prog.carry_from_level > 0 && prog.level(xp) >= prog.carry_from_level;
             r.xp_prev = if keep { carry } else { 0.0 };
+            // Who starts ahead needs no Rückenwind.
+            r.xp_days = if r.xp_prev > 0.0 { MAX_XP_DAYS } else { 0 };
             r.day_xp = DayXp::default();
             r.xp_day = today;
             r.xp_since = now;
@@ -1263,9 +1281,12 @@ impl Scores {
         }
     }
 
-    /// First day in this campaign (no XP before today): Rückenwind.
+    /// One of the first play days in this campaign (`newcomer_days`): Rückenwind.
     pub fn newcomer(&self, slot: u32) -> bool {
-        self.get(slot).is_some_and(|r| r.xp_prev == 0.0)
+        self.get(slot).is_some_and(|r| {
+            let today = r.xp_day != self.today && r.day_xp.total(&self.prog) > 0.0;
+            u32::from(r.xp_days) + u32::from(today) < self.prog.newcomer_days
+        })
     }
 
     /// Campaign XP (today's with the variety bonus) and the level.
@@ -1785,7 +1806,7 @@ fn load(conn: &str, region: &str, today: i64) -> Result<Loaded, Box<dyn std::err
          (p.day - DATE '1970-01-01')::int, p.collect, p.claims, \
          (r.week - DATE '1970-01-01')::int, r.points_week, extract(epoch FROM p.xp_since)::float8, \
          p.streak_weeks, (p.streak_week - DATE '1970-01-01')::int, p.streak_days, \
-         (p.streak_day - DATE '1970-01-01')::int, p.streak_acts, p.streak_spared, r.points_campaign \
+         (p.streak_day - DATE '1970-01-01')::int, p.streak_acts, p.streak_spared, r.points_campaign, p.xp_days \
          FROM game.player_region r JOIN game.players p USING (id) WHERE r.region = $1",
         &[&region],
     )? {
@@ -1799,6 +1820,7 @@ fn load(conn: &str, region: &str, today: i64) -> Result<Loaded, Box<dyn std::err
             xp_prev: r.get(9),
             day_xp: DayXp::from_parts(r.get(10), r.get(11), r.get::<_, i16>(12) as u8),
             xp_day: r.get::<_, i32>(13) as i64,
+            xp_days: r.get::<_, i16>(26).max(0) as u8,
             xp_since: r.get(18),
             recovery: r
                 .get::<_, Option<Vec<u8>>>(8)
@@ -1954,7 +1976,7 @@ pub fn lookup(c: &mut postgres::Client, token: &str) -> Result<Option<Global>, p
          ARRAY(SELECT code FROM game.player_presence pp WHERE pp.id = p.id), \
          extract(epoch FROM xp_since)::float8, \
          streak_weeks, (streak_week - DATE '1970-01-01')::int, streak_days, \
-         (streak_day - DATE '1970-01-01')::int, streak_acts, streak_spared, home, home_id \
+         (streak_day - DATE '1970-01-01')::int, streak_acts, streak_spared, home, home_id, xp_days \
          FROM game.players p WHERE id = $1",
         &[&&token_id(token)[..]],
     )?;
@@ -1974,6 +1996,7 @@ pub fn lookup(c: &mut postgres::Client, token: &str) -> Result<Option<Global>, p
         xp_prev: r.get(4),
         day_xp: DayXp::from_parts(r.get(5), r.get(6), r.get::<_, i16>(7) as u8),
         xp_day: r.get::<_, i32>(8) as i64,
+        xp_days: r.get::<_, i16>(24).max(0) as u8,
         xp_since: r.get(15),
         streak: streak_of(&r, 16),
         home: r.get::<_, Option<String>>(22).zip(
@@ -2082,6 +2105,7 @@ fn write(c: &mut postgres::Client, region: &str, msg: Write) -> Result<(), postg
             let collect: Vec<bool> = rows.iter().map(|r| r.collect).collect();
             let claims: Vec<i32> = rows.iter().map(|r| r.claims).collect();
             let weeks: Vec<i32> = rows.iter().map(|r| r.week as i32).collect();
+            let xp_days_n: Vec<i16> = rows.iter().map(|r| r.xp_days).collect();
             let week_pts: Vec<i64> = rows.iter().map(|r| r.points_week).collect();
             let camps: Vec<i64> = rows.iter().map(|r| r.campaign).collect();
             let st = |f: fn(&Streak) -> i64| -> Vec<i32> { rows.iter().map(|r| f(&r.streak) as i32).collect() };
@@ -2100,15 +2124,15 @@ fn write(c: &mut postgres::Client, region: &str, msg: Write) -> Result<(), postg
                 "INSERT INTO game.players \
                  (region, id, faction, name, day, hidden, last_seen, recovery_hash, \
                   xp_prev, xp_day_base, xp_day_claims, xp_day_kinds, collect, claims, xp_since, \
-                  streak_weeks, streak_week, streak_days, streak_day, streak_acts, streak_spared) \
+                  streak_weeks, streak_week, streak_days, streak_day, streak_acts, streak_spared, xp_days) \
                  SELECT $1, i, f, n, DATE '1970-01-01' + dy, h, DATE '1970-01-01' + ls, rc, xp, xb, xc, xk, co, cl, \
                         to_timestamp(xs), sw, NULLIF(swk, 0) + DATE '1970-01-01', sd, \
-                        NULLIF(sdy, 0) + DATE '1970-01-01', sa, ss \
+                        NULLIF(sdy, 0) + DATE '1970-01-01', sa, ss, xd \
                  FROM unnest($2::bytea[], $3::text[], $4::text[], $5::int[], $6::bool[], $7::int[], \
                              $8::bytea[], $9::real[], $10::real[], $11::real[], $12::int2[], $13::bool[], \
                              $14::int4[], $15::float8[], $16::int4[], $17::int4[], $18::int4[], $19::int4[], \
-                             $20::int4[], $21::int4[]) \
-                      AS x(i, f, n, dy, h, ls, rc, xp, xb, xc, xk, co, cl, xs, sw, swk, sd, sdy, sa, ss) \
+                             $20::int4[], $21::int4[], $22::int2[]) \
+                      AS x(i, f, n, dy, h, ls, rc, xp, xb, xc, xk, co, cl, xs, sw, swk, sd, sdy, sa, ss, xd) \
                  ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, faction = EXCLUDED.faction, \
                  day = EXCLUDED.day, hidden = EXCLUDED.hidden, \
                  last_seen = GREATEST(game.players.last_seen, EXCLUDED.last_seen), \
@@ -2118,12 +2142,12 @@ fn write(c: &mut postgres::Client, region: &str, msg: Write) -> Result<(), postg
                  xp_since = EXCLUDED.xp_since, streak_weeks = EXCLUDED.streak_weeks, \
                  streak_week = EXCLUDED.streak_week, streak_days = EXCLUDED.streak_days, \
                  streak_day = EXCLUDED.streak_day, streak_acts = EXCLUDED.streak_acts, \
-                 streak_spared = EXCLUDED.streak_spared, \
+                 streak_spared = EXCLUDED.streak_spared, xp_days = EXCLUDED.xp_days, \
                  claims = GREATEST(game.players.claims, EXCLUDED.claims)",
                 &[
                     &region, &ids, &factions, &names, &xp_days, &hidden, &seen, &rec, &xp_prev,
                     &xp_base, &xp_claims, &xp_kinds, &collect, &claims, &xp_since, &sw, &swk,
-                    &sd, &sdy, &sa, &ss,
+                    &sd, &sdy, &sa, &ss, &xp_days_n,
                 ],
             )?;
             t.execute(
@@ -2448,6 +2472,7 @@ mod tests {
             xp_prev,
             day_xp: DayXp::default(),
             xp_day: day_of(now_s()),
+            xp_days: if xp_prev > 0.0 { 1 } else { 0 },
             xp_since: now_s(),
             collect: false,
             finds: Vec::new(),
@@ -2846,6 +2871,75 @@ mod tests {
             side,
             "but the side gets none"
         );
+    }
+
+    #[test]
+    fn rueckenwind_lasts_the_first_play_days() {
+        let mut s = scores();
+        s.prog = Progression {
+            enabled: true,
+            newcomer_days: 3,
+            carry_from_level: 3,
+            carry_to_level: 2,
+            ..Default::default()
+        };
+        let a = s.create("a", Faction::Fire);
+        let prog = s.prog.clone();
+        let first = s.today;
+        // Plays on days 0, 4 and 9; days without play don't count.
+        for (d, new) in [(0, true), (4, true), (9, true), (10, false)] {
+            s.today = first + d;
+            let r = s.get_mut(a).unwrap();
+            r.roll(first + d, &prog);
+            assert_eq!(s.newcomer(a), new, "day {d}");
+            s.add_xp(a, elements_shared::progression::Goal::Challenge);
+        }
+        // A new campaign: again, unless they start ahead.
+        let b = s.create("b", Faction::Fire);
+        s.set_level(b, 3);
+        assert!(!s.newcomer(b));
+        let t = now_s() + 10.0;
+        s.campaign_reset(t, t);
+        assert!(s.newcomer(a) && !s.newcomer(b));
+    }
+
+    /// Against a throwaway Postgres with all migrations:
+    /// `ELEMENTS_TEST_DB=postgres://… cargo test -- --ignored play_days_in_a_database`.
+    #[test]
+    #[ignore = "needs ELEMENTS_TEST_DB, migrated"]
+    fn play_days_in_a_database() {
+        let url = std::env::var("ELEMENTS_TEST_DB").expect("ELEMENTS_TEST_DB");
+        let open = || {
+            Scores::new(
+                Some(url.clone()),
+                "r".into(),
+                Default::default(),
+                Default::default(),
+            )
+        };
+        let mut s = open();
+        let a = s.create("a", Faction::Fire);
+        s.get_mut(a).unwrap().xp_days = 2;
+        s.get_mut(a).unwrap().xp_prev = 50.0;
+        s.award(a, 20);
+        assert!(s.flush_wait(std::time::Duration::from_secs(20)));
+        // A restart, the gateway's lookup and a passport all know it.
+        let t = open();
+        assert_eq!(t.get(t.find("a").unwrap()).unwrap().xp_days, 2);
+        let mut c = crate::db::connect(&url).unwrap();
+        assert_eq!(lookup(&mut c, "a").unwrap().unwrap().xp_days, 2);
+        let mut p = crate::shards::passport_of(&mut c, "main", &token_id("a"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.xp_days, Some(2));
+        // Elsewhere: taken along; an older shard says nothing: no Rückenwind.
+        p.home = "other".into();
+        for (days, want) in [(Some(2), 2), (None, 100)] {
+            p.xp_days = days;
+            let (tk, _) =
+                crate::shards::arrive(&mut c, "main", &p, None, &format!("f{want}"), "r").unwrap();
+            assert_eq!(lookup(&mut c, &tk).unwrap().unwrap().xp_days, want);
+        }
     }
 
     #[test]

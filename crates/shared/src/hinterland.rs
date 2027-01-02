@@ -172,6 +172,15 @@ impl Keep {
         self.per_player + self.per_level * u32::from(level.saturating_sub(1))
     }
 
+    /// Share of its points a source pays when its player has `used`.
+    pub fn paid_share(&self, used: u32) -> f32 {
+        if self.paid == 0 {
+            1.0
+        } else {
+            (self.paid as f32 / used.max(1) as f32).min(1.0)
+        }
+    }
+
     /// Link keys a new source comes with at `level`, `roll` in 0..1:
     /// one, a second with the level's chance (never above `link_keys`).
     pub fn start_keys(&self, level: u8, roll: f32) -> u32 {
@@ -207,6 +216,9 @@ pub struct Keep {
     pub per_player: u32,
     /// One more per level above 1 (with `[progression]`).
     pub per_level: u32,
+    /// A player's sources earn as much as this many together (0 = each in
+    /// full): more of them give reach and links, not more points.
+    pub paid: u32,
     /// At least this far from natural sources and other permanent sources.
     pub gap_m: f32,
     pub strength: f32,
@@ -285,6 +297,7 @@ impl Default for Keep {
             enabled: false,
             per_player: 1,
             per_level: 0,
+            paid: 0,
             gap_m: 60.0,
             strength: 0.8,
             floor: 0.2,
